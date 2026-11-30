@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import {
   Edge,
   Graph,
@@ -993,6 +994,12 @@ export class RouteGraphBuilder {
     turnout: TopologyTurnoutElement,
     enteredSide: TurnoutSide
   ): TurnoutExit[] {
+    if (turnout instanceof TrackTurnoutDoubleSingleElement) {
+      return turnout.getAllowedRoutes().flatMap(route => {
+        const exitSide = route.from === enteredSide ? route.to : route.to === enteredSide ? route.from : undefined;
+        return exitSide ? [{ exitSide, turnoutStates: route.turnoutStates }] : [];
+      });
+    }
     if (turnout instanceof TrackTurnoutDoubleElement) {
       return turnout
         .getOppositeRoutesFromSide(enteredSide as any)

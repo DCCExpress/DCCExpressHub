@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import {
   RailwayTopologyLayout,
   TopologyDirectionElement,
@@ -270,7 +271,7 @@ export class TrackTravelDirectionResolver {
 
     if (
       isTopologyTurnoutElement(element) &&
-      !(element instanceof TrackTurnoutDoubleElement)
+      !(element instanceof TrackTurnoutDoubleElement) && !(element instanceof TrackTurnoutDoubleSingleElement)
     ) {
       const c = element.getConnections() as {
         entry: ConnectionPoint["point"];
@@ -322,7 +323,7 @@ export class TrackTravelDirectionResolver {
 
     const branchingTurnout =
       isTopologyTurnoutElement(element) &&
-      !(element instanceof TrackTurnoutDoubleElement);
+      !(element instanceof TrackTurnoutDoubleElement) && !(element instanceof TrackTurnoutDoubleSingleElement);
 
     if (branchingTurnout) {
       if (direction === "forward") {
@@ -354,7 +355,7 @@ export class TrackTravelDirectionResolver {
   ): TravelDirection {
     const branchingTurnout =
       isTopologyTurnoutElement(element) &&
-      !(element instanceof TrackTurnoutDoubleElement);
+      !(element instanceof TrackTurnoutDoubleElement) && !(element instanceof TrackTurnoutDoubleSingleElement);
 
     if (branchingTurnout) {
       if (desiredFlowSide === "forward") {

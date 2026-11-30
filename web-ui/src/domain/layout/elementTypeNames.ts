@@ -16,6 +16,7 @@ export const ELEMENT_TYPE_NAMES: Record<ElementType, string> = {
   [ELEMENT_TYPES.TRACK_TURNOUT_LEFT]: "Left Turnout",
   [ELEMENT_TYPES.TRACK_TURNOUT_RIGHT]: "Right Turnout",
   [ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE]: "Double Turnout",
+  [ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE]: "Double Turnout (Single Drive)",
   [ELEMENT_TYPES.TRACK_TURNOUT_TWO_WAY]: "Two-Way Turnout",
   [ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY]: "Three-Way Turnout",
   [ELEMENT_TYPES.TRACK_SENSOR]: "Track Sensor",

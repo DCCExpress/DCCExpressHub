@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../elements/TrackTurnoutDoubleSingleElement";
 import { normalizeStationRoutes, type StationRouteDefinition } from "@/domain/layout/stationRoutes";
 import type {
   Loco,
@@ -72,6 +73,7 @@ import { resolveRouteSecondClosed } from "../turnout/routeTurnoutState";
 
 
 export type RouteTurnoutElement =
+  | TrackTurnoutDoubleSingleElement
   | TrackTurnoutLeftElement
   | TrackTurnoutRightElement
   | TrackTurnoutTwoWayElement;
@@ -80,6 +82,7 @@ export function isTurnoutElement(
   element: BaseElement | null | undefined
 ): element is RouteTurnoutElement {
   return (
+    element instanceof TrackTurnoutDoubleSingleElement ||
     element instanceof TrackTurnoutLeftElement ||
     element instanceof TrackTurnoutRightElement ||
     element instanceof TrackTurnoutTwoWayElement

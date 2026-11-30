@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import i18next from "i18next";
 import { LampElement } from "../../models/editor/elements/LampElement";
 import {
@@ -62,6 +63,7 @@ type TurnoutBitPropertyEditorProps = {
 };
 
 type SingleTurnoutElement =
+  | TrackTurnoutDoubleSingleElement
   | TrackTurnoutLeftElement
   | TrackTurnoutRightElement
   | TrackTurnoutTwoWayElement;
@@ -156,6 +158,7 @@ function isSingleTurnoutElement(
   element: BaseElement
 ): element is SingleTurnoutElement {
   return (
+    element instanceof TrackTurnoutDoubleSingleElement ||
     element instanceof TrackTurnoutLeftElement ||
     element instanceof TrackTurnoutRightElement ||
     element instanceof TrackTurnoutTwoWayElement

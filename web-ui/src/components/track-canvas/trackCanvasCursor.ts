@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 
 import type {
   BaseElement,
@@ -52,6 +53,7 @@ export function isTrackCanvasPointerElement(
   element: BaseElement | null
 ): boolean {
   return (
+    element instanceof TrackTurnoutDoubleSingleElement ||
     element instanceof TrackTurnoutLeftElement ||
     element instanceof TrackTurnoutRightElement ||
     element instanceof TrackTurnoutTwoWayElement ||
