@@ -43,16 +43,44 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
       const p=point(a,inset), q=point(b,inset);
       ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y);
     };
-    const curve = (a: Point,b: Point,inset=0) => {
-      const p=point(a,inset), q=point(b,inset);
-      ctx.moveTo(p.x,p.y);
-      ctx.bezierCurveTo(p.x+(this.centerX-p.x)*0.45,p.y+(this.centerY-p.y)*0.45,
-        q.x+(this.centerX-q.x)*0.45,q.y+(this.centerY-q.y)*0.45,q.x,q.y);
+    const curve = (a: Point, b: Point, inset = 0) => {
+      const p = point(a), q = point(b);
+      // Keep the two curves slightly further apart at the crossing.
+      const bend = 0.38;
+      const u = { x: p.x + (this.centerX - p.x) * bend, y: p.y + (this.centerY - p.y) * bend };
+      const v = { x: q.x + (this.centerX - q.x) * bend, y: q.y + (this.centerY - q.y) * bend };
+      // Trim the same cubic for the state indicator instead of scaling it.
+      // This keeps the white line centered on the narrower black rail.
+      const t0 = inset / this.width, t1 = 1 - t0;
+      const at = (t: number) => {
+        const m = 1 - t;
+        return {
+          x: m*m*m*p.x + 3*m*m*t*u.x + 3*m*t*t*v.x + t*t*t*q.x,
+          y: m*m*m*p.y + 3*m*m*t*u.y + 3*m*t*t*v.y + t*t*t*q.y,
+        };
+      };
+      const tangent = (t: number) => {
+        const m = 1 - t;
+        return {
+          x: 3*(m*m*(u.x-p.x) + 2*m*t*(v.x-u.x) + t*t*(q.x-v.x)),
+          y: 3*(m*m*(u.y-p.y) + 2*m*t*(v.y-u.y) + t*t*(q.y-v.y)),
+        };
+      };
+      const first = at(t0), last = at(t1);
+      const d0 = tangent(t0), d1 = tangent(t1), span = (t1 - t0) / 3;
+      ctx.moveTo(first.x, first.y);
+      ctx.bezierCurveTo(first.x + d0.x*span, first.y + d0.y*span,
+        last.x - d1.x*span, last.y - d1.y*span, last.x, last.y);
     };
     ctx.beginPath(); ctx.strokeStyle=this.TrackPrimaryColor; ctx.lineWidth=this.TrackWidth7;
     line(c.aStraight,c.bStraight); line(c.aDiv,c.bDiv);
-    if (!closed) { curve(c.aStraight,c.bDiv); curve(c.aDiv,c.bStraight); }
     ctx.stroke();
+    if (!closed) {
+      ctx.beginPath();
+      ctx.lineWidth = (this.TrackWidth7 + this.TrackWidth3) / 2;
+      curve(c.aStraight,c.bDiv); curve(c.aDiv,c.bStraight);
+      ctx.stroke();
+    }
     ctx.beginPath(); ctx.strokeStyle=this.stateColor; ctx.lineWidth=this.TrackWidth3;
     const inset=this.width/5;
     if (closed) { line(c.aStraight,c.bStraight,inset); line(c.aDiv,c.bDiv,inset); }
