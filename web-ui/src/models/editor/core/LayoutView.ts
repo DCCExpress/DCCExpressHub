@@ -207,6 +207,11 @@ function getActiveConnectionPairs(
   element: TrackElement,
   routeStates?: RouteStateMap
 ): NeighborPointPair[] {
+  if (element instanceof TrackTurnoutDoubleSingleElement) {
+    const physicalClosed = routeStates?.get(element.id)?.closed ?? element.turnoutClosed;
+    return element.getActiveConnectionPairs(physicalClosed === element.turnoutClosedValue);
+  }
+
   if (
     element instanceof
     TrackTurnoutDoubleElement

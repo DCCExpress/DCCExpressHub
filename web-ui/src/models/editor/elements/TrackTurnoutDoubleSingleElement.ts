@@ -26,6 +26,12 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
     const c = this.getConnections();
     return [[c.aStraight, c.bStraight], [c.aDiv, c.bDiv]];
   }
+  getActiveConnectionPairs(closed = this.isClosed): NeighborPointPair[] {
+    const c = this.getConnections();
+    return closed
+      ? [[c.aStraight, c.bStraight], [c.aDiv, c.bDiv]]
+      : [[c.aStraight, c.bDiv], [c.aDiv, c.bStraight]];
+  }
   getAllowedRoutes() {
     const route = (from: DoubleTurnoutSide, to: DoubleTurnoutSide, closed: boolean) => ({
       from, to, turnoutStates: [{ address: this.turnoutAddress, closed }],
@@ -43,7 +49,7 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
       const p=point(a,inset), q=point(b,inset);
       ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y);
     };
-    const curve = (a: Point, b: Point, inset = 0, bend = 0.38) => {
+    const curve = (a: Point, b: Point, inset = 0, bend = 0.34) => {
       const p = point(a), q = point(b);
       const u = { x: p.x + (this.centerX - p.x) * bend, y: p.y + (this.centerY - p.y) * bend };
       const v = { x: q.x + (this.centerX - q.x) * bend, y: q.y + (this.centerY - q.y) * bend };
@@ -79,11 +85,18 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
       curve(c.aStraight,c.bDiv,0,0.30); curve(c.aDiv,c.bStraight,0,0.30);
       ctx.stroke();
     }
-    ctx.beginPath(); ctx.strokeStyle=this.stateColor; ctx.lineWidth=this.TrackWidth3;
-    const inset=this.width/5;
-    if (closed) { line(c.aStraight,c.bStraight,inset); line(c.aDiv,c.bDiv,inset); }
-    else { curve(c.aStraight,c.bDiv,inset); curve(c.aDiv,c.bStraight,inset); }
-    ctx.stroke();
+    ctx.lineWidth = this.TrackWidth3;
+    const inset = this.width / 5;
+    for (const [index, [from, to]] of this.getActiveConnectionPairs(closed).entries()) {
+      ctx.beginPath();
+      ctx.strokeStyle = this.getStateColor(this.routeConnectionIndices.includes(index));
+      if (closed) {
+        line(from, to, inset);
+      } else {
+        curve(from, to, inset);
+      }
+      ctx.stroke();
+    }
     ctx.beginPath(); ctx.lineWidth=1; ctx.strokeStyle="black";
     ctx.fillStyle=this.locked?this.turnoutLockedColor:this.turnoutUnLockedColor;
     ctx.arc(this.centerX,this.centerY,3,0,2*Math.PI); ctx.fill(); ctx.stroke();
