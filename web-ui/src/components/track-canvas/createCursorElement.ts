@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import { BaseElement } from "../../models/editor/core/BaseElement";
 import { EmergencyButtonElement } from "../../models/editor/elements/EmergencyButtonElement";
@@ -40,6 +41,7 @@ const cursorTrackDirectionElement = new TrackDirectionElement(0, 0);
 const cursorTrackEndElement = new TrackEndElement(0, 0);
 const cursorTrackCornerElement = new TrackCornerElement(0, 0);
 const cursorTrackCurveElement = new TrackCurveElement(0, 0);
+const cursorTrackTurnoutDoubleSingleElement = new TrackTurnoutDoubleSingleElement(0, 0);
 const cursorTrackTurnoutLeftElement = new TrackTurnoutLeftElement(0, 0);
 const cursorTrackTurnoutRightElement = new TrackTurnoutRightElement(0, 0);
 const cursorTrackTurnoutTwoWayElement = new TrackTurnoutTwoWayElement(0, 0);
@@ -79,6 +81,7 @@ export function createCursorElement(tool: EditorTool): BaseElement | null {
     case ELEMENT_TYPES.TRACK_TURNOUT_RIGHT: return cursorTrackTurnoutRightElement;
     case ELEMENT_TYPES.TRACK_TURNOUT_TWO_WAY: return cursorTrackTurnoutTwoWayElement;
     case ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY: return cursorTrackTurnoutThreeWayElement;
+    case ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE: return cursorTrackTurnoutDoubleSingleElement;
     case ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE: return cursorTrackTurnoutDoubleElement;
     case ELEMENT_TYPES.TRACK_SENSOR: return cursorTrackSensorElement;
     case ELEMENT_TYPES.BUTTON: return cursorButtonElement;

@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "./models/editor/elements/TrackTurnoutDoubleSingleElement";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { openAuxiliaryWindow } from "@/services/auxiliaryWindows";
@@ -366,6 +367,7 @@ const RAILWAY_PICKER_ITEMS: PickerItem[] = [
   { type: ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY, get label() { return i18next.t("ui.wThreeWayTurnout"); }, preview: new TrackTurnoutThreeWayElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_BRIDGE, label: "Bridge", preview: new TrackBridgeElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE, get label() { return i18next.t("ui.doubleTurnout2"); }, preview: new TrackTurnoutDoubleElement(0, 0) },
+  { type: ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE, label: "Double Turnout (Single Drive)", preview: new TrackTurnoutDoubleSingleElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_SENSOR, get label() { return i18next.t("ui.sensor2"); }, preview: new TrackSensorElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_BLOCK, get label() { return i18next.t("ui.block2"); }, preview: new BlockElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_SIGNAL, get label() { return i18next.t("ui.signal2"); }, preview: createSignalPreview() },

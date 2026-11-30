@@ -259,6 +259,10 @@ export interface TrackTurnoutTwoWayElementDto extends TrackTurnoutElementDto {
   type: "trackturnouttwoway";
 }
 
+export interface TrackTurnoutDoubleSingleElementDto extends TrackTurnoutElementDto {
+  type: "trackturnoutdoublesingle";
+}
+
 export interface TrackTurnoutDoubleElementDto extends TrackElementDto {
   type: "trackturnoutdouble";
   outputMode?: TurnoutOutputModeDto;
@@ -473,6 +477,7 @@ export type LayoutElementDto =
   | TrackTurnoutLeftElementDto
   | TrackTurnoutRightElementDto
   | TrackTurnoutTwoWayElementDto
+  | TrackTurnoutDoubleSingleElementDto
   | TrackTurnoutDoubleElementDto
   | TrackTurnoutThreeWayElementDto
   | TrackSensorElementDto

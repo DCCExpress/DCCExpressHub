@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../elements/TrackTurnoutDoubleSingleElement";
 import { BaseElement } from "./BaseElement";
 import { TrackBridgeElement } from "../elements/TrackBridgeElement";
 import { TrackStraightElement } from "../elements/TrackStraightElement";
@@ -73,6 +74,8 @@ export class ElementFactory {
       case ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY:
         return TrackTurnoutThreeWayElement.fromJSON(data);
 
+      case ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE:
+        return TrackTurnoutDoubleSingleElement.fromJSON(data);
       case ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE:
         return TrackTurnoutDoubleElement.fromJSON(data);
 
