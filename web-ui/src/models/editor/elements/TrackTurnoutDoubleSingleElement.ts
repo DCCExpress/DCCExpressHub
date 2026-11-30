@@ -9,7 +9,7 @@ import { TrackSingleDriveTurnoutElement } from "./TrackSingleDriveTurnoutElement
 
 export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElement {
   override type: typeof ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE = ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE;
-  override name = ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE;
+  override name: string = ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE;
 
   override getConnections(): DoubleTurnoutConnections {
     return {
