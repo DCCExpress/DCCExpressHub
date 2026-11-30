@@ -493,8 +493,8 @@ export function buildAutomationTurnoutCatalog(
             id
           );
       } else if (
-        type ===
-          "trackturnoutleft" ||
+        type === "trackturnoutdoublesingle" ||
+        type === "trackturnoutleft" ||
         type ===
           "trackturnoutright" ||
         type ===

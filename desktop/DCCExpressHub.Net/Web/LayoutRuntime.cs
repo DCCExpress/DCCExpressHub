@@ -264,7 +264,7 @@ public sealed class LayoutRuntime
 
     static bool TurnoutType(string t) =>
         t is "trackturnout" or
-            "trackturnoutleft" or
+            "trackturnoutdoublesingle" or "trackturnoutleft" or
             "trackturnoutright" or
             "trackturnoutdouble" or
             "trackturnouttwoway" or

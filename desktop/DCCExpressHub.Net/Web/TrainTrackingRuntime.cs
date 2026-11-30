@@ -565,7 +565,7 @@ public sealed class TrainTrackingRuntime
                 if (type is "trackstraight" or "trackbridge" or
                     "trackdirection" or "trackend" or "trackcorner" or
                     "trackcurve" or "trackcrossing" or "tracklevelcrossing" or
-                    "trackturnoutleft" or "trackturnoutright" or
+                    "trackturnoutdoublesingle" or "trackturnoutleft" or "trackturnoutright" or
                     "trackturnouttwoway" or "trackturnouttreeway" or
                     "trackturnoutdouble")
                 {
