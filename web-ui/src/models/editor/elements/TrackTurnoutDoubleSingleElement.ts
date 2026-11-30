@@ -43,14 +43,11 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
       const p=point(a,inset), q=point(b,inset);
       ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y);
     };
-    const curve = (a: Point, b: Point, inset = 0) => {
+    const curve = (a: Point, b: Point, inset = 0, bend = 0.38) => {
       const p = point(a), q = point(b);
-      // Keep the two curves slightly further apart at the crossing.
-      const bend = 0.38;
       const u = { x: p.x + (this.centerX - p.x) * bend, y: p.y + (this.centerY - p.y) * bend };
       const v = { x: q.x + (this.centerX - q.x) * bend, y: q.y + (this.centerY - q.y) * bend };
-      // Trim the same cubic for the state indicator instead of scaling it.
-      // This keeps the white line centered on the narrower black rail.
+      // Trim the cubic for the state indicator instead of scaling it.
       const t0 = inset / this.width, t1 = 1 - t0;
       const at = (t: number) => {
         const m = 1 - t;
@@ -78,7 +75,8 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
     if (!closed) {
       ctx.beginPath();
       ctx.lineWidth = (this.TrackWidth7 + this.TrackWidth3) / 2;
-      curve(c.aStraight,c.bDiv); curve(c.aDiv,c.bStraight);
+      // A flatter black curve gives the inner rail a larger apparent radius.
+      curve(c.aStraight,c.bDiv,0,0.30); curve(c.aDiv,c.bStraight,0,0.30);
       ctx.stroke();
     }
     ctx.beginPath(); ctx.strokeStyle=this.stateColor; ctx.lineWidth=this.TrackWidth3;
