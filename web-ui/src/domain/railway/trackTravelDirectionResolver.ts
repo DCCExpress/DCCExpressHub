@@ -155,87 +155,107 @@ export class TrackTravelDirectionResolver {
 
     directionElement.travelDirection = "forward";
 
-    const queue: TopologyTrackElement[] = [
-      directionElement,
-    ];
+    // Assign directions only when the connection is processed. A deferred
+    // diverging connection must not reserve its neighbor before the main line.
+    type PendingConnection = {
+      current: TopologyTrackElement;
+      neighbor: TopologyTrackElement;
+      currentSide: ConnectionSide;
+      neighborSide: ConnectionSide;
+    };
 
-    while (queue.length > 0) {
-      const current = queue.shift()!;
+    const primary: PendingConnection[] = [];
+    const deferred: PendingConnection[] = [];
+    let primaryIndex = 0;
+    let deferredIndex = 0;
 
+    const enqueueConnections = (current: TopologyTrackElement): void => {
       for (const neighbor of this.getConnectedNeighbors(current)) {
-        if (!networkIds.has(neighbor.id)) {
-          continue;
+        if (!networkIds.has(neighbor.id)) continue;
+
+        const currentSide = this.getSideTowards(current, neighbor);
+        const neighborSide = this.getSideTowards(neighbor, current);
+        if (!currentSide || !neighborSide) continue;
+
+        const isDiverging = (side: ConnectionSide): boolean =>
+          side === "div" || side === "left" || side === "right";
+
+        const connection = { current, neighbor, currentSide, neighborSide };
+        // Apply the same preference in both traversal directions.
+        if (isDiverging(currentSide) || isDiverging(neighborSide)) {
+          deferred.push(connection);
+        } else {
+          primary.push(connection);
         }
+      }
+    };
 
-        const currentSide =
-          this.getSideTowards(current, neighbor);
+    enqueueConnections(directionElement);
 
-        const neighborSide =
-          this.getSideTowards(neighbor, current);
+    while (primaryIndex < primary.length || deferredIndex < deferred.length) {
+      const connection = primaryIndex < primary.length
+        ? primary[primaryIndex++]!
+        : deferred[deferredIndex++]!;
+      const { current, neighbor, currentSide, neighborSide } = connection;
 
-        if (!currentSide || !neighborSide) {
-          continue;
+      const currentFlowSide =
+        this.getFlowSideForConnection(
+          current,
+          currentSide
+        );
+
+      if (!currentFlowSide) {
+        continue;
+      }
+
+      const desiredNeighborFlowSide: FlowSide =
+        currentFlowSide === "forward"
+          ? "backward"
+          : "forward";
+
+      const proposedNeighborDirection =
+        this.getTravelDirectionForFlowSide(
+          neighbor,
+          neighborSide,
+          desiredNeighborFlowSide
+        );
+
+      if (neighbor.travelDirection === "unknown") {
+        neighbor.travelDirection =
+          proposedNeighborDirection;
+
+        enqueueConnections(neighbor);
+        continue;
+      }
+
+      if (
+        neighbor.travelDirection !==
+        proposedNeighborDirection
+      ) {
+        // Alpha11 diagnostics only: keep the first assigned direction.
+        if (!current.directionConflictIds.includes(neighbor.id)) {
+          current.directionConflictIds.push(neighbor.id);
         }
-
-        const currentFlowSide =
-          this.getFlowSideForConnection(
-            current,
-            currentSide
-          );
-
-        if (!currentFlowSide) {
-          continue;
+        if (!neighbor.directionConflictIds.includes(current.id)) {
+          neighbor.directionConflictIds.push(current.id);
         }
+        console.warn("Track travel direction conflict", {
+          currentId: current.id,
+          currentType: current.type,
+          currentX: current.x,
+          currentY: current.y,
+          currentSide,
+          currentDirection: current.travelDirection,
+          neighborId: neighbor.id,
+          neighborType: neighbor.type,
+          neighborX: neighbor.x,
+          neighborY: neighbor.y,
+          neighborSide,
+          existingDirection: neighbor.travelDirection,
+          proposedDirection: proposedNeighborDirection,
+        });
 
-        const desiredNeighborFlowSide: FlowSide =
-          currentFlowSide === "forward"
-            ? "backward"
-            : "forward";
-
-        const proposedNeighborDirection =
-          this.getTravelDirectionForFlowSide(
-            neighbor,
-            neighborSide,
-            desiredNeighborFlowSide
-          );
-
-        if (neighbor.travelDirection === "unknown") {
-          neighbor.travelDirection =
-            proposedNeighborDirection;
-
-          queue.push(neighbor);
-          continue;
-        }
-
-        if (
-          neighbor.travelDirection !==
-          proposedNeighborDirection
-        ) {
-          // Alpha11 diagnostics only: keep the first assigned direction.
-          if (!current.directionConflictIds.includes(neighbor.id)) {
-            current.directionConflictIds.push(neighbor.id);
-          }
-          if (!neighbor.directionConflictIds.includes(current.id)) {
-            neighbor.directionConflictIds.push(current.id);
-          }
-          console.warn("Track travel direction conflict", {
-            currentId: current.id,
-            currentType: current.type,
-            currentX: current.x,
-            currentY: current.y,
-            currentSide,
-            currentDirection: current.travelDirection,
-            neighborId: neighbor.id,
-            neighborType: neighbor.type,
-            neighborX: neighbor.x,
-            neighborY: neighbor.y,
-            neighborSide,
-            existingDirection: neighbor.travelDirection,
-            proposedDirection: proposedNeighborDirection,
-          });
-
-          continue;
-        }
+        continue;
       }
     }
   }
