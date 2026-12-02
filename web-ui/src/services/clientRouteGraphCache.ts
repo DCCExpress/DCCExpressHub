@@ -893,6 +893,26 @@ function routeTableFromResult(
 }
 
 /** Compare both searches without publishing experimental routes to Dispatcher. */
+// Use the physical route identity independently of its calculated direction.
+function routeInspectionPhysicalKey(route: PersistedRouteTableEntry): string {
+  const states = (items: TurnoutStateRequirement[]) =>
+    [...items].sort((a, b) => a.address - b.address || Number(a.closed) - Number(b.closed))
+      .map(item => [item.address, item.closed]);
+  return JSON.stringify([
+    route.fromBlockId, route.toBlockId, route.nodes,
+    route.blockPath.map(block => [block.id, block.nodeIndex]),
+    route.edgePath.map(edge => [
+      edge.from, edge.to, states(edge.turnoutStates),
+      edge.turnoutPath.map(passage => [passage.elementId, states(passage.turnoutStates)]),
+    ]),
+    states(route.turnoutStates),
+  ]);
+}
+
+function routeInspectionKey(route: PersistedRouteTableEntry): string {
+  return JSON.stringify([routeInspectionPhysicalKey(route), route.locoDirection]);
+}
+
 function inspectReferenceAwareRoutes(
   result: ClientRouteGraphBuildResult,
   legacyTable: PersistedRouteTableEntry[]
@@ -901,34 +921,72 @@ function inspectReferenceAwareRoutes(
   const experimental = routeTableFromResult(result, true);
   const legacyPairs = new Set(legacyTable.map(route => `${route.fromBlockId}:${route.toBlockId}`));
   const pairs = new Set(experimental.map(route => `${route.fromBlockId}:${route.toBlockId}`));
-  const additional = experimental.filter(route =>
-    !legacyPairs.has(`${route.fromBlockId}:${route.toBlockId}`));
+  const legacyKeys = new Set(legacyTable.map(routeInspectionKey));
+  const experimentalKeys = new Set(experimental.map(routeInspectionKey));
+  const legacyPhysicalKeys = new Set(legacyTable.map(routeInspectionPhysicalKey));
+  const experimentalPhysicalKeys = new Set(experimental.map(routeInspectionPhysicalKey));
+  const retained = legacyTable.filter(route => experimentalKeys.has(routeInspectionKey(route)));
+  const lost = legacyTable.filter(route => !experimentalKeys.has(routeInspectionKey(route)));
+  const added = experimental.filter(route => !legacyKeys.has(routeInspectionKey(route)));
+  const addedPhysical = added.filter(route => !legacyPhysicalKeys.has(routeInspectionPhysicalKey(route)));
+  const lostPhysical = lost.filter(route => !experimentalPhysicalKeys.has(routeInspectionPhysicalKey(route)));
+  const flippedArrival = experimental.filter(route =>
+    route.arrivalDirection !== undefined &&
+    route.arrivalDirection !== "unknown" &&
+    route.locoDirection !== "unknown" &&
+    route.arrivalDirection !== route.locoDirection);
+  const changedArrivalOnRetained = experimental.filter(route =>
+    legacyKeys.has(routeInspectionKey(route)) &&
+    route.arrivalDirection !== undefined &&
+    route.arrivalDirection !== "unknown" &&
+    route.locoDirection !== "unknown" &&
+    route.arrivalDirection !== route.locoDirection);
+  const graphMissingPairs = [];
+  const checkedPairs = new Set<string>();
+  for (const route of experimental) {
+    const pair = `${route.fromBlockId}:${route.toBlockId}`;
+    if (checkedPairs.has(pair)) continue;
+    checkedPairs.add(pair);
+    const from = route.nodes[0];
+    const to = route.nodes[route.nodes.length - 1];
+    if (from && to && !result.graph.findRoute(from, to, true)) {
+      graphMissingPairs.push({ from: route.fromBlockName, to: route.toBlockName });
+    }
+  }
   console.info("Reference-aware route inspection (not executable)", {
     legacyPairs: legacyPairs.size,
     experimentalPairs: pairs.size,
+    additionalPairs: [...pairs].filter(pair => !legacyPairs.has(pair)).length,
+    lostPairs: [...legacyPairs].filter(pair => !pairs.has(pair)).length,
     legacyVariants: legacyTable.length,
     experimentalVariants: experimental.length,
-    additionalPairs: new Set(additional.map(route => `${route.fromBlockId}:${route.toBlockId}`)).size,
+    retainedVariants: retained.length,
+    lostVariants: lost.length,
+    addedVariants: added.length,
+    addedPhysicalVariants: new Set(addedPhysical.map(routeInspectionPhysicalKey)).size,
+    lostPhysicalVariants: new Set(lostPhysical.map(routeInspectionPhysicalKey)).size,
+    legacyDuplicateVariants: legacyTable.length - legacyKeys.size,
+    experimentalDuplicateVariants: experimental.length - experimentalKeys.size,
+    legacyDuplicatePhysicalPaths: legacyTable.length - legacyPhysicalKeys.size,
+    experimentalDuplicatePhysicalPaths: experimental.length - experimentalPhysicalKeys.size,
+    flippedArrivalVariants: flippedArrival.length,
+    retainedWithFlippedArrival: changedArrivalOnRetained.length,
+    graphMissingPairs: graphMissingPairs.length,
   });
-  const inspected = new Set<string>();
-  const comparisons = [];
-  for (const route of experimental) {
-    const key = `${route.fromBlockId}:${route.toBlockId}`;
-    if (inspected.has(key)) continue;
-    inspected.add(key);
-    const from = route.nodes[0];
-    const to = route.nodes[route.nodes.length - 1];
-    if (!from || !to) continue;
-    const graphRoute = result.graph.findRoute(from, to, true);
-    if (!legacyPairs.has(key) || !graphRoute) {
-      comparisons.push({
-        from: route.fromBlockName, to: route.toBlockName,
-        departure: route.locoDirection, arrival: route.arrivalDirection,
-        graphFound: !!graphRoute, path: route.nodes.join(" → "),
-      });
-    }
-  }
-  console.table(comparisons);
+  const describe = (route: PersistedRouteTableEntry) => ({
+    from: route.fromBlockName, to: route.toBlockName,
+    departure: route.locoDirection, arrival: route.arrivalDirection ?? "legacy",
+    path: route.nodes.join(" → "),
+    turnouts: route.turnoutStates.map(state => `${state.address}:${state.closed ? "C" : "T"}`).join(", "),
+    turnoutPath: route.edgePath.map(edge => edge.turnoutPath.map(p => p.elementId).join(" → ")).join(" | "),
+  });
+  console.info("Lost legacy variants", lost.length);
+  console.table(lost.map(describe));
+  console.info("Added reference-aware variants", added.length);
+  console.table(added.map(describe));
+  console.info("Retained variants with flipped arrival", changedArrivalOnRetained.length);
+  console.table(changedArrivalOnRetained.map(describe));
+  if (graphMissingPairs.length) console.table(graphMissingPairs);
 }
 
 function createPersistedState(
