@@ -7,6 +7,8 @@ import type {
   RouteGraphDto,
 } from "@domain/railway/routeGraphDto";
 
+import { advanceRouteDirection } from "@domain/railway/graph";
+
 import type {
   Edge,
   GraphNode,
@@ -69,6 +71,8 @@ export type PersistedRouteTableEntry = {
   blockPath: PersistedRouteBlockEntry[];
   nodes: string[];
   edgePath: PersistedRouteEdgeEntry[];
+  /** Only present in the experimental, non-persisted route inspection. */
+  arrivalDirection?: "unknown" | "forward" | "reverse";
   turnoutStates: TurnoutStateRequirement[];
   locoDirection:
     | "unknown"
@@ -397,23 +401,6 @@ function graphToDto(
 const MAX_ROUTE_VARIANTS_PER_BLOCK_PAIR = 128;
 const MAX_PERSISTED_ROUTE_TABLE_ENTRIES = 10000;
 
-function mergeRouteDirection(
-  current: "unknown" | "forward" | "reverse",
-  next: "unknown" | "forward" | "reverse"
-): "unknown" | "forward" | "reverse" | null {
-  if (current === "unknown") {
-    return next;
-  }
-
-  if (next === "unknown") {
-    return current;
-  }
-
-  return current === next
-    ? current
-    : null;
-}
-
 function mergeRouteTurnoutRequirements(
   current: Map<number, boolean>,
   edgeRequirements: TurnoutStateRequirement[]
@@ -543,7 +530,8 @@ function buildPersistedBlockPath(
 function enumerateRouteVariantsForBlockPair(
   graph: ClientRouteGraphBuildResult["graph"],
   fromBlock: SectionBlock,
-  toBlock: SectionBlock
+  toBlock: SectionBlock,
+  allowReferenceFlips = false
 ): PersistedRouteTableEntry[] {
   const fromNode =
     graph.nodes.find(
@@ -615,6 +603,7 @@ function enumerateRouteVariantsForBlockPair(
       | "unknown"
       | "forward"
       | "reverse";
+    currentDirection: "unknown" | "forward" | "reverse";
   };
 
   const stack:
@@ -633,6 +622,7 @@ function enumerateRouteVariantsForBlockPair(
         new Map(),
       locoDirection:
         "unknown",
+      currentDirection: "unknown",
     }];
 
   while (
@@ -666,20 +656,12 @@ function enumerateRouteVariantsForBlockPair(
         continue;
       }
 
-      const locoDirection =
-        mergeRouteDirection(
-          current.locoDirection,
-          edge.locoDirection
-        );
-
-      /*
-       * A complete route may never require forward on one part and reverse on
-       * another. This is also the block-to-block direction consistency gate
-       * used by Dispatcher checkpoint routes.
-       */
-      if (!locoDirection) {
-        continue;
-      }
+      const direction = advanceRouteDirection({
+        departure: current.locoDirection,
+        current: current.currentDirection,
+      }, edge, allowReferenceFlips);
+      if (!direction) continue;
+      const locoDirection = direction.departure;
 
       const nodes = [
         ...current.nodes,
@@ -812,6 +794,7 @@ function enumerateRouteVariantsForBlockPair(
             ),
           turnoutStates,
           locoDirection,
+          ...(allowReferenceFlips ? { arrivalDirection: direction.current } : {}),
         });
 
         if (
@@ -844,6 +827,7 @@ function enumerateRouteVariantsForBlockPair(
         visited,
         turnoutRequirements,
         locoDirection,
+        currentDirection: direction.current,
       });
     }
   }
@@ -852,7 +836,8 @@ function enumerateRouteVariantsForBlockPair(
 }
 
 function routeTableFromResult(
-  result: ClientRouteGraphBuildResult
+  result: ClientRouteGraphBuildResult,
+  allowReferenceFlips = false
 ): PersistedRouteTableEntry[] {
   const blocks =
     result.graph.nodes.flatMap(
@@ -876,7 +861,8 @@ function routeTableFromResult(
         enumerateRouteVariantsForBlockPair(
           result.graph,
           fromBlock,
-          toBlock
+          toBlock,
+          allowReferenceFlips
         );
 
       table.push(
@@ -904,6 +890,45 @@ function routeTableFromResult(
         b.nodes.join("|")
       )
   );
+}
+
+/** Compare both searches without publishing experimental routes to Dispatcher. */
+function inspectReferenceAwareRoutes(
+  result: ClientRouteGraphBuildResult,
+  legacyTable: PersistedRouteTableEntry[]
+): void {
+  if (!result.graph.edges.some(edge => edge.referenceDirections)) return;
+  const experimental = routeTableFromResult(result, true);
+  const legacyPairs = new Set(legacyTable.map(route => `${route.fromBlockId}:${route.toBlockId}`));
+  const pairs = new Set(experimental.map(route => `${route.fromBlockId}:${route.toBlockId}`));
+  const additional = experimental.filter(route =>
+    !legacyPairs.has(`${route.fromBlockId}:${route.toBlockId}`));
+  console.info("Reference-aware route inspection (not executable)", {
+    legacyPairs: legacyPairs.size,
+    experimentalPairs: pairs.size,
+    legacyVariants: legacyTable.length,
+    experimentalVariants: experimental.length,
+    additionalPairs: new Set(additional.map(route => `${route.fromBlockId}:${route.toBlockId}`)).size,
+  });
+  const inspected = new Set<string>();
+  const comparisons = [];
+  for (const route of experimental) {
+    const key = `${route.fromBlockId}:${route.toBlockId}`;
+    if (inspected.has(key)) continue;
+    inspected.add(key);
+    const from = route.nodes[0];
+    const to = route.nodes[route.nodes.length - 1];
+    if (!from || !to) continue;
+    const graphRoute = result.graph.findRoute(from, to, true);
+    if (!legacyPairs.has(key) || !graphRoute) {
+      comparisons.push({
+        from: route.fromBlockName, to: route.toBlockName,
+        departure: route.locoDirection, arrival: route.arrivalDirection,
+        graphFound: !!graphRoute, path: route.nodes.join(" → "),
+      });
+    }
+  }
+  console.table(comparisons);
 }
 
 function createPersistedState(
@@ -1227,6 +1252,14 @@ export function ensureClientRouteGraph(
       persisted,
     }
   );
+
+  if (options.force) {
+    try {
+      inspectReferenceAwareRoutes(result, persisted.routeTable);
+    } catch (error) {
+      console.warn("Reference-aware route inspection failed; legacy routes retained.", error);
+    }
+  }
 
   return {
     result,
