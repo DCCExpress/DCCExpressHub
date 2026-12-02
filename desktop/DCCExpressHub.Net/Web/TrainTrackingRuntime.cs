@@ -1273,12 +1273,10 @@ public sealed class TrainTrackingRuntime
     string LocoDirection(
         int locoAddress)
     {
-        return _hubState.Locos.TryGetValue(
-                locoAddress,
-                out var loco) &&
-            !loco.Forward
-                ? "reverse"
-                : "forward";
+        var decoderForward = !_hubState.Locos.TryGetValue(locoAddress, out var loco) || loco.Forward;
+        return _hubState.ToLayoutForward(locoAddress, decoderForward)
+            ? "forward"
+            : "reverse";
     }
 
     bool LocoMoving(
