@@ -79,6 +79,8 @@ export abstract class TrackElement extends BaseElement {
 
   /** Visual-only subsegment name; not persisted as a physical section. */
   partSegment: string = "";
+  /** Runtime-only direction conflict connections, identified by peer element ID. */
+  directionConflictIds: number[] = [];
 
   isRoute: boolean = false;
 
