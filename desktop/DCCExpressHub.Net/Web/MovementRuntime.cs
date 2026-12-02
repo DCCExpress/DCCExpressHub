@@ -761,7 +761,7 @@ public sealed class MovementRuntime
             execution.State with
             {
                 LocoAddress = execution.LocoAddress,
-                Direction = execution.Forward
+                Direction = _hubState.ToLayoutForward(execution.LocoAddress, execution.Forward)
                     ? "forward"
                     : "reverse"
             },
@@ -780,7 +780,7 @@ public sealed class MovementRuntime
                 LocoAddress =
                     execution.LocoAddress,
                 Direction =
-                    execution.Forward
+                    _hubState.ToLayoutForward(execution.LocoAddress, execution.Forward)
                         ? "forward"
                         : "reverse"
             },
@@ -3359,6 +3359,9 @@ public sealed class MovementRuntime
             execution.ResumeAfterExternalHold =
                 false;
 
+            // Arrival is confirmed by the destination conditions above.
+            // Update before publishing direction-sensitive ARRIVED events.
+            CommitArrivalOrientation(execution, leg);
             EmitTrainEvent(
                 execution,
                 "arrived",
