@@ -129,7 +129,64 @@ public sealed class SequentialMovementRuntime
             "Edit and save the sequence to rebuild its route segments.";
     }
 
-    static string? Validate(Definition definition)
+    // Resolve the exact saved route before interpreting checkpoint directions.
+    Dictionary<int, string>? ReferenceDirections(MovementRouteRefModel reference)
+    {
+        var path = Path.Combine(_paths.ConfigRootPath, "layout.json");
+        if (!File.Exists(path)) return null;
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        if (!doc.RootElement.TryGetProperty("routeTopology", out var topology) ||
+            !topology.TryGetProperty("routeTable", out var table) ||
+            table.ValueKind != JsonValueKind.Array) return null;
+        var checkpoints = new[] { reference.FromBlockId }
+            .Concat(reference.ViaBlockIds ?? []).Append(reference.ToBlockId).ToArray();
+        var matches = table.EnumerateArray().Where(route =>
+        {
+            if (route.GetProperty("fromBlockId").GetInt32() != reference.FromBlockId ||
+                route.GetProperty("toBlockId").GetInt32() != reference.ToBlockId ||
+                route.GetProperty("locoDirection").GetString() != reference.Direction) return false;
+            if (!string.IsNullOrEmpty(reference.VariantId))
+            {
+                if (!route.TryGetProperty("variantId", out var variant) ||
+                    variant.GetString() != reference.VariantId) return false;
+            }
+            else if (route.TryGetProperty("referenceOnly", out var added) &&
+                     added.ValueKind == JsonValueKind.True) return false;
+            var index = 0;
+            foreach (var block in route.GetProperty("blockPath").EnumerateArray())
+                if (index < checkpoints.Length && block.GetProperty("id").GetInt32() == checkpoints[index]) index++;
+            return index == checkpoints.Length;
+        }).ToArray();
+        if (matches.Length != 1) return null;
+        var selected = matches[0];
+        var directions = new List<string> { reference.Direction };
+        var current = reference.Direction;
+        if (selected.TryGetProperty("edgePath", out var edges) && edges.ValueKind == JsonValueKind.Array)
+            foreach (var edge in edges.EnumerateArray())
+            {
+                if (edge.TryGetProperty("referenceDirections", out var local) &&
+                    local.ValueKind == JsonValueKind.Object)
+                {
+                    if (local.GetProperty("departure").GetString() != current) return null;
+                    current = local.GetProperty("arrival").GetString() ?? "unknown";
+                    if (current is not ("forward" or "reverse")) return null;
+                }
+                else if (edge.TryGetProperty("locoDirection", out var direction) &&
+                    direction.GetString() is "forward" or "reverse" &&
+                    direction.GetString() != current) return null;
+                directions.Add(current);
+            }
+        var result = new Dictionary<int, string>();
+        foreach (var block in selected.GetProperty("blockPath").EnumerateArray())
+        {
+            var nodeIndex = block.GetProperty("nodeIndex").GetInt32();
+            if (nodeIndex < 0 || nodeIndex >= directions.Count) return null;
+            result[block.GetProperty("id").GetInt32()] = directions[nodeIndex];
+        }
+        return result;
+    }
+
+    string? Validate(Definition definition)
     {
         // Older saved sequences used direction INTO a block. Never silently
         // run one as a departure-direction sequence with reversed meaning.
@@ -187,9 +244,15 @@ public sealed class SequentialMovementRuntime
             if ((route.ViaBlockIds ?? []).Any(id => id is < 1 or > 65535))
                 return SegmentIssue(number, steps, fromIndex, endIndex, "routeRef contains an invalid via block ID");
 
-            // Intermediate blocks must be passed without stopping and must
-            // depart in the same direction. The destination's departure
-            // direction belongs to the NEXT segment, not this one.
+            Dictionary<int, string>? localDirections;
+            try { localDirections = ReferenceDirections(route); }
+            catch (Exception ex) { return SegmentIssue(number, steps, fromIndex, endIndex, ex.Message); }
+            if (localDirections is null && !string.IsNullOrEmpty(route.VariantId))
+                return SegmentIssue(number, steps, fromIndex, endIndex, "exact reference route is unavailable");
+            string DirectionAt(int id) => localDirections?.GetValueOrDefault(id, route.Direction) ?? route.Direction;
+
+            // Intermediate blocks must keep the same physical driving
+            // direction, even when their local track reference changes.
             for (var index = fromIndex + 1; index < endIndex; index++)
             {
                 var step = steps[index];
@@ -198,9 +261,9 @@ public sealed class SequentialMovementRuntime
                         $"row {index + 1}, block #{step.BlockId} has {step.WaitMode}" +
                         (step.WaitMode == "fixed" ? $" {step.WaitSeconds} s" : "") +
                         " instead of Pass inside an uninterrupted route; the segment must end at this stop");
-                if (step.Direction != route.Direction)
+                if (step.Direction != DirectionAt(step.BlockId))
                     return SegmentIssue(number, steps, fromIndex, endIndex,
-                        $"row {index + 1}, block #{step.BlockId} departs {step.Direction}, but this route departs {route.Direction}");
+                        $"row {index + 1}, block #{step.BlockId} departs {step.Direction}, but this route departs {DirectionAt(step.BlockId)}");
                 if (!(route.ViaBlockIds ?? []).Contains(step.BlockId))
                     return SegmentIssue(number, steps, fromIndex, endIndex,
                         $"row {index + 1}, block #{step.BlockId} is missing from the routeRef via blocks");
@@ -208,7 +271,7 @@ public sealed class SequentialMovementRuntime
 
             // A direction change on arrival requires a stop in that block.
             if (endIndex < steps.Length - 1 &&
-                steps[endIndex].Direction != route.Direction &&
+                steps[endIndex].Direction != DirectionAt(steps[endIndex].BlockId) &&
                 steps[endIndex].WaitMode == "pass")
                 return SegmentIssue(number, steps, fromIndex, endIndex,
                     $"row {endIndex + 1}, block #{steps[endIndex].BlockId} reverses direction but is set to Pass; choose Fixed 0 s or longer");
@@ -264,6 +327,8 @@ public sealed class SequentialMovementRuntime
     // route will still be validated against the persisted graph by Movement.
     static MovementRouteRefModel? RouteSuffix(MovementRouteRefModel route, int blockId)
     {
+        // A suffix of an exact variant must not silently select a different path.
+        if (!string.IsNullOrEmpty(route.VariantId)) return null;
         var ids = new List<int> { route.FromBlockId };
         ids.AddRange(route.ViaBlockIds ?? []);
         ids.Add(route.ToBlockId);
@@ -304,6 +369,7 @@ public sealed class SequentialMovementRuntime
                 FromBlockId = fromId,
                 ToBlockId = toId,
                 Direction = direction,
+                VariantId = route.TryGetProperty("variantId", out var variant) ? variant.GetString() : null,
                 ViaBlockIds = ids.Skip(1).Take(ids.Length - 2).ToArray()
             };
             var check = _movement.EvaluateAutoRoute(new MovementPageModel
