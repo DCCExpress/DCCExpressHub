@@ -80,6 +80,18 @@ export class RouteGraphBuilder {
     this.discoverRemainingTrackConnectionSections();
     this.createRouteEdges();
 
+    const flips = this.graph.edges.filter(edge => edge.referenceDirections);
+    if (flips.length > 0) {
+      console.table(flips.map(edge => ({
+        from: edge.from.name,
+        to: edge.to.name,
+        departure: edge.referenceDirections!.departure,
+        arrival: edge.referenceDirections!.arrival,
+        legacyDirection: edge.locoDirection,
+        turnouts: edge.turnoutPath.map(passage => passage.elementId).join(" → "),
+      })));
+    }
+
     return this.graph;
   }
 
