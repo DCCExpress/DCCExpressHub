@@ -588,6 +588,7 @@ export default function RoutesDialog({
                         candidate =>
                           candidate.fromBlockId ===
                             routeRef.fromBlockId &&
+                          (!routeRef.variantId || candidate.variantId === routeRef.variantId) &&
                           candidate.toBlockId ===
                             routeRef.toBlockId &&
                           candidate.locoDirection ===
@@ -1215,7 +1216,7 @@ export default function RoutesDialog({
             <Tabs.Panel value="referenceRoutes" pt="sm" style={{ flex: 1, minHeight: 0 }}>
               <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>
                 <Alert color="orange" title="Reference-aware route preview">
-                  Inspection only. These routes are not published to Dispatcher or selectable for automatic execution yet.
+                  Reference-aware routes are available after Regenerate and saving the layout. Select an exact route in Movements. Alpha11: test in the simulator first.
                 </Alert>
                 {referencePreviewError && <Alert color="red">{referencePreviewError}</Alert>}
                 <Group gap="xs">
