@@ -104,6 +104,7 @@ export type MovementRouteRef = {
     | "forward"
     | "reverse";
   viaBlockIds: number[];
+  variantId?: string;
 };
 
 export type MovementPage = {
@@ -955,6 +956,7 @@ function normalizeMovementPage(
           toBlockId,
           direction,
           viaBlockIds,
+          ...(typeof rawRouteRef?.variantId === "string" && rawRouteRef.variantId ? { variantId: rawRouteRef.variantId } : {}),
         }
       : null;
 
@@ -1059,6 +1061,7 @@ function normalizeSequentialMovements(raw: unknown): SequentialMovementDefinitio
         return [{
           routeRef: {
             fromBlockId, toBlockId, direction: ref.direction,
+            ...(typeof ref.variantId === "string" && ref.variantId ? { variantId: ref.variantId } : {}),
             viaBlockIds: ref.viaBlockIds.map(positiveInteger).filter((id): id is number => id !== null),
           },
           endStepIndex,
