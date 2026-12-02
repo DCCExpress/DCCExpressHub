@@ -574,6 +574,7 @@ export class LayoutView
         element.isRoute = false;
         element.routeConnectionIndices = [];
         element.section = 0;
+        element.directionConflictIds = [];
       }
     );
   }
@@ -928,6 +929,7 @@ export class LayoutView
     for (const element of trackElements) {
       element.section = 0;
       element.partSegment = "";
+      element.directionConflictIds = [];
       element.travelDirection = "unknown";
     }
 
@@ -955,6 +957,8 @@ export class LayoutView
 
       element.partSegment =
         runtime.partSegment ?? "";
+
+      element.directionConflictIds = [...(runtime.directionConflictIds ?? [])];
 
       element.travelDirection =
         runtime.travelDirection;
