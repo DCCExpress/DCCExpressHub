@@ -1246,7 +1246,7 @@ export default function RoutesDialog({
                         <Table.Tr key={index}>
                           <Table.Td>{route.fromBlockName}</Table.Td>
                           <Table.Td>{route.toBlockName}</Table.Td>
-                          <Table.Td><Text size="xs" c={route.arrivalDirection !== route.locoDirection ? "orange" : undefined}>
+                          <Table.Td><Text size="xs" {...(route.arrivalDirection !== route.locoDirection ? { c: "orange" } : {})}>
                             {route.locoDirection} → {route.arrivalDirection ?? "unknown"}
                           </Text></Table.Td>
                           <Table.Td><Text size="xs">{route.blockPath.map(block => block.name).join(" → ")}</Text>
