@@ -124,6 +124,8 @@ public sealed class MovementPlanResourceModel
 public sealed class MovementPlanLegModel
 {
     public int Index { get; set; }
+    public string? DepartureReferenceDirection { get; set; }
+    public string? ArrivalReferenceDirection { get; set; }
     public MovementPlanResourceModel From { get; set; } = new();
     public MovementPlanResourceModel To { get; set; } = new();
     public MovementPlanResourceModel[] Resources { get; set; } = [];
@@ -2659,6 +2661,20 @@ public sealed class MovementRuntime
         return alternateLeg;
     }
 
+    void CommitArrivalOrientation(Execution execution, MovementPlanLegModel leg)
+    {
+        if (leg.ArrivalReferenceDirection is not ("forward" or "reverse"))
+            return;
+
+        var reversed = execution.Forward != (leg.ArrivalReferenceDirection == "forward");
+        if (_hubState.IsLocoOrientationReversed(execution.LocoAddress) != reversed)
+        {
+            _hubState.SetLocoOrientationReversed(execution.LocoAddress, reversed);
+            _log.LogInformation("Loco #{Loco} orientation updated at {Block}: reversed={Reversed}",
+                execution.LocoAddress, leg.To.Name, reversed);
+        }
+    }
+
     async Task<MovementPlanLegModel> WaitPreDepartureAvailability(
         Execution execution,
         MovementPlanLegModel leg)
@@ -3368,6 +3384,7 @@ public sealed class MovementRuntime
                     throw new InvalidOperationException(
                         "movement_destination_commit_failed");
 
+                CommitArrivalOrientation(execution, leg);
                 execution.CurrentBlockId = leg.To.BlockId;
                 execution.TargetBlockId = null;
                 destinationCommitted = true;
@@ -3435,6 +3452,7 @@ public sealed class MovementRuntime
                         throw new InvalidOperationException(
                             "movement_destination_commit_failed");
 
+                    CommitArrivalOrientation(execution, leg);
                     execution.CurrentBlockId = leg.To.BlockId;
                     execution.TargetBlockId = null;
                     destinationCommitted = true;
@@ -3663,6 +3681,7 @@ public sealed class MovementRuntime
                     throw new InvalidOperationException(
                         "movement_destination_commit_failed");
 
+                CommitArrivalOrientation(execution, leg);
                 execution.CurrentBlockId =
                     leg.To.BlockId;
 
