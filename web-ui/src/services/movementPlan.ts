@@ -19,6 +19,7 @@ type RawTurnoutPassage = {
 };
 
 type RawRouteEdge = {
+  referenceDirections?: { departure: "forward" | "reverse" | "unknown"; arrival: "forward" | "reverse" | "unknown" };
   from: string;
   to: string;
   turnoutStates?: RawTurnoutState[];
@@ -1195,13 +1196,23 @@ export function buildMovementPlan(
         )
       );
 
+    const directionAt = (index: number) => {
+      let direction = route.locoDirection;
+      for (const edge of route.edgePath.slice(0, index)) {
+        const next = edge.referenceDirections?.arrival ?? edge.locoDirection;
+        if (next === "forward" || next === "reverse") direction = next;
+      }
+      return direction;
+    };
+    const departureDirection = directionAt(from.nodeIndex!);
+    const arrivalDirection = directionAt(to.nodeIndex!);
     const leaveRule =
       leaveRuleFor(
         page,
         from.blockId!,
         sensors,
         layout,
-        route.locoDirection
+        departureDirection
       );
 
     legs.push({
@@ -1216,13 +1227,13 @@ export function buildMovementPlan(
           page,
           to.blockId!,
           layout,
-          route.locoDirection
+          arrivalDirection
         ),
       approachDelayMs:
         blockEventDelayFor(
           layout,
           to.blockId!,
-          route.locoDirection,
+          arrivalDirection,
           "arrival"
         ),
       departWhen:
@@ -1238,7 +1249,7 @@ export function buildMovementPlan(
         blockEventDelayFor(
           layout,
           from.blockId!,
-          route.locoDirection,
+          departureDirection,
           "leave"
         ),
       arrivedWhen:
@@ -1247,13 +1258,13 @@ export function buildMovementPlan(
           to.blockId!,
           sensors,
           layout,
-          route.locoDirection
+          arrivalDirection
         ),
       arrivedDelayMs:
         blockEventDelayFor(
           layout,
           to.blockId!,
-          route.locoDirection,
+          arrivalDirection,
           "arrived"
         ),
     });
