@@ -92,6 +92,7 @@ public sealed class MovementRouteRefModel
     public int ToBlockId { get; set; }
     public string Direction { get; set; } = "";
     public int[] ViaBlockIds { get; set; } = [];
+    public string? VariantId { get; set; }
 }
 
 public sealed class MovementPageModel
@@ -2593,6 +2594,8 @@ public sealed class MovementRuntime
         MovementPlanLegModel candidate) =>
         completed.From.BlockId == candidate.From.BlockId &&
         completed.To.BlockId == candidate.To.BlockId &&
+        completed.DepartureReferenceDirection == candidate.DepartureReferenceDirection &&
+        completed.ArrivalReferenceDirection == candidate.ArrivalReferenceDirection &&
         completed.Resources.Select(item => item.Key)
             .SequenceEqual(candidate.Resources.Select(item => item.Key)) &&
         completed.TurnoutStates.SequenceEqual(candidate.TurnoutStates);
