@@ -437,7 +437,8 @@ export class RouteGraphBuilder {
           direction = elem.travelDirection === "forward" ? "reverse" :
             elem.travelDirection === "reverse" ? "forward" : "unknown";
         }
-        this.addRouteEdgeIfMissing(fromNode, toNode, [], [], direction);
+        this.addRouteEdgeIfMissing(fromNode, toNode, [], [], direction,
+          this.getArrivalReferenceDirection(next, elem.pos));
       }
     }
   }
@@ -889,8 +890,19 @@ export class RouteGraphBuilder {
       toNode,
       turnoutStates,
       turnoutPath,
-      locoDirection
+      locoDirection,
+      this.getArrivalReferenceDirection(targetElem, connectedFrom)
     );
+  }
+
+  private getArrivalReferenceDirection(
+    element: TopologyTrackElement,
+    connectedFrom: TopologyPoint
+  ): TravelDirection {
+    const side = this.getLinearConnectionSideTowards(element, connectedFrom);
+    if (!side || element.travelDirection === "unknown") return "unknown";
+    return side === "prev" ? element.travelDirection :
+      element.travelDirection === "forward" ? "reverse" : "forward";
   }
 
   private addRouteEdgeIfMissing(
@@ -898,8 +910,13 @@ export class RouteGraphBuilder {
     to: GraphNode,
     turnoutStates: TurnoutStateRequirement[],
     turnoutPath: RouteTurnoutPassage[],
-    locoDirection: TravelDirection
+    locoDirection: TravelDirection,
+    arrivalDirection: TravelDirection = "unknown"
   ): void {
+    const referenceDirections = locoDirection !== "unknown" &&
+      arrivalDirection !== "unknown" && locoDirection !== arrivalDirection
+      ? { departure: locoDirection, arrival: arrivalDirection }
+      : undefined;
     const normalizedStates =
       this.normalizeTurnoutStates(turnoutStates);
 
@@ -934,7 +951,8 @@ export class RouteGraphBuilder {
         to,
         normalizedStates,
         locoDirection,
-        turnoutPath
+        turnoutPath,
+        referenceDirections
       )
     );
 
@@ -952,7 +970,11 @@ export class RouteGraphBuilder {
       if (!this.createdEdgeKeys.has(oppositeKey)) {
         this.createdEdgeKeys.add(oppositeKey);
         this.graph.addEdge(
-          new Edge(to, from, normalizedStates, oppositeDirection, oppositePath)
+          new Edge(to, from, normalizedStates, oppositeDirection, oppositePath,
+            referenceDirections ? {
+              departure: referenceDirections.arrival === "forward" ? "reverse" : "forward",
+              arrival: referenceDirections.departure === "forward" ? "reverse" : "forward",
+            } : undefined)
         );
       }
     }
