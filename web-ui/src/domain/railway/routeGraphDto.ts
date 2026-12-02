@@ -37,6 +37,7 @@ export type RouteGraphEdgeDto = {
   turnoutStates: TurnoutStateRequirement[];
   turnoutPath: RouteTurnoutPassage[];
   locoDirection: TravelDirection;
+  referenceDirections?: { departure: TravelDirection; arrival: TravelDirection };
 };
 
 export type RouteGraphDto = {
