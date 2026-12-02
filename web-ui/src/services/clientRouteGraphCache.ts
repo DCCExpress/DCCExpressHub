@@ -913,6 +913,16 @@ function routeInspectionKey(route: PersistedRouteTableEntry): string {
   return JSON.stringify([routeInspectionPhysicalKey(route), route.locoDirection]);
 }
 
+export function getReferenceAwareRoutePreview(result: ClientRouteGraphBuildResult) {
+  const legacy = routeTableFromResult(result);
+  const experimental = routeTableFromResult(result, true);
+  const keys = new Set(legacy.map(routeInspectionKey));
+  return experimental.map(route => ({
+    ...route,
+    added: !keys.has(routeInspectionKey(route)),
+  }));
+}
+
 function inspectReferenceAwareRoutes(
   result: ClientRouteGraphBuildResult,
   legacyTable: PersistedRouteTableEntry[]
