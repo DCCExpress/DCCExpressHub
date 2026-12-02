@@ -46,6 +46,7 @@ export type PersistedRouteBlockEntry = {
 export type PersistedRouteEdgeEntry = {
   from: string;
   to: string;
+  referenceDirections?: NonNullable<Edge["referenceDirections"]>;
   turnoutStates: TurnoutStateRequirement[];
   turnoutPath: RouteTurnoutPassage[];
   locoDirection:
@@ -71,7 +72,9 @@ export type PersistedRouteTableEntry = {
   blockPath: PersistedRouteBlockEntry[];
   nodes: string[];
   edgePath: PersistedRouteEdgeEntry[];
-  /** Only present in the experimental, non-persisted route inspection. */
+  /** Explicit route identity for reference-aware selection. */
+  variantId?: string;
+  referenceOnly?: boolean;
   arrivalDirection?: "unknown" | "forward" | "reverse";
   turnoutStates: TurnoutStateRequirement[];
   locoDirection:
@@ -790,6 +793,9 @@ function enumerateRouteVariantsForBlockPair(
                   ),
                 locoDirection:
                   routeEdge.locoDirection,
+                ...(allowReferenceFlips && routeEdge.referenceDirections ? {
+                  referenceDirections: routeEdge.referenceDirections,
+                } : {}),
               })
             ),
           turnoutStates,
@@ -999,6 +1005,25 @@ function inspectReferenceAwareRoutes(
   if (graphMissingPairs.length) console.table(graphMissingPairs);
 }
 
+// Preserve old checkpoint-based selections. New physical variants require
+// an explicit variant ID; they cannot silently replace a saved movement.
+function referenceAwareRouteTable(result: ClientRouteGraphBuildResult): PersistedRouteTableEntry[] {
+  const legacy = routeTableFromResult(result);
+  if (!result.graph.edges.some(edge => edge.referenceDirections)) return legacy;
+  const experimental = routeTableFromResult(result, true);
+  const legacyKeys = new Set(legacy.map(routeInspectionKey));
+  const experimentalKeys = new Set(experimental.map(routeInspectionKey));
+  if (legacy.some(route => !experimentalKeys.has(routeInspectionKey(route)))) {
+    console.warn("Reference-aware generation would lose legacy routes; keeping the legacy table.");
+    return legacy;
+  }
+  return experimental.map(route => ({
+    ...route,
+    variantId: routeInspectionKey(route),
+    referenceOnly: !legacyKeys.has(routeInspectionKey(route)),
+  }));
+}
+
 function createPersistedState(
   result: ClientRouteGraphBuildResult,
   fingerprint: string,
@@ -1013,10 +1038,7 @@ function createPersistedState(
       topologyRevision,
     graph:
       graphToDto(result),
-    routeTable:
-      routeTableFromResult(
-        result
-      ),
+    routeTable: referenceAwareRouteTable(result),
   };
 }
 
@@ -1323,7 +1345,7 @@ export function ensureClientRouteGraph(
 
   if (options.force) {
     try {
-      inspectReferenceAwareRoutes(result, persisted.routeTable);
+      inspectReferenceAwareRoutes(result, routeTableFromResult(result));
     } catch (error) {
       console.warn("Reference-aware route inspection failed; legacy routes retained.", error);
     }
