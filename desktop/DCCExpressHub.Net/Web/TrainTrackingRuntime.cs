@@ -86,6 +86,7 @@ public sealed class TrainTrackingRuntime
         public int[][] EdgeSensorPaths { get; set; } = [];
         public TurnoutRequirement[] Turnouts { get; set; } = [];
         public string LocoDirection { get; set; } = "unknown";
+        public string ArrivalDirection { get; set; } = "unknown";
     }
 
     sealed record Candidate(
@@ -522,7 +523,8 @@ public sealed class TrainTrackingRuntime
                 StringValue(
                     route,
                     "locoDirection",
-                    "unknown")
+                    "unknown"),
+            ArrivalDirection = StringValue(route, "arrivalDirection", "unknown")
         };
     }
 
@@ -1279,6 +1281,17 @@ public sealed class TrainTrackingRuntime
             : "reverse";
     }
 
+    void CommitManualArrivalOrientation(TrackingState state, RouteEntry route)
+    {
+        if (route.ArrivalDirection is not ("forward" or "reverse") ||
+            route.LocoDirection is not ("forward" or "reverse") ||
+            !_hubState.Locos.TryGetValue(state.LocoAddress, out var loco))
+            return;
+
+        var reversed = loco.Forward != (route.ArrivalDirection == "forward");
+        _hubState.SetLocoOrientationReversed(state.LocoAddress, reversed);
+    }
+
     bool LocoMoving(
         int locoAddress)
     {
@@ -1653,10 +1666,13 @@ public sealed class TrainTrackingRuntime
                             ((block.TargetOnly && block.TargetLocoAddress != state.LocoAddress) ||
                              (block.LocoAddress > 0 && block.LocoAddress != state.LocoAddress)));
                     if (!reservedForOtherLoco)
-                        _layout.SetBlock(
+                    {
+                        if (_layout.SetBlock(
                             (ushort)destinationBlockId,
                             state.LocoId ?? "",
-                            (ushort)state.LocoAddress);
+                            (ushort)state.LocoAddress))
+                            CommitManualArrivalOrientation(state, candidate.Route);
+                    }
                     else
                         WriteLog("warn",
                             "Tracked loco #" + state.LocoAddress +
@@ -1817,6 +1833,8 @@ public sealed class TrainTrackingRuntime
                     ": manual block transfer was rejected.");
                 return;
             }
+
+            CommitManualArrivalOrientation(state, candidate.Route);
 
             // SeedFromBlocks is called synchronously by SetBlock.
             if (_tracking.TryGetValue(state.LocoAddress, out var updated))
