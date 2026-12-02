@@ -199,6 +199,9 @@ public sealed class MovementPlanBuilder
             routeTable
                 .EnumerateArray()
                 .Where(route =>
+                    (string.IsNullOrEmpty(routeRef.VariantId)
+                        ? !(route.TryGetProperty("referenceOnly", out var referenceOnly) && referenceOnly.ValueKind == JsonValueKind.True)
+                        : Str(route, "variantId") == routeRef.VariantId) &&
                     Int(route, "fromBlockId") ==
                         routeRef.FromBlockId &&
                     Int(route, "toBlockId") ==
@@ -684,6 +687,8 @@ public sealed class MovementPlanBuilder
                 .EnumerateArray()
                 .Where(route =>
                 {
+                    if (route.TryGetProperty("referenceOnly", out var referenceOnly) &&
+                        referenceOnly.ValueKind == JsonValueKind.True) return false;
                     if (!route.TryGetProperty(
                             "blockPath",
                             out var rawBlocks) ||
