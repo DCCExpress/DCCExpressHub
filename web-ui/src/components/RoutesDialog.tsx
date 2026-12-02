@@ -1118,6 +1118,12 @@ export default function RoutesDialog({
               {t("ui.blockRoutesCount", { value1: routes.length })}
             </Badge>
 
+            {edges.some(edge => edge.referenceDirections) && (
+              <Badge color="orange" variant="light" title="Directed graph edges with different departure and arrival reference directions">
+                {edges.filter(edge => edge.referenceDirections).length} reference flips
+              </Badge>
+            )}
+
             {revisionText && (
               <Badge
                 variant="outline"
@@ -1629,6 +1635,14 @@ export default function RoutesDialog({
                               : edge.locoDirection === "reverse"
                                 ? t("ui.reverse")
                                 : t("ui.unknown")}
+                            {edge.referenceDirections && (
+                              <Badge ml="xs" color="orange" variant="light"
+                                title="Local reference directions only; not a DCC direction command">
+                                {edge.referenceDirections.departure === "forward" ? t("ui.forward") : t("ui.reverse")}
+                                {" → "}
+                                {edge.referenceDirections.arrival === "forward" ? t("ui.forward") : t("ui.reverse")}
+                              </Badge>
+                            )}
                           </Table.Td>
 
                           {!onSelectRoute && <>                          <Table.Td>
