@@ -4431,7 +4431,9 @@ public sealed class MovementRuntime
                 LocoAddress =
                     sourceBlock.LocoAddress,
                 Forward =
-                    plan.Direction == "forward",
+                    _hubState.ToDecoderForward(
+                        sourceBlock.LocoAddress,
+                        plan.Direction == "forward"),
                 Cancellation =
                     new CancellationTokenSource(),
                 DesiredSpeed =
