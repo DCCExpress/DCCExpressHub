@@ -153,6 +153,46 @@ function drawSelectedTrackDebugOverlay(
   ctx.restore();
 }
 
+function drawDirectionConflicts(
+  ctx: CanvasRenderingContext2D,
+  layout: LayoutView,
+  scale: number
+): void {
+  const elements = layout.getTrackElements();
+  const byId = new Map(elements.map(element => [element.id, element]));
+  const drawn = new Set<string>();
+  const safeScale = Math.max(scale, 0.01);
+  const radius = 8 / safeScale;
+  ctx.save();
+  for (const element of elements) {
+    for (const peerId of element.directionConflictIds) {
+      const peer = byId.get(peerId);
+      if (!peer || !peer.directionConflictIds.includes(element.id)) continue;
+      const key = `${Math.min(element.id, peerId)}:${Math.max(element.id, peerId)}`;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      const x = ((element.x + peer.x) / 2 + 0.5) * layout.gridSize;
+      const y = ((element.y + peer.y) / 2 + 0.5) * layout.gridSize;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#991b1b";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5 / safeScale;
+      ctx.stroke();
+      const arm = radius * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x - arm, y - arm);
+      ctx.lineTo(x + arm, y + arm);
+      ctx.moveTo(x + arm, y - arm);
+      ctx.lineTo(x - arm, y + arm);
+      ctx.lineWidth = 2 / safeScale;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 export function drawScene(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -206,6 +246,10 @@ export function drawScene(
   };
 
   layout.draw(ctx, options);
+
+  if (settings.showSegments) {
+    drawDirectionConflicts(ctx, layout, view.scale);
+  }
 
   if (editMode) {
     
