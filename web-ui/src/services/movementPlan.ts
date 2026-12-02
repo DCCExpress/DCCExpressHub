@@ -36,6 +36,8 @@ type RawBlockPathEntry = {
 };
 
 type RawRouteEntry = {
+  variantId?: string;
+  referenceOnly?: boolean;
   fromBlockId: number;
   fromBlockName: string;
   toBlockId: number;
@@ -403,6 +405,7 @@ function selectRoute(
   const candidates =
     routeTable.filter(
       route =>
+        (routeRef.variantId ? route.variantId === routeRef.variantId : !route.referenceOnly) &&
         route.fromBlockId ===
           routeRef.fromBlockId &&
         route.toBlockId ===
