@@ -94,6 +94,7 @@ export class TrackTravelDirectionResolver {
   ): void {
     for (const elem of elements) {
       elem.travelDirection = "unknown";
+      elem.directionConflictIds = [];
       elem.trackName = "";
     }
   }
@@ -211,6 +212,12 @@ export class TrackTravelDirectionResolver {
           proposedNeighborDirection
         ) {
           // Alpha11 diagnostics only: keep the first assigned direction.
+          if (!current.directionConflictIds.includes(neighbor.id)) {
+            current.directionConflictIds.push(neighbor.id);
+          }
+          if (!neighbor.directionConflictIds.includes(current.id)) {
+            neighbor.directionConflictIds.push(current.id);
+          }
           console.warn("Track travel direction conflict", {
             currentId: current.id,
             currentType: current.type,
