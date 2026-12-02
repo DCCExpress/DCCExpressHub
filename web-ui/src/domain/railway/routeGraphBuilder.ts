@@ -973,9 +973,13 @@ export class RouteGraphBuilder {
     // independently guessing its direction from the track at the other end.
     // This also preserves the ordered chain of turnouts on the return trip.
     if (turnoutPath.length > 0) {
+      // The reverse crossing starts at the original arrival side.
+      // Without a reference flip, preserve the existing inverse direction.
+      const reverseReferenceDirection =
+        referenceDirections?.arrival ?? locoDirection;
       const oppositeDirection: TravelDirection =
-        locoDirection === "forward" ? "reverse" :
-        locoDirection === "reverse" ? "forward" : "unknown";
+        reverseReferenceDirection === "forward" ? "reverse" :
+        reverseReferenceDirection === "reverse" ? "forward" : "unknown";
       const oppositePath = [...turnoutPath].reverse();
       const oppositeKey =
         `${to.name}->${from.name}:${turnoutKey}:${oppositePath.map(p => String(p.elementId)).join(">")}:${oppositeDirection}`;
