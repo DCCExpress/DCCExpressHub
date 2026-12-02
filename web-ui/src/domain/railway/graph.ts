@@ -36,6 +36,7 @@ export type RouteSolution = {
   edges: Edge[];
   turnoutStates: TurnoutStateRequirement[];
   locoDirection: TravelDirection;
+  arrivalDirection?: TravelDirection;
 };
 
 export type BlockRoutePathItem =
@@ -103,6 +104,29 @@ export class Edge {
 
 type TurnoutRequirementMap = Map<number, boolean>;
 
+export type RouteDirectionState = {
+  departure: TravelDirection;
+  current: TravelDirection;
+};
+
+/** Advance the local reference direction without changing the physical
+ * driving direction. Legacy callers deliberately ignore reference flips. */
+export function advanceRouteDirection(
+  state: RouteDirectionState,
+  edge: Edge,
+  allowReferenceFlips = false
+): RouteDirectionState | null {
+  const reference = allowReferenceFlips ? edge.referenceDirections : undefined;
+  const departure = reference?.departure ?? edge.locoDirection;
+  if (state.current !== "unknown" && departure !== "unknown" &&
+      state.current !== departure) return null;
+  const current = departure === "unknown" ? state.current : departure;
+  return {
+    departure: state.departure === "unknown" ? current : state.departure,
+    current: reference?.arrival ?? current,
+  };
+}
+
 export class Graph {
   nodes: GraphNode[] = [];
   edges: Edge[] = [];
@@ -115,13 +139,6 @@ export class Graph {
   addEdge(edge: Edge): Edge {
     this.edges.push(edge);
     return edge;
-  }
-
-  private mergeLocoDirection(current: TravelDirection, next: TravelDirection): TravelDirection | null {
-    if (current === "unknown") return next;
-    if (next === "unknown") return current;
-    if (current === next) return current;
-    return null;
   }
 
   private mergeTurnoutRequirements(
@@ -156,7 +173,7 @@ export class Graph {
     return `${node.name}__${turnoutPart}__${locoDirection}`;
   }
 
-  findRoute(fromNodeName: string, toNodeName: string): RouteSolution | null {
+  findRoute(fromNodeName: string, toNodeName: string, allowReferenceFlips = false): RouteSolution | null {
     const fromNode = this.nodes.find(node => node.name === fromNodeName);
     const toNode = this.nodes.find(node => node.name === toNodeName);
     if (!fromNode || !toNode) return null;
@@ -171,6 +188,7 @@ export class Graph {
       edges: Edge[];
       requirements: TurnoutRequirementMap;
       locoDirection: TravelDirection;
+      currentDirection: TravelDirection;
     };
 
     const queue: SearchState[] = [{
@@ -179,19 +197,25 @@ export class Graph {
       edges: [],
       requirements: new Map(),
       locoDirection: "unknown",
+      currentDirection: "unknown",
     }];
     const visited = new Set<string>();
 
     while (queue.length > 0) {
       const current = queue.shift()!;
-      const currentKey = this.createRouteVisitedKey(current.node, current.requirements, current.locoDirection);
+      const currentKey = this.createRouteVisitedKey(current.node, current.requirements, current.locoDirection) +
+        (allowReferenceFlips ? `__${current.currentDirection}__${current.nodes.map(node => node.name).sort().join("|")}` : "");
       if (visited.has(currentKey)) continue;
       visited.add(currentKey);
 
       for (const edge of this.edges.filter(candidate => candidate.from === current.node)) {
         const mergedRequirements = this.mergeTurnoutRequirements(current.requirements, edge.turnoutStates);
-        const mergedLocoDirection = this.mergeLocoDirection(current.locoDirection, edge.locoDirection);
-        if (!mergedRequirements || !mergedLocoDirection) continue;
+        if (allowReferenceFlips && current.nodes.includes(edge.to)) continue;
+        const direction = advanceRouteDirection({
+          departure: current.locoDirection,
+          current: current.currentDirection,
+        }, edge, allowReferenceFlips);
+        if (!mergedRequirements || !direction) continue;
 
         const nextNodes = [...current.nodes, edge.to];
         const nextEdges = [...current.edges, edge];
@@ -200,7 +224,8 @@ export class Graph {
             nodes: nextNodes,
             edges: nextEdges,
             turnoutStates: this.turnoutRequirementMapToArray(mergedRequirements),
-            locoDirection: mergedLocoDirection,
+            locoDirection: direction.departure,
+            ...(allowReferenceFlips ? { arrivalDirection: direction.current } : {}),
           };
         }
 
@@ -209,7 +234,8 @@ export class Graph {
           nodes: nextNodes,
           edges: nextEdges,
           requirements: mergedRequirements,
-          locoDirection: mergedLocoDirection,
+          locoDirection: direction.departure,
+          currentDirection: direction.current,
         });
       }
     }
