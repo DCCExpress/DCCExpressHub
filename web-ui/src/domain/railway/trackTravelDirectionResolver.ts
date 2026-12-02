@@ -210,9 +210,24 @@ export class TrackTravelDirectionResolver {
           neighbor.travelDirection !==
           proposedNeighborDirection
         ) {
-          throw new Error(
-            "Track travel direction conflict detected. Check TrackDirection placement and track topology."
-          );
+          // Alpha11 diagnostics only: keep the first assigned direction.
+          console.warn("Track travel direction conflict", {
+            currentId: current.id,
+            currentType: current.type,
+            currentX: current.x,
+            currentY: current.y,
+            currentSide,
+            currentDirection: current.travelDirection,
+            neighborId: neighbor.id,
+            neighborType: neighbor.type,
+            neighborX: neighbor.x,
+            neighborY: neighbor.y,
+            neighborSide,
+            existingDirection: neighbor.travelDirection,
+            proposedDirection: proposedNeighborDirection,
+          });
+
+          continue;
         }
       }
     }
