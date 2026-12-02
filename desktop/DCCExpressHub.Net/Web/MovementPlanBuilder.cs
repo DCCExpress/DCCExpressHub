@@ -969,6 +969,38 @@ public sealed class MovementPlanBuilder
                 $" edgeConflict={edgeDirectionConflict}" +
                 $" edgeCount={edges.Length}");
 
+        // Explicit reference metadata is opt-in. Old persisted routes retain
+        // their exact previous event-direction semantics.
+        var referenceAware = edges.Any(edge => edge.TryGetProperty("referenceDirections", out _));
+        var nodeDirections = new List<string> { routeDirection };
+        if (referenceAware)
+        {
+            var current = routeDirection;
+            foreach (var edge in edges)
+            {
+                var departure = Str(edge, "locoDirection", "unknown");
+                var arrival = departure;
+                if (edge.TryGetProperty("referenceDirections", out var reference))
+                {
+                    if (reference.ValueKind != JsonValueKind.Object)
+                        throw new InvalidOperationException("movement_invalid_reference_direction");
+                    departure = Str(reference, "departure", "unknown");
+                    arrival = Str(reference, "arrival", "unknown");
+                    if (departure is not ("forward" or "reverse") ||
+                        arrival is not ("forward" or "reverse") ||
+                        departure != Str(edge, "locoDirection", "unknown"))
+                        throw new InvalidOperationException("movement_invalid_reference_direction");
+                }
+                if (departure != "unknown" && departure != current)
+                    throw new InvalidOperationException("movement_reference_direction_mismatch");
+                if (arrival != "unknown")
+                    current = arrival;
+                nodeDirections.Add(current);
+            }
+            if (Str(route, "arrivalDirection", "unknown") != current)
+                throw new InvalidOperationException("movement_arrival_reference_mismatch");
+        }
+
         var routeNodeNames =
             routeNodes
                 .EnumerateArray()
@@ -1279,19 +1311,32 @@ public sealed class MovementPlanBuilder
                     })
                     .ToArray();
 
+            var departureDirection = routeDirection;
+            var arrivalDirection = routeDirection;
+            if (referenceAware)
+            {
+                if (from.NodeIndex.Value < 0 || to.NodeIndex.Value >= nodeDirections.Count ||
+                    from.NodeIndex.Value >= to.NodeIndex.Value)
+                    throw new InvalidOperationException("movement_reference_node_index_invalid");
+                departureDirection = nodeDirections[from.NodeIndex.Value];
+                arrivalDirection = nodeDirections[to.NodeIndex.Value];
+            }
+
             var leave =
                 LeaveRule(
                     page,
                     from.BlockId.Value,
                     blockSensors,
                     root,
-                    routeDirection);
+                    departureDirection);
 
             legs.Add(
                 new MovementPlanLegModel
                 {
                     Index =
                         index,
+                    DepartureReferenceDirection = referenceAware ? departureDirection : null,
+                    ArrivalReferenceDirection = referenceAware ? arrivalDirection : null,
                     From =
                         from,
                     To =
@@ -1308,12 +1353,12 @@ public sealed class MovementPlanBuilder
                             page,
                             to.BlockId.Value,
                             root,
-                            routeDirection),
+                            arrivalDirection),
                     ApproachDelayMs =
                         BlockEventDelay(
                             root,
                             to.BlockId.Value,
-                            routeDirection,
+                            arrivalDirection,
                             "arrival"),
                     DepartWhen =
                         [],
@@ -1325,7 +1370,7 @@ public sealed class MovementPlanBuilder
                         BlockEventDelay(
                             root,
                             from.BlockId.Value,
-                            routeDirection,
+                            departureDirection,
                             "leave"),
                     ArrivedWhen =
                         ArrivalRule(
@@ -1333,12 +1378,12 @@ public sealed class MovementPlanBuilder
                             to.BlockId.Value,
                             blockSensors,
                             root,
-                            routeDirection),
+                            arrivalDirection),
                     ArrivedDelayMs =
                         BlockEventDelay(
                             root,
                             to.BlockId.Value,
-                            routeDirection,
+                            arrivalDirection,
                             "arrived")
                 });
         }
