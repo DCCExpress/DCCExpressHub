@@ -39,6 +39,7 @@ import type {
 import {
   createCurrentClientLayoutSnapshot,
   ensureClientRouteGraph,
+  getReferenceAwareRoutePreview,
 } from "@/services/clientRouteGraphCache";
 
 import {
@@ -334,6 +335,23 @@ export default function RoutesDialog({
     null
   );
 
+  const [referencePreview, setReferencePreview] =
+    useState<ReturnType<typeof getReferenceAwareRoutePreview>>([]);
+  const [referencePreviewError, setReferencePreviewError] = useState<string | null>(null);
+  const [referenceFilter, setReferenceFilter] = useState("added");
+  const [referenceSearch, setReferenceSearch] = useState("");
+
+  const visibleReferenceRoutes = useMemo(() => referencePreview.filter(route => {
+    const flipped = route.arrivalDirection !== undefined &&
+      route.arrivalDirection !== "unknown" && route.locoDirection !== "unknown" &&
+      route.arrivalDirection !== route.locoDirection;
+    if (referenceFilter === "added" && !route.added) return false;
+    if (referenceFilter === "flipped" && !flipped) return false;
+    const search = referenceSearch.trim().toLowerCase();
+    return !search || (route.fromBlockName + " → " + route.toBlockName + " " +
+      route.nodes.join(" ")).toLowerCase().includes(search);
+  }), [referencePreview, referenceFilter, referenceSearch]);
+
   const generate =
     useCallback(
       (
@@ -354,6 +372,15 @@ export default function RoutesDialog({
           setResult(
             ensured.result
           );
+          setReferencePreview([]);
+          setReferencePreviewError(null);
+          if (mode === "network" && ensured.result.graph.edges.some(edge => edge.referenceDirections)) {
+            try {
+              setReferencePreview(getReferenceAwareRoutePreview(ensured.result));
+            } catch (previewError) {
+              setReferencePreviewError(previewError instanceof Error ? previewError.message : String(previewError));
+            }
+          }
 
           setRevisionText(
             `T${ensured.topologyRevision} / G${ensured.graphRevision} · ${ensured.rebuilt ? t("ui.rebuilt") : t("ui.cached")}`
@@ -382,6 +409,7 @@ export default function RoutesDialog({
       [
         layout,
         onGenerated,
+        mode,
         t,
       ]
     );
@@ -1178,10 +1206,60 @@ export default function RoutesDialog({
               <Tabs.Tab value="selectRoute">Movements</Tabs.Tab>
               {SHOW_ROUTE_NETWORK_TAB && <Tabs.Tab value="routes">{t("ui.routeNetwork")}</Tabs.Tab>}
               <Tabs.Tab value="graph">{t("ui.graph")}</Tabs.Tab>
+              {(referencePreview.length > 0 || referencePreviewError) &&
+                <Tabs.Tab value="referenceRoutes">Reference routes ({referencePreview.length})</Tabs.Tab>}
               {SHOW_DEBUG_GRAPH_VISUALIZATION && <Tabs.Tab value="graphVisualization">Graph visualization</Tabs.Tab>}
               <Tabs.Tab value="segments">{t("ui.segments")}</Tabs.Tab>
             </Tabs.List>}
 
+            <Tabs.Panel value="referenceRoutes" pt="sm" style={{ flex: 1, minHeight: 0 }}>
+              <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>
+                <Alert color="orange" title="Reference-aware route preview">
+                  Inspection only. These routes are not published to Dispatcher or selectable for automatic execution yet.
+                </Alert>
+                {referencePreviewError && <Alert color="red">{referencePreviewError}</Alert>}
+                <Group gap="xs">
+                  <Badge variant="light">{referencePreview.length} variants</Badge>
+                  <Badge color="teal" variant="light">{referencePreview.filter(route => route.added).length} new</Badge>
+                  <Badge color="orange" variant="light">{referencePreview.filter(route => route.arrivalDirection !== undefined &&
+                    route.arrivalDirection !== "unknown" && route.locoDirection !== "unknown" &&
+                    route.arrivalDirection !== route.locoDirection).length} flipped arrivals</Badge>
+                </Group>
+                <Group>
+                  <Select size="xs" allowDeselect={false} value={referenceFilter}
+                    onChange={value => setReferenceFilter(value ?? "added")}
+                    data={[{ value: "all", label: "All variants" }, { value: "added", label: "New variants" },
+                      { value: "flipped", label: "Flipped arrival" }]} />
+                  <TextInput size="xs" placeholder="Filter block or segment" value={referenceSearch}
+                    onChange={event => setReferenceSearch(event.currentTarget.value)} />
+                  <Text size="xs" c="dimmed">{visibleReferenceRoutes.length} matches</Text>
+                </Group>
+                <ScrollArea style={{ flex: 1, minHeight: 0 }}>
+                  <Table striped highlightOnHover stickyHeader>
+                    <Table.Thead><Table.Tr>
+                      <Table.Th>From</Table.Th><Table.Th>To</Table.Th>
+                      <Table.Th>Departure → Arrival</Table.Th><Table.Th>Blocks / segments</Table.Th>
+                      <Table.Th>Turnouts</Table.Th><Table.Th>Status</Table.Th>
+                    </Table.Tr></Table.Thead>
+                    <Table.Tbody>
+                      {visibleReferenceRoutes.map((route, index) => (
+                        <Table.Tr key={index}>
+                          <Table.Td>{route.fromBlockName}</Table.Td>
+                          <Table.Td>{route.toBlockName}</Table.Td>
+                          <Table.Td><Text size="xs" c={route.arrivalDirection !== route.locoDirection ? "orange" : undefined}>
+                            {route.locoDirection} → {route.arrivalDirection ?? "unknown"}
+                          </Text></Table.Td>
+                          <Table.Td><Text size="xs">{route.blockPath.map(block => block.name).join(" → ")}</Text>
+                            <Text size="xs" c="dimmed">{route.nodes.join(" → ")}</Text></Table.Td>
+                          <Table.Td><Text size="xs">{turnoutText(route.turnoutStates)}</Text></Table.Td>
+                          <Table.Td>{route.added ? <Badge color="teal" variant="light">New</Badge> : <Text size="xs">Retained</Text>}</Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </ScrollArea>
+              </Stack>
+            </Tabs.Panel>
             <Tabs.Panel
               value="selectRoute"
               pt="sm"
