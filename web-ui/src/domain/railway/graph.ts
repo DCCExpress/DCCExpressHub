@@ -95,7 +95,9 @@ export class Edge {
     public to: GraphNode,
     public turnoutStates: TurnoutStateRequirement[] = [],
     public locoDirection: TravelDirection = "unknown",
-    public turnoutPath: RouteTurnoutPassage[] = []
+    public turnoutPath: RouteTurnoutPassage[] = [],
+    // Diagnostic only: local reference directions at either end of this crossing.
+    public referenceDirections?: { departure: TravelDirection; arrival: TravelDirection }
   ) {}
 }
 
