@@ -1104,6 +1104,7 @@ public sealed class TrainTrackingRuntime
                                  address))
                          .ToArray())
             {
+                _hubState.ClearLocoOrientation(address);
                 _tracking.Remove(
                     address);
                 _committedRoutes.Remove(
@@ -1749,7 +1750,9 @@ public sealed class TrainTrackingRuntime
                     .Select(route => CandidateFromRoute(state, route, sensor))
                     .Where(candidate => candidate is not null)
                     .Cast<Candidate>()
-                    .Take(1))
+                    .GroupBy(candidate => candidate.Route.ArrivalDirection == "unknown"
+                        ? candidate.Route.LocoDirection : candidate.Route.ArrivalDirection)
+                    .Select(group => group.First()))
                 .ToArray();
 
             if (candidates.Length != 1)
