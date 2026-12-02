@@ -382,6 +382,7 @@ function graphToDto(
             ),
           locoDirection:
             edge.locoDirection,
+          ...(edge.referenceDirections ? { referenceDirections: edge.referenceDirections } : {}),
         })
       ),
     trackRuntime:
