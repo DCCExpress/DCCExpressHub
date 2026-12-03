@@ -12,12 +12,14 @@
 ![Mantine](https://img.shields.io/badge/Mantine-9-339AF0?logo=mantine&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 
+![Vite](https://img.shields.io/badge/AI--Assisted-Development-7C3AED)
+
 ![DCC-EX](https://img.shields.io/badge/DCC--EX-Supported-E67E22)
 ![YaMoRC](https://img.shields.io/badge/YaMoRC-Supported-1B8B58)
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Version: 0.1.0-alpha.10**
+**Version: 0.1.0-alpha.11**
 
 **DCCExpressHub** is a model railway control and automation application supporting the **DCC-EX**, **Z21 + R-BUS**, and **LocoNet** protocols.
 
@@ -61,6 +63,14 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **External devices** — DCCExpress S88 Adapter and ROCO Z21 WLANMAUS newGen handheld integration.
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
+
+## What's new in Alpha11
+
+- **Experimental reversing-loop support** — route generation can distinguish departure and arrival reference directions across reversing track topology. Movement execution converts the selected layout direction into a decoder command using the locomotive's current orientation.
+- **Locomotive orientation** — assign or correct the A-end orientation relative to the block's Forward direction; display it on locomotive panels, occupied blocks and Movement destination previews. Orientation is included in the saved block runtime state.
+- **Route variants** — explicit physical route identifiers allow Movements to distinguish alternative paths with the same endpoints and departure direction.
+
+Reversing-loop support is under development. Electrical polarity switching remains the responsibility of the layout hardware. Continuous routes returning to the same block without an intermediate stop and explicit selection of ambiguous Sequential Movement paths are not yet supported. Test all routes and safety behavior before unattended operation.
 
 ## What's new in Alpha10
 
@@ -178,7 +188,7 @@ There is no prepackaged Linux release yet. Install the prerequisites if needed (
 ```bash
 git clone https://github.com/DCCExpress/DCCExpressHub.git
 cd DCCExpressHub
-git switch alpha10
+git switch alpha11
 ./run-linux.sh --build
 ./run-linux.sh
 ```
