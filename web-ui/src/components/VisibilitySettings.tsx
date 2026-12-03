@@ -85,6 +85,12 @@ export default function VisibilitySettings({
         />
         <Checkbox
           mb={4}
+          label={t("visibility.showOrientation")}
+          checked={settings.showOrientation !== false}
+          onChange={e => updateSettings({ showOrientation: e.currentTarget.checked })}
+        />
+        <Checkbox
+          mb={4}
           label={t("visibility.showBuildings")}
           checked={settings.showBuildings}
           onChange={(e) =>
