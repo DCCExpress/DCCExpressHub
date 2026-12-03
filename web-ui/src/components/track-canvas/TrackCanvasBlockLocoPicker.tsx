@@ -171,7 +171,7 @@ export function TrackCanvasBlockLocoPicker({
         <LocoImage locoId={pendingLoco.id} image={pendingLoco.image} name={pendingLoco.name} orientationOverride={orientation === "reversed"} width={280} height={70} />
         <Text size="sm">Select the locomotive's physical orientation relative to the block's forward reference.</Text>
         <SegmentedControl fullWidth value={orientation} onChange={setOrientation}
-          data={[{ label: "Normal →", value: "normal" }, { label: "← Reversed", value: "reversed" }]} />
+          data={[{ label: "Normal", value: "normal" }, { label: "Reversed", value: "reversed" }]} />
         <Button onClick={() => {
         if (!selectedBlock) return;
         const loco = pendingLoco;
