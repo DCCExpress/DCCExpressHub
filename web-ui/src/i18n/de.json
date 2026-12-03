@@ -189,6 +189,7 @@
     "showSignalAddress": "Signaladresse anzeigen",
     "showSegments": "Segmente anzeigen",
     "showBlockNames": "Blocknamen anzeigen",
+    "showOrientation": "Lokausrichtung anzeigen",
     "showBuildings": "Gebäude anzeigen",
     "showGrid": "Raster anzeigen"
   },
