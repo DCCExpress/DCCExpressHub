@@ -1,11 +1,14 @@
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { Card } from "@mantine/core";
+import { useEffect, useState } from "react";
+import { wsClient } from "../../services/wsClient";
 import { IconTrain } from "@tabler/icons-react";
 import { useLocoImageMirrored } from "../../hooks/useLocoImageMirrored";
 
 type LocoImageProps = {
   locoId?: string;
+  locoAddress?: number;
   image?: string | undefined;
   name?: string | undefined;
   width?: number;
@@ -16,6 +19,7 @@ type LocoImageProps = {
 
 export default function LocoImage({
   locoId = "",
+  locoAddress,
   image,
   name,
   width = 120,
@@ -25,6 +29,14 @@ export default function LocoImage({
 }: LocoImageProps) {
   useTranslation();
   const mirrored = useLocoImageMirrored(locoId);
+  const [orientation, setOrientation] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    setOrientation(locoAddress ? wsClient.getLatestLocoState(locoAddress)?.orientationReversed : undefined);
+    if (!locoAddress) return;
+    return wsClient.on("locoState", data => {
+      if (data.loco.address === locoAddress) setOrientation(data.loco.orientationReversed);
+    });
+  }, [locoAddress]);
 
   return (
     <Card
@@ -33,6 +45,7 @@ export default function LocoImage({
       p={0}
       style={{
         height,
+        position: "relative",
         maxWidth: width,
         width: "auto",
         overflow: "hidden",
@@ -58,6 +71,14 @@ export default function LocoImage({
         />
       ) : (
         <IconTrain size={Math.min(width, height) * 0.35} />
+      )}
+      {orientation !== undefined && (
+        <svg viewBox="0 0 100 30" aria-label={orientation ? "Reversed orientation" : "Normal orientation"}
+          style={{ position: "absolute", width: "65%", height: "65%", pointerEvents: "none", opacity: 0.65 }}>
+          <path d="M12 11 H67 V4 L88 15 L67 26 V19 H12 Z"
+            transform={orientation ? "translate(100 0) scale(-1 1)" : ""}
+            fill="white" stroke="#333" strokeWidth="1.5" />
+        </svg>
       )}
     </Card>
   );
