@@ -106,7 +106,7 @@ export default function LocoCardsView({ locos, selectedLocoId, onSelect, disable
           }}
           style={{ borderColor: selectedLocoId === loco.id ? "var(--mantine-color-lime-6)" : undefined, cursor: "default" }}>
           <Group gap="xs" wrap="nowrap">
-            <LocoImage locoId={loco.id} image={loco.image} name={loco.name} width={94} height={48} />
+            <LocoImage locoId={loco.id} locoAddress={loco.address} image={loco.image} name={loco.name} width={94} height={48} />
             <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
               <Text size="sm" fw={600} truncate>{loco.name || `#${loco.address}`}</Text>
               <Text size="xs" c="dimmed">#{loco.address}</Text>
