@@ -54,6 +54,7 @@ type RawRouteEntry =
     "nodes"
   > & {
     variantId?: unknown;
+    referenceOnly?: unknown;
     fromBlockName?: unknown;
     toBlockName?: unknown;
     blockPath?: Array<{
@@ -434,6 +435,7 @@ export function buildMovementRouteCandidates(
 
             if (
               !routeRef ||
+              (routeRef.variantId ? routeRef.variantId !== raw.variantId : raw.referenceOnly === true) ||
               routeRef.direction !==
                 routeDirection(
                   raw.locoDirection
