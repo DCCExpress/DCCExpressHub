@@ -495,8 +495,13 @@ export class BlockElement extends TrackElement {
           withReadableOverlayAt180(() => {
             drawBlockName();
             ctx.drawImage(img, imgX, imgY, imgW, imgH);
-            if (occupied && !inTransit) {
-              const orientation = wsClient.getLatestLocoState(displayLocoAddress)?.orientationReversed;
+            {
+              const preview = getMovementBlockRuntime(this.id);
+              const orientation = hasAssignedLoco
+                ? wsClient.getLatestLocoState(displayLocoAddress)?.orientationReversed
+                : preview?.targetPreview && preview.locoAddress === displayLocoAddress
+                  ? preview.orientationReversed
+                  : undefined;
               if (orientation !== undefined) {
                 const relativeRotation = (this.runtimeForwardRotation ?? this.rotation) - this.rotation
                   + (this.rotation === 180 ? 180 : 0) + (orientation ? 180 : 0);
@@ -586,9 +591,12 @@ export class BlockElement extends TrackElement {
       movementRuntime?.direction ??
       null;
 
-    const direction =
-      liveDirection ??
-      fallbackDirection;
+    const isTargetPreview = this.locoAddress <= 0 &&
+      movementRuntime?.targetPreview === true &&
+      movementRuntime.locoAddress === displayLocoAddress;
+    const direction = isTargetPreview
+      ? movementRuntime.direction
+      : liveDirection ?? fallbackDirection;
 
     if (!direction) {
       return;
