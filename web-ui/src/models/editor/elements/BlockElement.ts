@@ -502,8 +502,9 @@ export class BlockElement extends TrackElement {
                   + (this.rotation === 180 ? 180 : 0) + (orientation ? 180 : 0);
                 const right = Math.cos(relativeRotation * Math.PI / 180) >= 0;
                 const size = Math.min(10, Math.max(6, imgH * 0.55));
-                const badgeX = right ? imgX + imgW - size : imgX;
-                const badgeY = imgY;
+                const paddingX = imgW * 0.02;
+                const badgeX = right ? imgX + imgW - size - paddingX : imgX + paddingX;
+                const badgeY = imgY + (imgH - size) / 2;
                 ctx.save();
                 ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
                 ctx.fillRect(badgeX, badgeY, size, size);
