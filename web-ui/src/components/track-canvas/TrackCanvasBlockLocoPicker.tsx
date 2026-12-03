@@ -150,7 +150,7 @@ export function TrackCanvasBlockLocoPicker({
       </Popover.Dropdown>
     </Popover>
     <LocoPicker
-      opened={opened && pickerOpen && !blockSelectionActive}
+      opened={opened && pickerOpen && !pendingLoco && !blockSelectionActive}
       locos={locos}
       selectedLocoId={selectedLocoId}
       title={
@@ -166,9 +166,9 @@ export function TrackCanvasBlockLocoPicker({
       }}
     />
     <Modal opened={opened && !!pendingLoco} onClose={() => setPendingLoco(null)}
-      title="Locomotive orientation" centered zIndex={2200}>
+      title="Locomotive orientation" centered zIndex={3100}>
       {pendingLoco && <Stack>
-        <LocoImage locoId={pendingLoco.id} image={pendingLoco.image} name={pendingLoco.name} width={280} height={70} />
+        <LocoImage locoId={pendingLoco.id} image={pendingLoco.image} name={pendingLoco.name} orientationOverride={orientation === "reversed"} width={280} height={70} />
         <Text size="sm">Select the locomotive's physical orientation relative to the block's forward reference.</Text>
         <SegmentedControl fullWidth value={orientation} onChange={setOrientation}
           data={[{ label: "Normal →", value: "normal" }, { label: "← Reversed", value: "reversed" }]} />
