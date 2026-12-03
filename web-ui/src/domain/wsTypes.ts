@@ -371,6 +371,8 @@ export type MovementRuntimeStatePayload = {
   moving: boolean;
   currentBlockId: number | null;
   targetBlockId: number | null;
+  targetReferenceDirection?: "forward" | "reverse" | null;
+  targetOrientationReversed?: boolean | null;
   currentResourceKey: string | null;
   activeRouteResourceKey: string | null;
   info: string | null;
