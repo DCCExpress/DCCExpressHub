@@ -379,7 +379,7 @@ export default function LocoControlCard({
           <SegmentedControl size="xs" fullWidth value={orientation ? "reversed" : "normal"}
             disabled={controlsDisabled || !alive || speed !== 0 || Boolean(taskStatus) || Boolean(reservation)}
             onChange={changeOrientation}
-            data={[{ label: "Normal →", value: "normal" }, { label: "← Reversed", value: "reversed" }]} />
+            data={[{ label: "Normal", value: "normal" }, { label: "Reversed", value: "reversed" }]} />
           {orientationError && <Text size="xs" c="red">{orientationError}</Text>}
         </Stack>}
 
