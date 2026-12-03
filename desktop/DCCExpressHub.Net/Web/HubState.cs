@@ -12,7 +12,7 @@ public sealed class HubState
 
     // Independent of decoder feedback. Missing orientation preserves the
     // existing convention (DCC forward == layout forward).
-    // No automatic writers until confirmed arrival and reassignment are wired.
+    public event Action<int>? LocoOrientationChanged;
     private readonly ConcurrentDictionary<int, bool> locoOrientationReversed = new();
 
     public bool IsLocoOrientationReversed(int locoAddress)
@@ -22,15 +22,15 @@ public sealed class HubState
 
     public void SetLocoOrientationReversed(int locoAddress, bool reversed)
     {
-        if (reversed)
-            this.locoOrientationReversed[locoAddress] = true;
-        else
-            this.locoOrientationReversed.TryRemove(locoAddress, out _);
+        var changed = reversed
+            ? this.locoOrientationReversed.TryAdd(locoAddress, true)
+            : this.locoOrientationReversed.TryRemove(locoAddress, out _);
+        if (changed) this.LocoOrientationChanged?.Invoke(locoAddress);
     }
 
     public void ClearLocoOrientation(int locoAddress)
     {
-        this.locoOrientationReversed.TryRemove(locoAddress, out _);
+        this.SetLocoOrientationReversed(locoAddress, false);
     }
 
     // XOR is its own inverse: the same orientation converts in both directions.
