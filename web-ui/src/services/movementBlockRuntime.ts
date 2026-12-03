@@ -22,6 +22,8 @@ export type MovementBlockRuntimeState = {
   direction:
     | "forward"
     | "reverse";
+  targetPreview?: boolean;
+  orientationReversed?: boolean;
   phase:
     MovementBlockRuntimePhase;
   waitingReason:
@@ -224,7 +226,14 @@ function install():
         ) {
           states.set(
             state.targetBlockId,
-            value
+            {
+              ...value,
+              targetPreview: true,
+              direction: state.targetReferenceDirection ?? value.direction,
+              ...(typeof state.targetOrientationReversed === "boolean"
+                ? { orientationReversed: state.targetOrientationReversed }
+                : {}),
+            }
           );
 
           changed =
@@ -330,7 +339,14 @@ function install():
         ) {
           states.set(
             state.targetBlockId,
-            value
+            {
+              ...value,
+              targetPreview: true,
+              direction: state.targetReferenceDirection ?? value.direction,
+              ...(typeof state.targetOrientationReversed === "boolean"
+                ? { orientationReversed: state.targetOrientationReversed }
+                : {}),
+            }
           );
 
           changed =
