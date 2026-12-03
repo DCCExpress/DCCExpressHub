@@ -113,6 +113,7 @@ export type SetBlockCommandPayload = {
   blockId: string;
   locoId: string | null;
   locoAddress?: number;
+  orientationReversed?: boolean;
 };
 
 export type SetBlockRemoveCommandPayload =
