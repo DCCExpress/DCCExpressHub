@@ -209,6 +209,7 @@ export type LocoState = {
   speed: number;
   direction: Direction;
   lastRunAt?: string;
+  orientationReversed?: boolean;
 
   /**
    * F0..F28 bitmask.
