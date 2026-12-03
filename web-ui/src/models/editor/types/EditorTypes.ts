@@ -49,6 +49,7 @@ export interface DrawOptions {
   showTurnoutAddress: boolean;
   showSection?: boolean;
   showBlockNames?: boolean;
+  showOrientation?: boolean;
   showBuildings?: boolean;
   selected?: boolean;
   hovered?: boolean;
