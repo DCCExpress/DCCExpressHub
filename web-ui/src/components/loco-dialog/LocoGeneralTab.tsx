@@ -84,6 +84,7 @@ export default function LocoGeneralTab({
 
         <Checkbox
           label={t("locodialog.loco_direction_invert")}
+          description={t("locodialog.loco_direction_invert_description")}
           checked={loco.invert}
           onChange={event => onPatch({ invert: event.currentTarget.checked })}
         />
