@@ -188,6 +188,7 @@
     "showSignalAddress": "Show signal address",
     "showSegments": "Show segments",
     "showBlockNames": "Show block names",
+    "showOrientation": "Show orientation",
     "showBuildings": "Show buildings",
     "showGrid": "Show grid"
   },
