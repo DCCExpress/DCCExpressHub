@@ -79,8 +79,9 @@ export default function LocoImage({
         <span aria-label={displayedOrientation ? "A-end: reversed" : "A-end: normal"}
           style={{
             position: "absolute",
-            top: 3,
-            ...(displayedOrientation ? { left: 3 } : { right: 3 }),
+            top: "50%",
+            transform: "translateY(-50%)",
+            ...(displayedOrientation ? { left: "2%" } : { right: "2%" }),
             width: Math.min(20, height * 0.4),
             height: Math.min(20, height * 0.4),
             display: "grid",
