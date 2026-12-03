@@ -504,7 +504,7 @@ export class BlockElement extends TrackElement {
                 const size = Math.min(10, Math.max(6, imgH * 0.55));
                 const paddingX = imgW * 0.02;
                 const badgeX = right ? imgX + imgW - size - paddingX : imgX + paddingX;
-                const badgeY = imgY + (imgH - size) / 2;
+                const badgeY = imgY + imgH - size;
                 ctx.save();
                 ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
                 ctx.fillRect(badgeX, badgeY, size, size);
