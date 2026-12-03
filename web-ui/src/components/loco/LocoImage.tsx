@@ -1,3 +1,4 @@
+import { trainDriverIconPath } from "../../domain/trainDriverIcon";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { Card } from "@mantine/core";
@@ -88,11 +89,8 @@ export default function LocoImage({
             background: "rgba(0, 0, 0, 0.55)",
             color: "#fff",
             borderRadius: 2,
-            fontSize: Math.min(13, height * 0.27),
-            fontWeight: 700,
-            lineHeight: 1,
-            pointerEvents: "none",
-          }}>A</span>
+                        pointerEvents: "none",
+          }}><svg viewBox="0 0 24 24" width="86%" height="86%" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={trainDriverIconPath} /></svg></span>
       )}
     </Card>
   );
