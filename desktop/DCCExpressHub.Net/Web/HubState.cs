@@ -33,6 +33,8 @@ public sealed class HubState
         this.SetLocoOrientationReversed(locoAddress, false);
     }
 
+    public int[] ReversedLocoAddresses() => this.locoOrientationReversed.Keys.ToArray();
+
     // XOR is its own inverse: the same orientation converts in both directions.
     public bool ToLayoutForward(int locoAddress, bool decoderForward)
     {
