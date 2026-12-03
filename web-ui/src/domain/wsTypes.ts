@@ -676,6 +676,13 @@ export type ServerWsPayloadMap = {
   movementResponse: MovementResponsePayload;
   trainDriverStateChanged: TrainDriverStatePayload;
   trainDriverResponse: TrainDriverResponsePayload;
+  trainTrackingResponse: {
+    requestId: string;
+    action: string;
+    ok: boolean;
+    message?: string | null;
+    snapshot: unknown;
+  };
   safetyEmergencyStop: SafetyEmergencyStopPayload;
 
   automationScriptStateChanged: AutomationScriptRuntimeStatePayload;
