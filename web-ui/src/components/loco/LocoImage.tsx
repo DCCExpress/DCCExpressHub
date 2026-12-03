@@ -9,6 +9,7 @@ import { useLocoImageMirrored } from "../../hooks/useLocoImageMirrored";
 type LocoImageProps = {
   locoId?: string;
   locoAddress?: number;
+  orientationOverride?: boolean;
   image?: string | undefined;
   name?: string | undefined;
   width?: number;
@@ -20,6 +21,7 @@ type LocoImageProps = {
 export default function LocoImage({
   locoId = "",
   locoAddress,
+  orientationOverride,
   image,
   name,
   width = 120,
@@ -38,6 +40,7 @@ export default function LocoImage({
     });
   }, [locoAddress]);
 
+  const displayedOrientation = orientationOverride ?? orientation;
   return (
     <Card
       
@@ -72,11 +75,11 @@ export default function LocoImage({
       ) : (
         <IconTrain size={Math.min(width, height) * 0.35} />
       )}
-      {orientation !== undefined && (
-        <svg viewBox="0 0 100 30" aria-label={orientation ? "Reversed orientation" : "Normal orientation"}
+      {displayedOrientation !== undefined && (
+        <svg viewBox="0 0 100 30" aria-label={displayedOrientation ? "Reversed orientation" : "Normal orientation"}
           style={{ position: "absolute", width: "65%", height: "65%", pointerEvents: "none", opacity: 0.65 }}>
           <path d="M12 11 H67 V4 L88 15 L67 26 V19 H12 Z"
-            transform={orientation ? "translate(100 0) scale(-1 1)" : ""}
+            transform={displayedOrientation ? "translate(100 0) scale(-1 1)" : ""}
             fill="white" stroke="#333" strokeWidth="1.5" />
         </svg>
       )}
