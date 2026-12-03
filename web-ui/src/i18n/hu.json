@@ -188,6 +188,7 @@
     "showSignalAddress": "Jelzőcím mutatása",
     "showSegments": "Szegmensek mutatása",
     "showBlockNames": "Blokknevek mutatása",
+    "showOrientation": "Orientáció megjelenítése",
     "showBuildings": "Épületek mutatása",
     "showGrid": "Rács mutatása"
   },
