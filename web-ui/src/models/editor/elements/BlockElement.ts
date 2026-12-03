@@ -501,26 +501,17 @@ export class BlockElement extends TrackElement {
                 const relativeRotation = (this.runtimeForwardRotation ?? this.rotation) - this.rotation
                   + (this.rotation === 180 ? 180 : 0) + (orientation ? 180 : 0);
                 const right = Math.cos(relativeRotation * Math.PI / 180) >= 0;
+                const size = Math.min(10, Math.max(6, imgH * 0.55));
+                const badgeX = right ? imgX + imgW - size : imgX;
+                const badgeY = imgY;
                 ctx.save();
-                ctx.translate(imgX + imgW / 2, imgY + imgH / 2);
-                ctx.scale(right ? 1 : -1, 1);
-                const length = Math.min(imgW * 0.36, 16);
-                const height = Math.min(imgH * 0.28, 4);
-                ctx.beginPath();
-                ctx.moveTo(-length, -height / 2);
-                ctx.lineTo(length / 2, -height / 2);
-                ctx.lineTo(length / 2, -height);
-                ctx.lineTo(length, 0);
-                ctx.lineTo(length / 2, height);
-                ctx.lineTo(length / 2, height / 2);
-                ctx.lineTo(-length, height / 2);
-                ctx.closePath();
-                ctx.globalAlpha = 0.65;
+                ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+                ctx.fillRect(badgeX, badgeY, size, size);
                 ctx.fillStyle = "#fff";
-                ctx.strokeStyle = "#333";
-                ctx.lineWidth = 0.6;
-                ctx.fill();
-                ctx.stroke();
+                ctx.font = "bold " + (size * 0.8) + "px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("A", badgeX + size / 2, badgeY + size / 2);
                 ctx.restore();
               }
             }
