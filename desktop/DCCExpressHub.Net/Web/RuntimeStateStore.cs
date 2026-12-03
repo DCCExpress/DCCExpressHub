@@ -6,13 +6,15 @@ public sealed class RuntimeStateStore
 {
     readonly SemaphoreSlim _saveGate = new(1, 1);
     readonly LayoutRuntime _runtime;
+    readonly HubState hubState;
     readonly string _path;
     readonly ILogger<RuntimeStateStore> _log;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public RuntimeStateStore(LayoutRuntime runtime, AppPaths env, ILogger<RuntimeStateStore> log)
+    public RuntimeStateStore(LayoutRuntime runtime, AppPaths env, ILogger<RuntimeStateStore> log, HubState? hubState = null)
     {
         _runtime = runtime;
+        this.hubState = hubState ?? new HubState();
         _log = log;
         _path = Path.Combine(env.ContentRootPath, "data", "state", "runtime-state.json");
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -130,7 +132,12 @@ public sealed class RuntimeStateStore
                         continue;
                     }
 
-                    _runtime.SetBlock(blockId, locoId, locoAddress);
+                    if (_runtime.SetBlock(blockId, locoId, locoAddress) && locoAddress > 0)
+                    {
+                        this.hubState.SetLocoOrientationReversed(locoAddress,
+                            value.TryGetProperty("orientationReversed", out var orientation) &&
+                            orientation.ValueKind == JsonValueKind.True);
+                    }
                 }
             }
 
@@ -180,7 +187,8 @@ public sealed class RuntimeStateStore
                 blocks[block.Id.ToString()] = new
                 {
                     locoId = string.IsNullOrEmpty(block.LocoId) ? null : block.LocoId,
-                    locoAddress = block.LocoAddress > 0 ? (ushort?)block.LocoAddress : null
+                    locoAddress = block.LocoAddress > 0 ? (ushort?)block.LocoAddress : null,
+                    orientationReversed = this.hubState.IsLocoOrientationReversed(block.LocoAddress)
                 };
             }
 
