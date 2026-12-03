@@ -502,7 +502,7 @@ export class BlockElement extends TrackElement {
                 : preview?.targetPreview && preview.locoAddress === displayLocoAddress
                   ? preview.orientationReversed
                   : undefined;
-              if (orientation !== undefined) {
+              if (options?.showOrientation !== false && orientation !== undefined) {
                 const relativeRotation = (this.runtimeForwardRotation ?? this.rotation) - this.rotation
                   + (this.rotation === 180 ? 180 : 0) + (orientation ? 180 : 0);
                 const right = Math.cos(relativeRotation * Math.PI / 180) >= 0;
