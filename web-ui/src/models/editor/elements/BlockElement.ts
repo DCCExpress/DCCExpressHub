@@ -1,4 +1,3 @@
-import { trainDriverIconPath } from "../../../domain/trainDriverIcon";
 import i18next from "i18next";
 import { BLOCK_TYPES, type BlockType, ELEMENT_TYPES } from "../../../domain/layout/elementTypes";
 import type { IRect } from "../../../domain/Rect";
@@ -514,13 +513,11 @@ export class BlockElement extends TrackElement {
                 ctx.save();
                 ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
                 ctx.fillRect(badgeX, badgeY, size, size);
-                ctx.translate(badgeX + size * 0.07, badgeY + size * 0.07);
-                ctx.scale(size * 0.86 / 24, size * 0.86 / 24);
-                ctx.strokeStyle = "#fff";
-                ctx.lineWidth = 2;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-                ctx.stroke(new Path2D(trainDriverIconPath));
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold " + (size * 0.8) + "px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("A", badgeX + size / 2, badgeY + size / 2);
                 ctx.restore();
               }
             }
