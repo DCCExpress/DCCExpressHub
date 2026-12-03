@@ -370,12 +370,15 @@ export type TrainTrackingCommandAction =
   | "setEnabled"
   | "refresh"
   | "reset"
-  | "clearLogs";
+  | "clearLogs"
+  | "setOrientation";
 
 export type TrainTrackingCommandPayload = {
   requestId: string;
   action: TrainTrackingCommandAction;
   enabled?: boolean;
+  locoAddress?: number;
+  orientationReversed?: boolean;
 };
 
 export type TimetableCommandAction =
