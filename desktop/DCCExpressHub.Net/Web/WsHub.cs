@@ -1456,8 +1456,26 @@ public sealed class WsHub
                         var addressValue = I(data, "locoAddress");
                         var id = idValue is > 0 and <= 65535 ? (ushort)idValue : (ushort)0;
                         var la = addressValue is > 0 and <= 10239 ? (ushort)addressValue : (ushort)0;
+                        var explicitOrientation = data.TryGetProperty("orientationReversed", out var orientation);
+                        if (explicitOrientation &&
+                            (orientation.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                             la == 0 || Movement.IsLocoManaged(la) ||
+                             (HubState.Locos.TryGetValue(la, out var moving) && moving.Speed != 0)))
+                        {
+                            await Send(ws, "error", new { message = "orientation_requires_stopped_unmanaged_loco" });
+                            return;
+                        }
                         if (id == 0 || (lid.Length == 0 && la == 0) || !LayoutRuntime.SetBlock(id, lid, la))
+                        {
                             await Send(ws, "error", new { message = "invalid_block_assignment" });
+                            return;
+                        }
+                        if (la > 0 && explicitOrientation)
+                        {
+                            HubState.SetLocoOrientationReversed(la, orientation.GetBoolean());
+                            await BroadcastLoco(HubState.Locos.GetValueOrDefault(la, new(la, 0, true, 0)));
+                        }
+                        if (!HubState.TrackPower) await RuntimeStateStore.SaveAsync();
                         break;
                     }
                 case "setBlockRemove":
@@ -2340,6 +2358,7 @@ public sealed class WsHub
                         return;
                     }
                     HubState.SetLocoOrientationReversed(address, reversed.GetBoolean());
+                    if (!HubState.TrackPower) await RuntimeStateStore.SaveAsync();
                     await BroadcastLoco(loco);
                     await Reply(true);
                     return;
@@ -3896,8 +3915,12 @@ public sealed class WsHub
             "locoCounterSnapshot",
             LocoCounters.Snapshot());
 
-        foreach (var l in HubState.Locos.Values)
+        var locoAddresses = HubState.Locos.Keys.Concat(HubState.ReversedLocoAddresses())
+            .Concat(LayoutRuntime.BlocksForPersistence().Where(block => block.LocoAddress > 0)
+                .Select(block => (int)block.LocoAddress)).Distinct();
+        foreach (var address in locoAddresses)
         {
+            var l = HubState.Locos.GetValueOrDefault(address, new(address, 0, true, 0));
             await Send(ws, "locoState", new
             {
                 loco = new
