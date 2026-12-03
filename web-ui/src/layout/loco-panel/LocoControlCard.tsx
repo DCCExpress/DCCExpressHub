@@ -1,3 +1,4 @@
+import { useShowOrientation } from "../../context/EditorSettingsContext";
 import { Badge, Button, Card, Group, Stack, Text, SegmentedControl } from "@mantine/core";
 import { IconX } from "@tabler/icons-react";
 import type { TrainDriverStatePayload } from "@domain/wsTypes";
@@ -67,6 +68,7 @@ export default function LocoControlCard({
   counterDisplaySettings,
 }: LocoControlCardProps) {
   const { t } = useTranslation();
+  const showOrientation = useShowOrientation();
   const [orientation, setOrientation] = useState<boolean | undefined>(undefined);
   const [orientationError, setOrientationError] = useState("");
   useEffect(() => {
@@ -374,7 +376,7 @@ export default function LocoControlCard({
           {loco.name || t("loco.unnamed")}
         </Text>
 
-        {orientation !== undefined && <Stack gap={3} w="100%">
+        {showOrientation && orientation !== undefined && <Stack gap={3} w="100%">
           <Text size="xs" c="dimmed" ta="center">Orientation · track reference</Text>
           <SegmentedControl size="xs" fullWidth value={orientation ? "reversed" : "normal"}
             disabled={controlsDisabled || !alive || speed !== 0 || Boolean(taskStatus) || Boolean(reservation)}
