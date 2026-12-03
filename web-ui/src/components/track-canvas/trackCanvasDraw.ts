@@ -240,6 +240,7 @@ export function drawScene(
     showSignalAddress: settings.showSignalAddress,
     showSection: settings.showSegments,
     showBlockNames: settings.showBlockNames,
+    showOrientation: settings.showOrientation !== false,
     showBuildings: settings.showBuildings,
     darkMode: isDark,
     locos: locos || [],
