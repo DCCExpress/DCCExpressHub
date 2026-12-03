@@ -159,6 +159,7 @@ public sealed class MovementPlanBuilder
                 blockIds[^1],
             Direction =
                 direction,
+            VariantId = Str(route, "variantId"),
             ViaBlockIds =
                 blockIds.Length > 2
                     ? blockIds[1..^1]
@@ -687,8 +688,6 @@ public sealed class MovementPlanBuilder
                 .EnumerateArray()
                 .Where(route =>
                 {
-                    if (route.TryGetProperty("referenceOnly", out var referenceOnly) &&
-                        referenceOnly.ValueKind == JsonValueKind.True) return false;
                     if (!route.TryGetProperty(
                             "blockPath",
                             out var rawBlocks) ||
@@ -725,6 +724,12 @@ public sealed class MovementPlanBuilder
                     route.Clone())
                 .ToArray();
 
+        // Preserve the meaning of existing name-based scripts: prefer
+        // legacy candidates when present, otherwise accept a unique new path.
+        var legacyCandidates = candidates.Where(route =>
+            !route.TryGetProperty("referenceOnly", out var added) ||
+            added.ValueKind != JsonValueKind.True).ToArray();
+        if (legacyCandidates.Length > 0) candidates = legacyCandidates;
         if (candidates.Length == 0)
             throw new InvalidOperationException(
                 "dispatcher_route_not_found");
