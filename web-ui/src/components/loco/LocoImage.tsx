@@ -1,3 +1,4 @@
+import { useShowOrientation } from "../../context/EditorSettingsContext";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { Card } from "@mantine/core";
@@ -40,6 +41,7 @@ export default function LocoImage({
     });
   }, [locoAddress]);
 
+  const showOrientation = useShowOrientation();
   const displayedOrientation = orientationOverride ?? orientation;
   return (
     <Card
@@ -75,7 +77,7 @@ export default function LocoImage({
       ) : (
         <IconTrain size={Math.min(width, height) * 0.35} />
       )}
-      {displayedOrientation !== undefined && (
+      {(showOrientation || orientationOverride !== undefined) && displayedOrientation !== undefined && (
         <span aria-label={displayedOrientation ? "A-end: reversed" : "A-end: normal"}
           style={{
             position: "absolute",
