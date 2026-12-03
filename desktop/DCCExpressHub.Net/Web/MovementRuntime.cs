@@ -23,7 +23,9 @@ public sealed record MovementRuntimeState(
     string? Error,
     string? RouteDescription = null,
     string? CurrentBlockName = null,
-    string? TargetBlockName = null);
+    string? TargetBlockName = null,
+    string? TargetReferenceDirection = null,
+    bool? TargetOrientationReversed = null);
 
 public sealed record MovementAudioRequest(
     string RequestId,
@@ -971,10 +973,22 @@ public sealed class MovementRuntime
             id is null ? null :
             execution.Plan.Blocks.FirstOrDefault(block => block.BlockId == id)?.Name;
 
+        var targetLeg = state.TargetBlockId is null ? null :
+            execution.Plan.Legs.FirstOrDefault(leg =>
+                leg.From.BlockId == state.CurrentBlockId &&
+                leg.To.BlockId == state.TargetBlockId);
+        var targetDirection = targetLeg is null ? null :
+            targetLeg.ArrivalReferenceDirection ?? execution.Plan.Direction;
+        if (targetDirection is not ("forward" or "reverse"))
+            targetDirection = null;
+
         state = state with
         {
             CurrentBlockName = BlockName(state.CurrentBlockId),
-            TargetBlockName = BlockName(state.TargetBlockId)
+            TargetBlockName = BlockName(state.TargetBlockId),
+            TargetReferenceDirection = targetDirection,
+            TargetOrientationReversed = targetDirection is null ? null :
+                execution.Forward != (targetDirection == "forward")
         };
         // Polling may recompute the same waiting state many times per second.
         // Suppress identical publications before they fan out to Driver/Timetable/WS.
