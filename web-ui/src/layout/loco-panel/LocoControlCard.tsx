@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Group, Stack, Text } from "@mantine/core";
+import { Badge, Button, Card, Group, Stack, Text, SegmentedControl } from "@mantine/core";
 import { IconX } from "@tabler/icons-react";
 import type { TrainDriverStatePayload } from "@domain/wsTypes";
 import { wsClient } from "../../services/wsClient";
@@ -67,6 +67,31 @@ export default function LocoControlCard({
   counterDisplaySettings,
 }: LocoControlCardProps) {
   const { t } = useTranslation();
+  const [orientation, setOrientation] = useState<boolean | undefined>(undefined);
+  const [orientationError, setOrientationError] = useState("");
+  useEffect(() => {
+    setOrientation(wsClient.getLatestLocoState(loco.address)?.orientationReversed);
+    setOrientationError("");
+    return wsClient.on("locoState", data => {
+      if (data.loco.address === loco.address) setOrientation(data.loco.orientationReversed);
+    });
+  }, [loco.address]);
+  const orientationRequest = useRef("");
+  useEffect(() => wsClient.subscribeMessages(message => {
+    if (message.type !== "trainTrackingResponse") return;
+    const data = message.data as { requestId?: string; ok?: boolean; message?: string };
+    if (data.requestId === orientationRequest.current) {
+      setOrientationError(data.ok ? "" : data.message ?? "Orientation change rejected");
+    }
+  }), []);
+  const changeOrientation = (value: string) => {
+    const requestId = "orientation-" + loco.address + "-" + Date.now();
+    orientationRequest.current = requestId;
+    setOrientationError("");
+    if (!wsClient.send({ type: "trainTrackingCommand", data: {
+      requestId, action: "setOrientation", locoAddress: loco.address, orientationReversed: value === "reversed",
+    } })) setOrientationError("Not connected");
+  };
   // Keep the former dialog implementation available, but enter canvas
   // destination selection when the throttle's Drive to Block is clicked.
   const [targetDialogOpened, setTargetDialogOpened] = useState(false);
@@ -333,6 +358,7 @@ export default function LocoControlCard({
       <Stack align="center" gap={0}>
         <LocoImage
           locoId={loco.id}
+          locoAddress={loco.address}
           image={loco.image}
           name={loco.name}
           width={400}
@@ -347,6 +373,15 @@ export default function LocoControlCard({
           #{loco.address}{" "}
           {loco.name || t("loco.unnamed")}
         </Text>
+
+        {orientation !== undefined && <Stack gap={3} w="100%">
+          <Text size="xs" c="dimmed" ta="center">Orientation · track reference</Text>
+          <SegmentedControl size="xs" fullWidth value={orientation ? "reversed" : "normal"}
+            disabled={controlsDisabled || !alive || speed !== 0 || Boolean(taskStatus) || Boolean(reservation)}
+            onChange={changeOrientation}
+            data={[{ label: "Normal →", value: "normal" }, { label: "← Reversed", value: "reversed" }]} />
+          {orientationError && <Text size="xs" c="red">{orientationError}</Text>}
+        </Stack>}
 
         {/* {(reservation) && (
           <Badge
