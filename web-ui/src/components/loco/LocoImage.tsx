@@ -76,12 +76,23 @@ export default function LocoImage({
         <IconTrain size={Math.min(width, height) * 0.35} />
       )}
       {displayedOrientation !== undefined && (
-        <svg viewBox="0 0 100 30" aria-label={displayedOrientation ? "Reversed orientation" : "Normal orientation"}
-          style={{ position: "absolute", width: "65%", height: "65%", pointerEvents: "none", opacity: 0.65 }}>
-          <path d="M12 11 H67 V4 L88 15 L67 26 V19 H12 Z"
-            transform={displayedOrientation ? "translate(100 0) scale(-1 1)" : ""}
-            fill="white" stroke="#333" strokeWidth="1.5" />
-        </svg>
+        <span aria-label={displayedOrientation ? "A-end: reversed" : "A-end: normal"}
+          style={{
+            position: "absolute",
+            top: 3,
+            ...(displayedOrientation ? { left: 3 } : { right: 3 }),
+            width: Math.min(20, height * 0.4),
+            height: Math.min(20, height * 0.4),
+            display: "grid",
+            placeItems: "center",
+            background: "rgba(0, 0, 0, 0.55)",
+            color: "#fff",
+            borderRadius: 2,
+            fontSize: Math.min(13, height * 0.27),
+            fontWeight: 700,
+            lineHeight: 1,
+            pointerEvents: "none",
+          }}>A</span>
       )}
     </Card>
   );
