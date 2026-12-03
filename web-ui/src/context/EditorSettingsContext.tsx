@@ -10,6 +10,7 @@ export type EditorSettings = {
     snapToGrid: boolean;
     showElementNames: boolean;
     showBlockNames: boolean;
+    showOrientation?: boolean;
     showBuildings: boolean;
 };
 
@@ -25,6 +26,7 @@ const defaultEditorSettings: EditorSettings = {
     snapToGrid: true,
     showElementNames: false,
     showBlockNames: false,
+    showOrientation: true,
     showBuildings: true,
 };
 
@@ -70,6 +72,7 @@ function loadSettings(): EditorSettings {
                 typeof parsed.showBlockNames === "boolean"
                     ? parsed.showBlockNames
                     : defaultEditorSettings.showBlockNames,
+            showOrientation: typeof parsed.showOrientation === "boolean" ? parsed.showOrientation : true,
             showBuildings:
                 typeof parsed.showBuildings === "boolean"
                     ? parsed.showBuildings
@@ -122,6 +125,10 @@ export function EditorSettingsProvider({ children }: { children: React.ReactNode
             {children}
         </EditorSettingsContext.Provider>
     );
+}
+
+export function useShowOrientation(): boolean {
+    return useContext(EditorSettingsContext)?.settings.showOrientation !== false;
 }
 
 export function useEditorSettings(): EditorSettingsContextValue {
