@@ -18,6 +18,8 @@ export const INDUSTRY_PRESETS = [
   { id: "warehouse", name: "Warehouse", input: "Goods", output: "", color: "#56778f" },
   { id: "cityMarket", name: "City Market", input: "Food", output: "", color: "#508078" },
   { id: "generic", name: "Generic Industry", input: "", output: "", color: "#707780" },
+  { id: "city", name: "City", input: "Food", output: "", color: "#526b91" },
+  { id: "goodsFactory", name: "Goods Factory", input: "Lumber", output: "Goods", color: "#786b56" },
 ] as const;
 
 // Original 24-unit line icons, rendered directly on the layout canvas.
@@ -33,6 +35,8 @@ const INDUSTRY_ICONS: Record<string, string> & { generic: string } = {
   powerPlant: "M13 2L4 14H11L10 22L21 9H14Z",
   warehouse: "M2 10L12 3L22 10V22H2Z M6 22V12H18V22 M6 15H18 M6 18H18",
   cityMarket: "M2 8L5 3H19L22 8 M2 8V12Q5 15 8 12Q12 15 16 12Q19 15 22 12V8Z M4 14V22H20V14 M10 22V15H15V22",
+  city: "M2 22V10H8V22 M8 22V3H15V22 M15 22V8H22V22 M5 13V15 M11 7V9 M11 13V15 M18 11V13 M18 16V18 M1 22H23",
+  goodsFactory: "M2 22V11L9 7V12L15 7V12H22V22Z M5 16H8 M11 16H14 M17 16H20",
   generic: "M2 22V11L9 7V12L15 7V12H22V22Z M5 16H8 M11 16H14 M17 16H20",
 };
 
@@ -43,6 +47,31 @@ export class IndustryElement extends BaseElement {
   private runtimeInput: number | undefined;
   private runtimeOutput: number | undefined;
   productionLoss = 0;
+  cityGoodsQuantity = 5;
+  cityGoodsCapacity = 100;
+  cityInitialGoods = 50;
+  citySatisfaction = 70;
+  private cityGoodsStock: number | undefined;
+  get isCity(): boolean { return this.preset === "city"; }
+  get currentCityGoods(): number { return this.cityGoodsStock ?? this.cityInitialGoods; }
+  get cityGoodsCargo(): string { return "Goods"; }
+  restoreCity(goods: number, satisfaction: number): void {
+    this.cityGoodsStock = Math.max(0, Math.min(this.cityGoodsCapacity, goods));
+    this.citySatisfaction = Math.max(0, Math.min(100, satisfaction));
+  }
+  inputStockFor(cargo: string): number {
+    return this.isCity && cargo.trim().toLowerCase() === "goods" ? this.currentCityGoods : this.currentInputStock;
+  }
+  inputCapacityFor(cargo: string): number {
+    return this.isCity && cargo.trim().toLowerCase() === "goods" ? this.cityGoodsCapacity : this.inputCapacity;
+  }
+  get acceptedCargo(): string[] { return this.isCity ? ["Food", "Goods"] : this.inputCargo.trim() ? [this.inputCargo] : []; }
+  acceptsCargo(cargo: string): boolean { return this.acceptedCargo.some(c => c.trim().toLowerCase() === cargo.trim().toLowerCase()); }
+  receiveCargo(cargo: string, quantity: number): void {
+    if (!this.acceptsCargo(cargo)) return;
+    if (this.isCity && cargo.trim().toLowerCase() === "goods") this.cityGoodsStock = Math.min(this.cityGoodsCapacity, this.currentCityGoods + quantity);
+    else this.addInput(quantity);
+  }
   productionStatus = "Ready";
   get currentInputStock(): number { return this.runtimeInput ?? this.initialInputStock; }
   get currentOutputStock(): number { return this.runtimeOutput ?? this.initialOutputStock; }
@@ -55,6 +84,8 @@ export class IndustryElement extends BaseElement {
   }
 
   resetProduction(): void {
+    this.cityGoodsStock = undefined;
+    this.citySatisfaction = 70;
     this.runtimeInput = undefined;
     this.runtimeOutput = undefined;
     this.productionLoss = 0;
@@ -71,6 +102,20 @@ export class IndustryElement extends BaseElement {
 
   advanceProductionCycle(): void {
     if (!this.simulationEnabled) return;
+    if (this.isCity) {
+      const foodNeed = Math.max(0, this.inputQuantity);
+      const goodsNeed = Math.max(0, this.cityGoodsQuantity);
+      const food = Math.min(this.currentInputStock, foodNeed);
+      const goods = Math.min(this.currentCityGoods, goodsNeed);
+      this.runtimeInput = this.currentInputStock - food;
+      this.cityGoodsStock = this.currentCityGoods - goods;
+      const foodRatio = foodNeed > 0 ? food / foodNeed : 1;
+      const goodsRatio = goodsNeed > 0 ? goods / goodsNeed : 1;
+      const change = foodRatio === 1 && goodsRatio === 1 ? 2 : -8 * (1 - foodRatio) - 4 * (1 - goodsRatio);
+      this.citySatisfaction = Math.max(0, Math.min(100, this.citySatisfaction + change));
+      this.productionStatus = foodRatio < 1 ? "Food shortage" : goodsRatio < 1 ? "Goods shortage" : "Supplied";
+      return;
+    }
     if (!this.inputCargo && !this.outputCargo) {
       this.productionStatus = "Not configured";
       return;
@@ -129,7 +174,7 @@ export class IndustryElement extends BaseElement {
       forestry: [0, 10, 5], coalMine: [0, 20, 5], farm: [0, 10, 10],
       oilField: [0, 15, 5], sawmill: [10, 8, 10], steelMill: [20, 12, 10],
       oilRefinery: [15, 12, 10], foodFactory: [10, 8, 10], powerPlant: [15, 0, 5],
-      warehouse: [10, 0, 10], cityMarket: [10, 0, 10],
+      warehouse: [10, 0, 10], cityMarket: [10, 0, 10], city: [10, 0, 10], goodsFactory: [10, 8, 10],
     };
     const recipe = defaults[preset.id];
     if (recipe) [this.inputQuantity, this.outputQuantity, this.cycleMinutes] = recipe;
@@ -183,6 +228,10 @@ export class IndustryElement extends BaseElement {
       { label: "IN", cargo: this.inputCargo, stock: this.currentInputStock, capacity: this.inputCapacity },
       { label: "OUT", cargo: this.outputCargo, stock: this.currentOutputStock, capacity: this.outputCapacity },
     ].filter(item => item.cargo.trim());
+    if (this.isCity) {
+      stocks.push({ label: "IN", cargo: "Goods", stock: this.currentCityGoods, capacity: this.cityGoodsCapacity });
+      stocks.push({ label: "HAPPY", cargo: "Satisfaction", stock: this.citySatisfaction, capacity: 100 });
+    }
     const rowHeight = (h - headerHeight - 8) / Math.max(1, stocks.length);
     stocks.forEach((item, index) => {
       const ratio = item.capacity > 0 ? Math.max(0, Math.min(1, item.stock / item.capacity)) : 0;
@@ -196,7 +245,7 @@ export class IndustryElement extends BaseElement {
       const barH = compact ? Math.max(2, rowHeight * 0.25) : Math.max(4, rowHeight * 0.27);
       ctx.font = Math.max(7, Math.min(11, rowHeight * 0.48)) + "px sans-serif";
       ctx.fillStyle = this.fg;
-      const caption = compact ? item.label + " " + Math.round(ratio * 100) + "%" :
+      const caption = item.label === "HAPPY" ? "Happiness " + Math.round(item.stock) + "%" : compact ? item.label + " " + Math.round(ratio * 100) + "%" :
         item.label + " " + item.cargo + " " + item.stock + "/" + item.capacity + " t";
       ctx.fillText(caption, barX, y + rowHeight * 0.30, barW);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
@@ -212,6 +261,7 @@ export class IndustryElement extends BaseElement {
     return {
       ...super.toJSON(), type: ELEMENT_TYPES.INDUSTRY,
       cardSize: this.cardSize,
+      cityGoodsQuantity: this.cityGoodsQuantity, cityGoodsCapacity: this.cityGoodsCapacity, cityInitialGoods: this.cityInitialGoods,
       preset: this.preset, simulationEnabled: this.simulationEnabled,
       inputCargo: this.inputCargo, outputCargo: this.outputCargo,
       inputQuantity: this.inputQuantity, outputQuantity: this.outputQuantity,
@@ -241,6 +291,10 @@ export class IndustryElement extends BaseElement {
       "unloadingMinutes", "operatingCostPerHour", "idleCostPerHour"] as const) {
       if (Number.isFinite(data[key])) element[key] = Math.max(key === "cycleMinutes" ? 1 : 0, data[key]);
     }
+    element.cityGoodsQuantity = Math.max(0, data.cityGoodsQuantity ?? 5);
+    element.cityGoodsCapacity = Math.max(0, data.cityGoodsCapacity ?? 100);
+    element.cityInitialGoods = Math.max(0, Math.min(element.cityGoodsCapacity, data.cityInitialGoods ?? 50));
+    if (element.isCity) { element.inputCargo = "Food"; element.outputCargo = ""; }
     element.initialInputStock = Math.min(element.initialInputStock, element.inputCapacity);
     element.initialOutputStock = Math.min(element.initialOutputStock, element.outputCapacity);
     return element;
@@ -264,11 +318,11 @@ export class IndustryElement extends BaseElement {
       { key: "bg", label: tr("color", "Card color"), type: "colorpicker" },
       { key: "loadingBlock", label: tr("loadingBlock", "Loading block"), type: "industryBlockSelect" },
       { key: "unloadingBlock", label: tr("unloadingBlock", "Unloading block"), type: "industryBlockSelect" },
-      { key: "inputCargo", label: tr("inputCargo", "Input cargo"), type: "industryCargoSelect" },
+      ...(this.isCity ? [num("cityGoodsQuantity", "Goods consumption per cycle (t)"), num("cityGoodsCapacity", "Goods capacity (t)", this.cityInitialGoods), num("cityInitialGoods", "Initial goods (t)", 0, this.cityGoodsCapacity)] : [{ key: "inputCargo", label: tr("inputCargo", "Input cargo"), type: "industryCargoSelect" } as IEditableProperty]),
       num("inputQuantity", "Consumption per cycle (t)"),
       num("inputCapacity", "Input capacity (t)", this.initialInputStock),
       num("initialInputStock", "Initial input stock (t)", 0, this.inputCapacity),
-      { key: "outputCargo", label: tr("outputCargo", "Output cargo"), type: "industryCargoSelect" },
+      ...(this.isCity ? [] : [{ key: "outputCargo", label: tr("outputCargo", "Output cargo"), type: "industryCargoSelect" } as IEditableProperty]),
       num("outputQuantity", "Production per cycle (t)"),
       num("outputCapacity", "Output capacity (t)", this.initialOutputStock),
       num("initialOutputStock", "Initial output stock (t)", 0, this.outputCapacity),

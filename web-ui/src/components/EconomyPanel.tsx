@@ -11,7 +11,7 @@ const cargoKey = (value: string) => value.trim().toLowerCase();
 
 type Status = "stopped" | "running" | "paused";
 
-type IndustrySnapshot = { id: number; preset: string; inputCargo: string; outputCargo: string; input: number; output: number; loss: number; status: string; pending: number };
+type IndustrySnapshot = { id: number; preset: string; inputCargo: string; outputCargo: string; input: number; output: number; loss: number; status: string; pending: number; cityGoods?: number; satisfaction?: number };
 type EconomySnapshot = { version: 1; status: Status; speed: string; elapsed: number; nextOrder: number; industries: IndustrySnapshot[]; inventory: [number, CargoLot[]][]; orders: Order[] };
 let saveQueue = Promise.resolve();
 function writeSnapshot(snapshot: EconomySnapshot): Promise<void> {
@@ -78,6 +78,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
             const item = saved.industries.find(i => i.id === industry.id && i.preset === industry.preset && i.inputCargo === industry.inputCargo && i.outputCargo === industry.outputCargo);
             if (!item || ![item.input, item.output, item.loss, item.pending].every(Number.isFinite)) continue;
             industry.restoreProduction(item.input, item.output, item.loss, item.status);
+            if (industry.isCity && typeof item.cityGoods === "number" && Number.isFinite(item.cityGoods) && typeof item.satisfaction === "number" && Number.isFinite(item.satisfaction)) industry.restoreCity(item.cityGoods, item.satisfaction);
             cycles.current.set(industry, Math.max(0, item.pending));
           }
           inventory.current.clear();
@@ -112,7 +113,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
       industries: layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement).map(e => ({
         id: e.id, preset: e.preset, inputCargo: e.inputCargo, outputCargo: e.outputCargo,
         input: e.currentInputStock, output: e.currentOutputStock, loss: e.productionLoss, status: e.productionStatus,
-        pending: cycles.current.get(e) ?? 0,
+        pending: cycles.current.get(e) ?? 0, cityGoods: e.currentCityGoods, satisfaction: e.citySatisfaction,
       })),
       inventory: [...inventory.current.entries()], orders,
     };
@@ -187,19 +188,23 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     if (status !== "running") return;
     const next = [...orders];
     for (const target of industries) {
-      if (!target.simulationEnabled || !target.inputCargo.trim() || target.inputCapacity <= 0 ||
-          target.currentInputStock > target.inputCapacity * 0.4 || !resolveBlock(target.unloadingBlock)) continue;
-      if (next.some(o => o.target === target.id && o.stage !== "delivered")) continue;
+      if (!target.simulationEnabled || !resolveBlock(target.unloadingBlock)) continue;
+      for (const cargo of target.acceptedCargo) {
+      const capacity = target.inputCapacityFor(cargo);
+      const stock = target.inputStockFor(cargo);
+      if (capacity <= 0 || stock > capacity * 0.4) continue;
+      if (next.some(o => o.target === target.id && cargoKey(o.cargo) === cargoKey(cargo) && o.stage !== "delivered")) continue;
       for (const source of industries) {
         if (source.id === target.id || !source.simulationEnabled ||
-            cargoKey(source.outputCargo) !== cargoKey(target.inputCargo) || !resolveBlock(source.loadingBlock)) continue;
+            cargoKey(source.outputCargo) !== cargoKey(cargo) || !resolveBlock(source.loadingBlock)) continue;
         const reserved = next.filter(o => o.source === source.id && (o.stage === "pending" || o.stage === "assigned"))
           .reduce((sum, o) => sum + o.quantity, 0);
-        const quantity = Math.floor(Math.min(source.currentOutputStock - reserved, target.inputCapacity - target.currentInputStock, 40));
+        const quantity = Math.floor(Math.min(source.currentOutputStock - reserved, capacity - stock, 40));
         if (quantity <= 0) continue;
         next.push({ id: nextOrder.current++, source: source.id, target: target.id, cargo: source.outputCargo,
           quantity, loco: 0, stage: "pending", loadingBlock: source.loadingBlock, unloadingBlock: target.unloadingBlock });
         break;
+      }
       }
     }
     setOrders(next);
@@ -219,7 +224,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     const target = getIndustry(order.target);
     if (order.stage !== "assigned" || !source || !target || !source.simulationEnabled || !target.simulationEnabled ||
         source.loadingBlock !== order.loadingBlock || target.unloadingBlock !== order.unloadingBlock ||
-        cargoKey(source.outputCargo) !== cargoKey(order.cargo) || cargoKey(target.inputCargo) !== cargoKey(order.cargo) ||
+        cargoKey(source.outputCargo) !== cargoKey(order.cargo) || !target.acceptsCargo(order.cargo) ||
         resolveBlock(order.loadingBlock)?.locoAddress !== order.loco ||
         source.currentOutputStock < order.quantity) return;
     source.removeOutput(order.quantity);
@@ -231,11 +236,11 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     if (status !== "running") return;
     const target = getIndustry(order.target);
     if (order.stage !== "loaded" || !target || !target.simulationEnabled ||
-        target.unloadingBlock !== order.unloadingBlock || cargoKey(target.inputCargo) !== cargoKey(order.cargo) ||
+        target.unloadingBlock !== order.unloadingBlock || !target.acceptsCargo(order.cargo) ||
         resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco ||
-        target.inputCapacity - target.currentInputStock < order.quantity) return;
+        target.inputCapacityFor(order.cargo) - target.inputStockFor(order.cargo) < order.quantity) return;
     if (!takeCargo(order.loco, order.cargo, order.quantity, order.id)) return;
-    target.addInput(order.quantity);
+    target.receiveCargo(order.cargo, order.quantity);
     setOrders(old => old.map(o => o.id === order.id ? { ...o, stage: "delivered" } : o));
     refresh();
   }
@@ -272,7 +277,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
   const freeStock = (industry: IndustryElement) => Math.max(0, industry.currentOutputStock);
   const freeCargo = (cargo: string) => trainLots.filter(lot => lot.orderId === undefined && cargoKey(lot.cargo) === cargoKey(cargo))
     .reduce((sum, lot) => sum + lot.quantity, 0);
-  function transfer(industry: IndustryElement, loading: boolean) {
+  function transfer(industry: IndustryElement, loading: boolean, cargo = industry.inputCargo) {
     if (status !== "running" || !address || !tonnes || !industry.simulationEnabled) return;
     if (resolveBlock(loading ? industry.loadingBlock : industry.unloadingBlock)?.locoAddress !== address) return;
     if (loading) {
@@ -292,9 +297,9 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
         });
       });
     } else {
-      const quantity = Math.min(tonnes, freeCargo(industry.inputCargo), Math.max(0, industry.inputCapacity - industry.currentInputStock));
-      if (!industry.inputCargo.trim() || quantity <= 0 || !takeCargo(address, industry.inputCargo, quantity)) return;
-      industry.addInput(quantity);
+      const quantity = Math.min(tonnes, freeCargo(cargo), Math.max(0, industry.inputCapacityFor(cargo) - industry.inputStockFor(cargo)));
+      if (!industry.acceptsCargo(cargo) || quantity <= 0 || !takeCargo(address, cargo, quantity)) return;
+      industry.receiveCargo(cargo, quantity);
     }
     refresh();
   }
@@ -324,7 +329,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
           <Text size="xs">{source?.name ?? "Missing industry"} ({order.loadingBlock}) → {target?.name ?? "Missing industry"} ({order.unloadingBlock})</Text>
           {(order.stage === "pending" || order.stage === "assigned") && <Select disabled={status !== "running"} label="Locomotive" value={order.loco ? String(order.loco) : null} clearable data={[...new Set([...occupiedLocos, ...(order.loco ? [order.loco] : [])])].map(a => ({ value: String(a), label: "#" + a }))} onChange={v => assign(order, Number(v ?? 0))} />}
           {order.stage === "assigned" && <Button mt="xs" size="xs" disabled={status !== "running" || resolveBlock(order.loadingBlock)?.locoAddress !== order.loco || !source || source.currentOutputStock < order.quantity} onClick={() => load(order)}>Confirm loading</Button>}
-          {order.stage === "loaded" && <><Text size="xs">On locomotive #{order.loco}</Text><Button mt="xs" size="xs" disabled={status !== "running" || resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco || !target || target.inputCapacity - target.currentInputStock < order.quantity} onClick={() => unload(order)}>Confirm unloading</Button></>}
+          {order.stage === "loaded" && <><Text size="xs">On locomotive #{order.loco}</Text><Button mt="xs" size="xs" disabled={status !== "running" || resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco || !target || target.inputCapacityFor(order.cargo) - target.inputStockFor(order.cargo) < order.quantity} onClick={() => unload(order)}>Confirm unloading</Button></>}
           {(order.stage === "pending" || order.stage === "assigned") && <Button mt="xs" size="xs" variant="subtle" color="red" onClick={() => setOrders(old => old.filter(o => o.id !== order.id))}>Cancel</Button>}
         </Card>;
       })}
@@ -351,6 +356,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
         <NumberInput label="Maximum transfer quantity (t)" min={0.1} value={amount} onChange={setAmount} />
         {industries.filter(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)).map(i => <Card key={i.id} withBorder p="xs">
           <Text fw={600} size="sm">{i.name}</Text>
+          {i.isCity && resolveBlock(i.unloadingBlock)?.locoAddress === address && <Button size="xs" mt="xs" disabled={status !== "running" || !tonnes || freeCargo("Goods") <= 0 || i.currentCityGoods >= i.cityGoodsCapacity} onClick={() => transfer(i, false, "Goods")}>Unload {Math.min(tonnes, freeCargo("Goods"), Math.max(0, i.cityGoodsCapacity - i.currentCityGoods)).toFixed(1)} t Goods</Button>}
           {i.outputCargo && resolveBlock(i.loadingBlock)?.locoAddress === address && <Stack gap={3} mt="xs"><Text size="xs">Loading block: {i.loadingBlock} · Available: {freeStock(i).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeStock(i) <= 0} onClick={() => transfer(i, true)}>Load {Math.min(tonnes, freeStock(i)).toFixed(1)} t {i.outputCargo}</Button>{freeStock(i) <= 0 && <Text size="xs" c="dimmed">No output stock yet. Wait for a production cycle.</Text>}</Stack>}
           {i.inputCargo && resolveBlock(i.unloadingBlock)?.locoAddress === address && <Stack gap={3} mt="xs"><Text size="xs">Unloading block: {i.unloadingBlock} · Free storage: {Math.max(0, i.inputCapacity - i.currentInputStock).toFixed(1)} t · Free cargo: {freeCargo(i.inputCargo).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeCargo(i.inputCargo) <= 0 || i.inputCapacity <= i.currentInputStock} onClick={() => transfer(i, false)}>Unload {Math.min(tonnes, freeCargo(i.inputCargo), Math.max(0, i.inputCapacity - i.currentInputStock)).toFixed(1)} t {i.inputCargo}</Button></Stack>}
         </Card>)}
@@ -359,6 +365,12 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     </Stack>}
     {view === "industries" && industries.map(industry => <Card key={industry.id} withBorder p="xs">
       <Group justify="space-between"><Text fw={600} size="sm">{industry.name}</Text><Badge size="sm">{industry.productionStatus}</Badge></Group>
+      {industry.isCity && <Stack gap={3}>
+        <Text fw={600} size="sm">Happiness: {industry.citySatisfaction.toFixed(0)}%</Text>
+        <Progress color={industry.citySatisfaction < 40 ? "red" : industry.citySatisfaction < 70 ? "yellow" : "green"} value={industry.citySatisfaction} />
+        <Text size="xs">Goods: {industry.currentCityGoods.toFixed(1)} / {industry.cityGoodsCapacity} t</Text>
+        <Progress value={industry.cityGoodsCapacity > 0 ? 100 * industry.currentCityGoods / industry.cityGoodsCapacity : 0} />
+      </Stack>}
       {industry.inputCargo && <Stack gap={3}>
         <Text size="xs">IN · {industry.inputCargo}: {industry.currentInputStock.toFixed(1)} / {industry.inputCapacity} t</Text>
         <Progress value={industry.inputCapacity > 0 ? 100 * industry.currentInputStock / industry.inputCapacity : 0} />

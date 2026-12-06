@@ -466,6 +466,9 @@ export interface TrackSignalElementDto extends TrackElementDto {
 }
 
 export interface IndustryElementDto extends BaseElementDto {
+  cityGoodsQuantity?: number;
+  cityGoodsCapacity?: number;
+  cityInitialGoods?: number;
   type: "industry";
   cardSize?: string;
   preset: string;
