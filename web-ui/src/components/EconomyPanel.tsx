@@ -11,12 +11,25 @@ const cargoKey = (value: string) => value.trim().toLowerCase();
 
 type Status = "stopped" | "running" | "paused";
 
-type Session = { status: Status; speed: string; elapsed: number; orders: Order[]; nextOrder: number; inventory: Map<number, CargoLot[]>; cycles: Map<IndustryElement, number> };
+type IndustrySnapshot = { id: number; preset: string; inputCargo: string; outputCargo: string; input: number; output: number; loss: number; status: string; pending: number };
+type EconomySnapshot = { version: 1; status: Status; speed: string; elapsed: number; nextOrder: number; industries: IndustrySnapshot[]; inventory: [number, CargoLot[]][]; orders: Order[] };
+let saveQueue = Promise.resolve();
+function writeSnapshot(snapshot: EconomySnapshot): Promise<void> {
+  const body = JSON.stringify(snapshot);
+  const operation = saveQueue.catch(() => undefined).then(async () => {
+    const response = await fetch("/api/economy-state", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    if (!response.ok) throw new Error("Economy save failed: " + response.status);
+  });
+  saveQueue = operation;
+  return operation;
+}
+
+type Session = { hydrated: boolean; status: Status; speed: string; elapsed: number; orders: Order[]; nextOrder: number; inventory: Map<number, CargoLot[]>; cycles: Map<IndustryElement, number> };
 const sessions = new WeakMap<LayoutView, Session>();
 function getSession(layout: LayoutView): Session {
   let session = sessions.get(layout);
   if (!session) {
-    session = { status: "stopped", speed: "60", elapsed: 0, orders: [], nextOrder: 1, inventory: new Map(), cycles: new Map() };
+    session = { hydrated: false, status: "stopped", speed: "60", elapsed: 0, orders: [], nextOrder: 1, inventory: new Map(), cycles: new Map() };
     sessions.set(layout, session);
   }
   return session;
@@ -32,6 +45,8 @@ export default function EconomyPanel(props: Props) {
 
 function EconomySessionPanel({ layout, invalidate }: Props) {
   const session = getSession(layout);
+  const [ready, setReady] = useState(session.hydrated);
+  const [saveMessage, setSaveMessage] = useState("");
   const [status, setStatus] = useState<Status>(session.status);
   const [speed, setSpeed] = useState(session.speed);
   const [elapsed, setElapsed] = useState(session.elapsed);
@@ -46,7 +61,74 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
   const cycles = useRef(session.cycles);
   const industries = layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement);
   const refresh = () => { setRevision(v => v + 1); invalidate(); };
-  void revision;
+  useEffect(() => {
+    if (session.hydrated) return;
+    let active = true;
+    void (async () => {
+      try {
+        await saveQueue.catch(() => undefined);
+        const response = await fetch("/api/economy-state", { cache: "no-store" });
+        if (!response.ok) throw new Error("Economy restore failed: " + response.status);
+        const saved = await response.json() as EconomySnapshot | null;
+        if (!active) return;
+        if (saved !== null) {
+          if (saved.version !== 1 || !Array.isArray(saved.industries) || !Array.isArray(saved.inventory) || !Array.isArray(saved.orders)) throw new Error("Invalid saved economy state");
+          for (const industry of layout.getAllElements()) {
+            if (!(industry instanceof IndustryElement)) continue;
+            const item = saved.industries.find(i => i.id === industry.id && i.preset === industry.preset && i.inputCargo === industry.inputCargo && i.outputCargo === industry.outputCargo);
+            if (!item || ![item.input, item.output, item.loss, item.pending].every(Number.isFinite)) continue;
+            industry.restoreProduction(item.input, item.output, item.loss, item.status);
+            cycles.current.set(industry, Math.max(0, item.pending));
+          }
+          inventory.current.clear();
+          for (const [address, lots] of saved.inventory) {
+            if (Number.isInteger(address) && address > 0 && Array.isArray(lots)) inventory.current.set(address, lots.filter(l => typeof l.cargo === "string" && Number.isFinite(l.quantity) && l.quantity > 0));
+          }
+          setOrders(saved.orders);
+          nextOrder.current = Math.max(1, saved.nextOrder, ...saved.orders.map(o => o.id + 1));
+          elapsedRef.current = Math.max(0, saved.elapsed);
+          setElapsed(elapsedRef.current);
+          setSpeed(["1","5","10","30","60","120"].includes(saved.speed) ? saved.speed : "60");
+          // Never resume unattended production after a restart.
+          setStatus(saved.status === "stopped" ? "stopped" : "paused");
+        }
+        session.hydrated = true;
+        setReady(true);
+        invalidate();
+        setSaveMessage(saved ? "Saved economy restored" : "New economy session");
+      } catch (error) {
+        if (active) setSaveMessage(String(error));
+      }
+    })();
+    return () => { active = false; };
+  }, [session, layout, invalidate]);
+
+  const lastSaved = useRef("");
+  const lastWriteAt = useRef(0);
+  useEffect(() => {
+    if (!ready) return;
+    const snapshot: EconomySnapshot = {
+      version: 1, status, speed, elapsed, nextOrder: nextOrder.current,
+      industries: layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement).map(e => ({
+        id: e.id, preset: e.preset, inputCargo: e.inputCargo, outputCargo: e.outputCargo,
+        input: e.currentInputStock, output: e.currentOutputStock, loss: e.productionLoss, status: e.productionStatus,
+        pending: cycles.current.get(e) ?? 0,
+      })),
+      inventory: [...inventory.current.entries()], orders,
+    };
+    const body = JSON.stringify(snapshot);
+    if (body === lastSaved.current) return;
+    const delay = Math.max(0, 1000 - (Date.now() - lastWriteAt.current));
+    const timer = window.setTimeout(() => {
+      lastWriteAt.current = Date.now();
+      lastSaved.current = body;
+      void writeSnapshot(snapshot).then(() => setSaveMessage("Economy saved")).catch(error => {
+        lastSaved.current = "";
+        setSaveMessage(String(error));
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [ready, status, speed, elapsed, orders, revision, layout]);
 
   useEffect(() => {
     session.status = status;
@@ -57,7 +139,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
   }, [session, status, speed, elapsed, orders]);
 
   useEffect(() => {
-    if (status !== "running") return;
+    if (!ready || status !== "running") return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -79,7 +161,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
       invalidate();
     }, 500);
     return () => window.clearInterval(timer);
-  }, [layout, status, speed, invalidate]);
+  }, [layout, status, speed, invalidate, ready]);
 
   function reset() {
     setStatus("stopped");
@@ -208,6 +290,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     }
     refresh();
   }
+  if (!ready) return <Stack p="xs"><Text size="sm">{saveMessage || "Restoring economy state..."}</Text><Button size="xs" onClick={() => window.location.reload()}>Reload</Button></Stack>;
   return <Stack gap="sm" p="xs">
     <Group justify="space-between"><Text fw={600}>Economy Simulation</Text><Badge>{status}</Badge></Group>
     <Text size="xl" fw={600} ta="center">{Math.floor(elapsed / 60)}h {String(Math.floor(elapsed % 60)).padStart(2, "0")}m</Text>
@@ -219,6 +302,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
       <Button size="xs" variant="light" onClick={() => setStatus("stopped")}>Stop</Button>
       <Button size="xs" variant="light" onClick={reset}>Reset</Button>
     </Group>
+    <Text size="xs" c="dimmed">{saveMessage}</Text>
     <Text size="xs" c="dimmed">Local simulation preview · {industries.length} industries</Text>
     <Group grow><Button variant={view === "industries" ? "filled" : "light"} onClick={() => setView("industries")}>Industries</Button><Button variant={view === "orders" ? "filled" : "light"} onClick={() => setView("orders")}>Orders ({orders.filter(o => o.stage !== "delivered").length})</Button><Button variant={view === "trains" ? "filled" : "light"} onClick={() => setView("trains")}>Trains</Button></Group>
     {view === "orders" && <Stack gap="xs">

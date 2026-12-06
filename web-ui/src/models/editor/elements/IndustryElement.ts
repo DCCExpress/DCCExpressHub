@@ -47,6 +47,13 @@ export class IndustryElement extends BaseElement {
   get currentInputStock(): number { return this.runtimeInput ?? this.initialInputStock; }
   get currentOutputStock(): number { return this.runtimeOutput ?? this.initialOutputStock; }
 
+  restoreProduction(input: number, output: number, loss: number, status: string): void {
+    this.runtimeInput = Math.max(0, Math.min(this.inputCapacity, input));
+    this.runtimeOutput = Math.max(0, Math.min(this.outputCapacity, output));
+    this.productionLoss = Math.max(0, loss);
+    this.productionStatus = status;
+  }
+
   resetProduction(): void {
     this.runtimeInput = undefined;
     this.runtimeOutput = undefined;

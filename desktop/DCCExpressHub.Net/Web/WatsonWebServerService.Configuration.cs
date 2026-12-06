@@ -9,6 +9,16 @@ public sealed partial class WatsonWebServerService
     void RegisterConfigurationRoutes(
         Webserver server)
     {
+        Add(server, WatsonHttpMethod.GET, "/api/economy-state", async ctx =>
+        {
+            await SendAsync(ctx, await this.GetEconomyStateAsync(ctx.Token));
+        });
+        Add(server, WatsonHttpMethod.POST, "/api/economy-state", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            await SendAsync(ctx, await this.SaveEconomyStateAsync(input, ctx.Token));
+        });
+
         Add(server, WatsonHttpMethod.GET, "/api/settings/automation", async ctx =>
         {
             var mode = Service<LayoutRuntime>().ReedDetectionMode ? "reed" : "occupancy";
