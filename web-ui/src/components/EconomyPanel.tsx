@@ -259,6 +259,14 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
   }
   const address = Number(train ?? 0);
   const trainLots = inventory.current.get(address) ?? [];
+  const cargoGroups = new Map<string, { cargo: string; quantity: number; count: number; orderId?: number }>();
+  for (const lot of trainLots) {
+    const key = JSON.stringify([cargoKey(lot.cargo), lot.quantity, lot.orderId ?? null]);
+    const existing = cargoGroups.get(key);
+    if (existing) existing.count++;
+    else cargoGroups.set(key, { ...lot, count: 1 });
+  }
+  const formatTonnes = (value: number) => Number(value.toFixed(3)).toString();
   const trainChoices = [...new Set([...occupiedLocos, ...inventory.current.keys(), ...(address > 0 ? [address] : [])])].sort((a,b) => a-b);
   const tonnes = typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 0;
   const freeStock = (industry: IndustryElement) => Math.max(0, industry.currentOutputStock);
@@ -329,7 +337,14 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
           <Text fw={600}>Cargo inventory · #{address}</Text>
           <Text size="xs" c="dimmed">Capacity: Unlimited</Text>
           {trainLots.length === 0 && <Text size="xs">Empty</Text>}
-          {trainLots.map((lot, index) => <Group key={index} justify="space-between"><Text size="sm">{lot.cargo}{lot.orderId !== undefined ? " · Order #" + lot.orderId : ""}</Text><Text size="sm">{lot.quantity.toFixed(1)} t</Text></Group>)}
+          <Group gap="xs" wrap="wrap">
+            {[...cargoGroups.entries()].map(([key, group]) => (
+              <Badge key={key} size="lg" radius="sm" variant="light" color={group.orderId === undefined ? "blue" : "teal"}
+                title={group.cargo + ": " + formatTonnes(group.quantity * group.count) + " t" + (group.orderId === undefined ? "" : " · Order #" + group.orderId)}>
+                {group.cargo} {group.count} × {formatTonnes(group.quantity)} t{group.orderId !== undefined ? " · #" + group.orderId : ""}
+              </Badge>
+            ))}
+          </Group>
           <Text fw={600} size="sm">Total: {trainLots.reduce((sum, lot) => sum + lot.quantity, 0).toFixed(1)} t</Text>
         </Card>
         <Text size="xs">Current block: {blocks.filter(b => b.locoAddress === address).map(b => b.name).join(", ") || "Not tracked in a block"}</Text>
