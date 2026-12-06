@@ -467,6 +467,7 @@ export interface TrackSignalElementDto extends TrackElementDto {
 
 export interface IndustryElementDto extends BaseElementDto {
   type: "industry";
+  cardSize?: string;
   preset: string;
   simulationEnabled: boolean;
   inputCargo: string;

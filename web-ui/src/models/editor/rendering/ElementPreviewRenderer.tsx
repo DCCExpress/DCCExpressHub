@@ -65,6 +65,7 @@ type ElementPreviewProps = {
   translateX?: number;
   translateY?: number;
   className?: string;
+  wide?: boolean;
   onClick?: () => void;
   style?: CSSProperties;
 };
@@ -79,6 +80,7 @@ export default function ElementPreview({
   translateX = 0,
   translateY = 0,
   className,
+  wide = false,
   onClick,
 }: ElementPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -105,8 +107,8 @@ export default function ElementPreview({
       onClick={onClick}
       bg={bg}
       style={{
-        width: "76px",
-        height: "76px",
+        width: wide ? `${width + 8}px` : "76px",
+        height: wide ? `${height + 24}px` : "76px",
 
         // width: `${width+10}px`,
         // height: `${height+10}px`,

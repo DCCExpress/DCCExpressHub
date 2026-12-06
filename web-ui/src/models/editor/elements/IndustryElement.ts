@@ -20,10 +20,39 @@ export const INDUSTRY_PRESETS = [
   { id: "generic", name: "Generic Industry", input: "", output: "", color: "#707780" },
 ] as const;
 
+// Original 24-unit line icons, rendered directly on the layout canvas.
+const INDUSTRY_ICONS: Record<string, string> = {
+  forestry: "M8 3L2 12H5L1 18H15L11 12H14L8 3ZM8 18V22 M17 5L12 12H15L12 17H23L19 12H22L17 5ZM17 17V22",
+  coalMine: "M2 20L9 5L14 12L17 8L23 20Z M8 20V16Q12 11 16 16V20 M5 13L9 5L11 10",
+  farm: "M12 22V3 M12 9Q4 9 4 3Q12 3 12 9 M12 14Q20 14 20 8Q12 8 12 14 M12 19Q4 19 4 13Q12 13 12 19 M12 7Q20 7 20 1Q12 1 12 7",
+  oilField: "M3 22H22 M6 22L12 3L18 22 M8 15H16 M10 9H14 M6 22L16 15L10 9L18 22 M12 3H20L22 7H17",
+  sawmill: "M12 2V5 M12 19V22 M2 12H5 M19 12H22 M5 5L7 7 M17 17L19 19 M5 19L7 17 M17 7L19 5 M12 5A7 7 0 1 1 11.99 5 M12 10A2 2 0 1 1 11.99 10",
+  steelMill: "M2 22V12L9 7V12L15 7V12H22V22Z M17 12V2H21V12 M5 16H8 M11 16H14 M17 16H20",
+  oilRefinery: "M2 22V10H8V22 M2 10Q5 6 8 10 M11 22V4H16V22 M11 4Q13.5 0 16 4 M16 8H21V22 M8 15H11 M1 22H23",
+  foodFactory: "M3 9H21L19 22H5Z M7 9L11 2 M17 9L13 2 M9 13V18 M15 13V18",
+  powerPlant: "M13 2L4 14H11L10 22L21 9H14Z",
+  warehouse: "M2 10L12 3L22 10V22H2Z M6 22V12H18V22 M6 15H18 M6 18H18",
+  cityMarket: "M2 8L5 3H19L22 8 M2 8V12Q5 15 8 12Q12 15 16 12Q19 15 22 12V8Z M4 14V22H20V14 M10 22V15H15V22",
+  generic: "M2 22V11L9 7V12L15 7V12H22V22Z M5 16H8 M11 16H14 M17 16H20",
+};
+
 export class IndustryElement extends BaseElement {
   override type: typeof ELEMENT_TYPES.INDUSTRY = ELEMENT_TYPES.INDUSTRY;
   preset: string;
   simulationEnabled = true;
+  private cardSizeValue = "large";
+
+  get cardSize(): string { return this.cardSizeValue; }
+  set cardSize(value: string) {
+    this.cardSizeValue = value === "compact" ? "compact" : "large";
+    this.updateDimensions();
+  }
+
+  private updateDimensions(): void {
+    const depth = this.cardSizeValue === "compact" ? 1 : 2;
+    this.w = this.rotation % 180 === 0 ? 3 : depth;
+    this.h = this.rotation % 180 === 0 ? depth : 3;
+  }
   inputCargo: string;
   outputCargo: string;
   inputQuantity = 10;
@@ -52,16 +81,14 @@ export class IndustryElement extends BaseElement {
     this.bg = preset.color;
     this.fg = "#ffffff";
     this.layerName = "buildings";
-    this.w = 3;
-    this.h = 1;
+    this.updateDimensions();
     this.rotationStep = 90;
   }
 
   override setRotation(rotation: number): void {
     if (this.locked) return;
     super.setRotation(Math.round(rotation / 90) * 90);
-    this.w = this.rotation % 180 === 0 ? 3 : 1;
-    this.h = this.rotation % 180 === 0 ? 1 : 3;
+    this.updateDimensions();
   }
 
   override rotateRight(): void { this.setRotation(this.rotation + 90); }
@@ -75,22 +102,53 @@ export class IndustryElement extends BaseElement {
     ctx.translate(this.centerX, this.centerY);
     ctx.rotate(this.degreesToRadians(this.rotation));
     const w = this.GridSizeX * 3;
-    const h = this.GridSizeY;
+    const h = this.GridSizeY * (this.cardSize === "compact" ? 1 : 2);
+    const compact = this.cardSize === "compact";
+    const left = -w / 2 + 3;
+    const top = -h / 2 + 3;
     ctx.fillStyle = this.bg;
     ctx.strokeStyle = this.fg;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 4);
+    ctx.roundRect(left, top, w - 6, h - 6, 5);
     ctx.fill();
     ctx.stroke();
+
+    const iconSize = Math.min(compact ? h * 0.44 : h * 0.34, w * 0.22);
+    const headerHeight = compact ? h * 0.42 : h * 0.38;
+    this.drawIconPath(ctx, INDUSTRY_ICONS[this.preset] ?? INDUSTRY_ICONS.generic,
+      left + 4, top + 2, iconSize, this.fg, 1.5);
     ctx.fillStyle = this.fg;
-    ctx.textAlign = "center";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = "bold " + Math.max(9, h * 0.27) + "px sans-serif";
-    ctx.fillText(this.name, 0, -h * 0.12, w - 12);
-    ctx.font = Math.max(8, h * 0.22) + "px sans-serif";
-    const detail = [this.inputCargo, this.outputCargo].filter(Boolean).join(" → ");
-    ctx.fillText(detail || "Industry", 0, h * 0.20, w - 12);
+    ctx.font = "bold " + Math.max(8, Math.min(13, headerHeight * 0.55)) + "px sans-serif";
+    ctx.fillText(this.name, left + iconSize + 8, top + headerHeight / 2, w - iconSize - 18);
+
+    const stocks = [
+      { label: "IN", cargo: this.inputCargo, stock: this.initialInputStock, capacity: this.inputCapacity },
+      { label: "OUT", cargo: this.outputCargo, stock: this.initialOutputStock, capacity: this.outputCapacity },
+    ].filter(item => item.cargo.trim());
+    const rowHeight = (h - headerHeight - 8) / Math.max(1, stocks.length);
+    stocks.forEach((item, index) => {
+      const ratio = item.capacity > 0 ? Math.max(0, Math.min(1, item.stock / item.capacity)) : 0;
+      const isInput = item.label === "IN";
+      const color = isInput
+        ? (ratio <= 0.2 ? "#ff6b6b" : ratio <= 0.4 ? "#ffd43b" : "#69db7c")
+        : (ratio >= 0.9 ? "#ff6b6b" : ratio >= 0.75 ? "#ffd43b" : "#74c0fc");
+      const y = top + headerHeight + index * rowHeight;
+      const barX = left + 5;
+      const barW = w - 16;
+      const barH = compact ? Math.max(2, rowHeight * 0.25) : Math.max(4, rowHeight * 0.27);
+      ctx.font = Math.max(7, Math.min(11, rowHeight * 0.48)) + "px sans-serif";
+      ctx.fillStyle = this.fg;
+      const caption = compact ? item.label + " " + Math.round(ratio * 100) + "%" :
+        item.label + " " + item.cargo + " " + item.stock + "/" + item.capacity + " t";
+      ctx.fillText(caption, barX, y + rowHeight * 0.30, barW);
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(barX, y + rowHeight * 0.60, barW, barH);
+      ctx.fillStyle = color;
+      ctx.fillRect(barX, y + rowHeight * 0.60, barW * ratio, barH);
+    });
     this.endDraw(ctx);
     this.drawSelection(ctx);
   }
@@ -98,6 +156,7 @@ export class IndustryElement extends BaseElement {
   override toJSON(): IndustryElementDto {
     return {
       ...super.toJSON(), type: ELEMENT_TYPES.INDUSTRY,
+      cardSize: this.cardSize,
       preset: this.preset, simulationEnabled: this.simulationEnabled,
       inputCargo: this.inputCargo, outputCargo: this.outputCargo,
       inputQuantity: this.inputQuantity, outputQuantity: this.outputQuantity,
@@ -116,6 +175,7 @@ export class IndustryElement extends BaseElement {
     element.name = data.name ?? element.name;
     element.bg = data.bg ?? element.bg;
     element.fg = data.fg ?? element.fg;
+    element.cardSize = data.cardSize ?? "compact";
     element.setRotation(data.rotation ?? 0);
     element.simulationEnabled = data.simulationEnabled ?? true;
     for (const key of ["inputCargo", "outputCargo", "loadingBlock", "unloadingBlock"] as const) {
@@ -143,6 +203,9 @@ export class IndustryElement extends BaseElement {
         validate: value => Number.isFinite(value) && value >= min && value <= max });
     return [
       ...super.getEditableProperties(),
+      { key: "cardSize", label: tr("cardSize", "Card size"), type: "select", options: [
+        { value: "compact", label: "3 × 1" }, { value: "large", label: "3 × 2" },
+      ] },
       { key: "simulationEnabled", label: tr("simulationEnabled", "Simulation enabled"), type: "checkbox" },
       { key: "bg", label: tr("color", "Card color"), type: "colorpicker" },
       text("loadingBlock", "Loading block name"),

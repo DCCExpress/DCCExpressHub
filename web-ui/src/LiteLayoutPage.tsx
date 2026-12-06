@@ -2816,7 +2816,7 @@ export default function LiteLayoutPage({
                 {INDUSTRY_PRESETS.map(preset => (
                   <Card key={preset.id} withBorder p="xs">
                     <ElementPreview element={new IndustryElement(0, 0, preset.id)}
-                      label={preset.name} width={132} height={54} translateX={4} translateY={4}
+                      label={preset.name} width={124} height={84} scale={0.85} wide
                       onClick={() => {
                         setTool({ mode: "draw", elementType: ELEMENT_TYPES.INDUSTRY, industryPreset: preset.id });
                         setPickerOpened(false);
