@@ -21,7 +21,7 @@ export default function IndustryCargoSelectPropertyEditor({ prop, industry, layo
   if (value && !options.includes(value)) options.push(value);
   return <>
     <Select label={prop.label} data={options} value={value || null} searchable clearable
-      disabled={prop.readonly} placeholder="Select cargo" nothingFoundMessage="No matching cargo"
+      disabled={prop.readonly === true} placeholder="Select cargo" nothingFoundMessage="No matching cargo"
       onChange={next => onChange(prop, next ?? "")} />
     {!prop.readonly && <Button size="compact-xs" variant="subtle" onClick={() => setAdding(v => !v)}>Add cargo type</Button>}
     {adding && <Group gap="xs" align="end">
