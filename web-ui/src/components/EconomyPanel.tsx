@@ -59,7 +59,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
   const [train, setTrain] = useState<string | null>(null);
   const [amount, setAmount] = useState<number | string>(10);
   const [dialogTrain, setDialogTrain] = useState<string | null>(null);
-  const [dialogTab, setDialogTab] = useState<"loading" | "unloading" | "details">("details");
+  const [dialogTab, setDialogTab] = useState<"loading" | "unloading" | "details">("loading");
   const [revision, setRevision] = useState(0);
   const elapsedRef = useRef(session.elapsed);
   const cycles = useRef(session.cycles);
@@ -414,7 +414,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
   </Stack>;
   return <>
     {host && createPortal(panel, host)}
-    <AppModal opened={!!dialogIndustry} onClose={() => { setDialogTrain(null); setDialogTab("details"); onCloseIndustry(); }} title={dialogIndustry?.name ?? "Industry"} size="lg" draggable>
+    <AppModal opened={!!dialogIndustry} onClose={() => { setDialogTrain(null); setDialogTab("loading"); onCloseIndustry(); }} title={dialogIndustry?.name ?? "Industry"} size="lg" draggable>
       {!ready ? loadingContent : dialogIndustry && <Tabs value={dialogTab} onChange={value => {
         if (value === "loading" || value === "unloading" || value === "details") {
           setDialogTab(value);
