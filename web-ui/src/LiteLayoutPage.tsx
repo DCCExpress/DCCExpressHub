@@ -2644,7 +2644,9 @@ export default function LiteLayoutPage({
                   </Tabs.Panel>
 
                   <Tabs.Panel value="economy" className="lite-info-tab-panel">
-                    <EconomyPanel layout={layout} invalidate={invalidate} />
+                    <ScrollArea h="100%" type="always" scrollbarSize={9} className="lite-info-scroll">
+                      <EconomyPanel layout={layout} invalidate={invalidate} />
+                    </ScrollArea>
                   </Tabs.Panel>
                   <Tabs.Panel value="timetable" className="lite-info-tab-panel">
                     <TimetablePanel
