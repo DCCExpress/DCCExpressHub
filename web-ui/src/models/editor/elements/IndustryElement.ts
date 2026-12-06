@@ -245,7 +245,6 @@ export class IndustryElement extends BaseElement {
 
   override getEditableProperties(): IEditableProperty[] {
     const tr = (key: string, label: string) => i18next.t("industry." + key, { defaultValue: label });
-    const text = (key: string, label: string): IEditableProperty => ({ key, label: tr(key, label), type: "string" });
     const num = (key: string, label: string, min = 0, max = 1000000): IEditableProperty =>
       ({ key, label: tr(key, label), type: "number", min, max,
         validate: value => Number.isFinite(value) && value >= min && value <= max });
@@ -258,11 +257,11 @@ export class IndustryElement extends BaseElement {
       { key: "bg", label: tr("color", "Card color"), type: "colorpicker" },
       { key: "loadingBlock", label: tr("loadingBlock", "Loading block"), type: "industryBlockSelect" },
       { key: "unloadingBlock", label: tr("unloadingBlock", "Unloading block"), type: "industryBlockSelect" },
-      text("inputCargo", "Input cargo"),
+      { key: "inputCargo", label: tr("inputCargo", "Input cargo"), type: "industryCargoSelect" },
       num("inputQuantity", "Consumption per cycle (t)"),
       num("inputCapacity", "Input capacity (t)", this.initialInputStock),
       num("initialInputStock", "Initial input stock (t)", 0, this.inputCapacity),
-      text("outputCargo", "Output cargo"),
+      { key: "outputCargo", label: tr("outputCargo", "Output cargo"), type: "industryCargoSelect" },
       num("outputQuantity", "Production per cycle (t)"),
       num("outputCapacity", "Output capacity (t)", this.initialOutputStock),
       num("initialOutputStock", "Initial output stock (t)", 0, this.outputCapacity),

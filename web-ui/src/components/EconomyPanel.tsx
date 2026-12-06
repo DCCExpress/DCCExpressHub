@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, Group, Progress, Select, Stack, Text } from "@mantine/core";
+import { Badge, Button, Card, Group, NumberInput, Progress, Select, Stack, Text } from "@mantine/core";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
 
 type Props = { layout: LayoutView; invalidate: () => void };
 type Order = { id: number; source: number; target: number; cargo: string; quantity: number; loco: number; stage: "pending" | "assigned" | "loaded" | "delivered"; loadingBlock: string; unloadingBlock: string; };
+type CargoLot = { cargo: string; quantity: number; orderId?: number };
 const cargoKey = (value: string) => value.trim().toLowerCase();
 
 type Status = "stopped" | "running" | "paused";
@@ -17,6 +18,9 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
   const [view, setView] = useState("industries");
   const [orders, setOrders] = useState<Order[]>([]);
   const nextOrder = useRef(1);
+  const inventory = useRef(new Map<number, CargoLot[]>());
+  const [train, setTrain] = useState<string | null>(null);
+  const [amount, setAmount] = useState<number | string>(10);
   const [revision, setRevision] = useState(0);
   const elapsedRef = useRef(0);
   const cycles = useRef(new Map<IndustryElement, number>());
@@ -30,6 +34,8 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
     setElapsed(0);
     cycles.current.clear();
     setOrders([]);
+    inventory.current.clear();
+    setTrain(null);
     nextOrder.current = 1;
   }, [layout]);
 
@@ -64,6 +70,7 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
     setElapsed(0);
     cycles.current.clear();
     setOrders([]);
+    inventory.current.clear();
     nextOrder.current = 1;
     for (const industry of industries) industry.resetProduction();
     refresh();
@@ -103,7 +110,6 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
 
   function assign(order: Order, address: number) {
     if (order.stage !== "pending" && order.stage !== "assigned") return;
-    if (address && orders.some(o => o.id !== order.id && o.loco === address && o.stage !== "delivered")) return;
     setOrders(old => old.map(o => o.id === order.id ? { ...o, loco: address, stage: address ? "assigned" : "pending" } : o));
   }
   function load(order: Order) {
@@ -115,6 +121,7 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
         resolveBlock(order.loadingBlock)?.locoAddress !== order.loco ||
         source.currentOutputStock < order.quantity) return;
     source.removeOutput(order.quantity);
+    putCargo(order.loco, { cargo: order.cargo, quantity: order.quantity, orderId: order.id });
     setOrders(old => old.map(o => o.id === order.id ? { ...o, stage: "loaded" } : o));
     refresh();
   }
@@ -124,8 +131,50 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
         target.unloadingBlock !== order.unloadingBlock || cargoKey(target.inputCargo) !== cargoKey(order.cargo) ||
         resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco ||
         target.inputCapacity - target.currentInputStock < order.quantity) return;
+    if (!takeCargo(order.loco, order.cargo, order.quantity, order.id)) return;
     target.addInput(order.quantity);
     setOrders(old => old.map(o => o.id === order.id ? { ...o, stage: "delivered" } : o));
+    refresh();
+  }
+  function putCargo(address: number, lot: CargoLot) {
+    const lots = inventory.current.get(address) ?? [];
+    inventory.current.set(address, [...lots, lot]);
+  }
+  function takeCargo(address: number, cargo: string, quantity: number, orderId?: number): boolean {
+    const lots = inventory.current.get(address) ?? [];
+    const matches = (lot: CargoLot) => cargoKey(lot.cargo) === cargoKey(cargo) && lot.orderId === orderId;
+    if (lots.filter(matches).reduce((sum, lot) => sum + lot.quantity, 0) < quantity) return false;
+    let remaining = quantity;
+    const updated = lots.map(lot => {
+      if (!matches(lot) || remaining <= 0) return lot;
+      const taken = Math.min(remaining, lot.quantity);
+      remaining -= taken;
+      return { ...lot, quantity: lot.quantity - taken };
+    }).filter(lot => lot.quantity > 0);
+    if (updated.length) inventory.current.set(address, updated); else inventory.current.delete(address);
+    return true;
+  }
+  const address = Number(train ?? 0);
+  const trainLots = inventory.current.get(address) ?? [];
+  const trainChoices = [...new Set([...occupiedLocos, ...inventory.current.keys()])].sort((a,b) => a-b);
+  const tonnes = typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 0;
+  const freeStock = (industry: IndustryElement) => Math.max(0, industry.currentOutputStock -
+    orders.filter(o => o.source === industry.id && (o.stage === "pending" || o.stage === "assigned"))
+      .reduce((sum, o) => sum + o.quantity, 0));
+  const freeCargo = (cargo: string) => trainLots.filter(lot => lot.orderId === undefined && cargoKey(lot.cargo) === cargoKey(cargo))
+    .reduce((sum, lot) => sum + lot.quantity, 0);
+  function transfer(industry: IndustryElement, loading: boolean) {
+    if (!address || !tonnes || !industry.simulationEnabled) return;
+    if (resolveBlock(loading ? industry.loadingBlock : industry.unloadingBlock)?.locoAddress !== address) return;
+    if (loading) {
+      if (!industry.outputCargo.trim() || freeStock(industry) < tonnes) return;
+      industry.removeOutput(tonnes);
+      putCargo(address, { cargo: industry.outputCargo, quantity: tonnes });
+    } else {
+      if (!industry.inputCargo.trim() || industry.inputCapacity - industry.currentInputStock < tonnes ||
+          !takeCargo(address, industry.inputCargo, tonnes)) return;
+      industry.addInput(tonnes);
+    }
     refresh();
   }
   return <Stack gap="sm" p="xs">
@@ -140,7 +189,7 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
       <Button size="xs" variant="light" onClick={reset}>Reset</Button>
     </Group>
     <Text size="xs" c="dimmed">Local simulation preview · {industries.length} industries</Text>
-    <Group grow><Button variant={view === "industries" ? "filled" : "light"} onClick={() => setView("industries")}>Industries</Button><Button variant={view === "orders" ? "filled" : "light"} onClick={() => setView("orders")}>Orders ({orders.filter(o => o.stage !== "delivered").length})</Button></Group>
+    <Group grow><Button variant={view === "industries" ? "filled" : "light"} onClick={() => setView("industries")}>Industries</Button><Button variant={view === "orders" ? "filled" : "light"} onClick={() => setView("orders")}>Orders ({orders.filter(o => o.stage !== "delivered").length})</Button><Button variant={view === "trains" ? "filled" : "light"} onClick={() => setView("trains")}>Trains</Button></Group>
     {view === "orders" && <Stack gap="xs">
       <Button variant="light" onClick={generateOrders}>Generate orders</Button>
       {orders.length === 0 && <Text size="xs" c="dimmed">No orders. A consumer below 40% stock needs a matching producer with stock and configured loading/unloading blocks.</Text>}
@@ -150,12 +199,31 @@ export default function EconomyPanel({ layout, invalidate }: Props) {
         return <Card key={order.id} withBorder p="xs">
           <Group justify="space-between"><Text fw={600} size="sm">#{order.id} · {order.cargo} · {order.quantity} t</Text><Badge>{order.stage}</Badge></Group>
           <Text size="xs">{source?.name ?? "Missing industry"} ({order.loadingBlock}) → {target?.name ?? "Missing industry"} ({order.unloadingBlock})</Text>
-          {(order.stage === "pending" || order.stage === "assigned") && <Select label="Locomotive" value={order.loco ? String(order.loco) : null} clearable data={[...new Set([...occupiedLocos, ...(order.loco ? [order.loco] : [])])].filter(a => !orders.some(o => o.id !== order.id && o.loco === a && o.stage !== "delivered")).map(a => ({ value: String(a), label: "#" + a }))} onChange={v => assign(order, Number(v ?? 0))} />}
+          {(order.stage === "pending" || order.stage === "assigned") && <Select label="Locomotive" value={order.loco ? String(order.loco) : null} clearable data={[...new Set([...occupiedLocos, ...(order.loco ? [order.loco] : [])])].map(a => ({ value: String(a), label: "#" + a }))} onChange={v => assign(order, Number(v ?? 0))} />}
           {order.stage === "assigned" && <Button mt="xs" size="xs" disabled={resolveBlock(order.loadingBlock)?.locoAddress !== order.loco || !source || source.currentOutputStock < order.quantity} onClick={() => load(order)}>Confirm loading</Button>}
           {order.stage === "loaded" && <><Text size="xs">On locomotive #{order.loco}</Text><Button mt="xs" size="xs" disabled={resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco || !target || target.inputCapacity - target.currentInputStock < order.quantity} onClick={() => unload(order)}>Confirm unloading</Button></>}
           {(order.stage === "pending" || order.stage === "assigned") && <Button mt="xs" size="xs" variant="subtle" color="red" onClick={() => setOrders(old => old.filter(o => o.id !== order.id))}>Cancel</Button>}
         </Card>;
       })}
+    </Stack>}
+    {view === "trains" && <Stack gap="xs">
+      <Select label="Locomotive" data={trainChoices.map(a => ({ value: String(a), label: "#" + a }))} searchable clearable value={train} onChange={setTrain} />
+      {address > 0 && <>
+        <Card withBorder p="xs">
+          <Text fw={600}>Cargo inventory · #{address}</Text>
+          <Text size="xs" c="dimmed">Capacity: Unlimited</Text>
+          {trainLots.length === 0 && <Text size="xs">Empty</Text>}
+          {trainLots.map((lot, index) => <Group key={index} justify="space-between"><Text size="sm">{lot.cargo}{lot.orderId !== undefined ? " · Order #" + lot.orderId : ""}</Text><Text size="sm">{lot.quantity.toFixed(1)} t</Text></Group>)}
+          <Text fw={600} size="sm">Total: {trainLots.reduce((sum, lot) => sum + lot.quantity, 0).toFixed(1)} t</Text>
+        </Card>
+        <NumberInput label="Transfer quantity (t)" min={0.1} value={amount} onChange={setAmount} />
+        {industries.filter(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)).map(i => <Card key={i.id} withBorder p="xs">
+          <Text fw={600} size="sm">{i.name}</Text>
+          {i.outputCargo && resolveBlock(i.loadingBlock)?.locoAddress === address && <Button size="xs" mt="xs" disabled={!tonnes || freeStock(i) < tonnes} onClick={() => transfer(i, true)}>Load {i.outputCargo} ({freeStock(i).toFixed(1)} t available)</Button>}
+          {i.inputCargo && resolveBlock(i.unloadingBlock)?.locoAddress === address && <Button size="xs" mt="xs" disabled={!tonnes || freeCargo(i.inputCargo) < tonnes || i.inputCapacity - i.currentInputStock < tonnes} onClick={() => transfer(i, false)}>Unload {i.inputCargo}</Button>}
+        </Card>)}
+        {!industries.some(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)) && <Text size="xs" c="dimmed">Move the locomotive to an industry loading or unloading block.</Text>}
+      </>}
     </Stack>}
     {view === "industries" && industries.map(industry => <Card key={industry.id} withBorder p="xs">
       <Group justify="space-between"><Text fw={600} size="sm">{industry.name}</Text><Badge size="sm">{industry.productionStatus}</Badge></Group>
