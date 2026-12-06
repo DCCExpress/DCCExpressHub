@@ -356,9 +356,29 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
         <NumberInput label="Maximum transfer quantity (t)" min={0.1} value={amount} onChange={setAmount} />
         {industries.filter(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)).map(i => <Card key={i.id} withBorder p="xs">
           <Text fw={600} size="sm">{i.name}</Text>
-          {i.isCity && resolveBlock(i.unloadingBlock)?.locoAddress === address && <Button size="xs" mt="xs" disabled={status !== "running" || !tonnes || freeCargo("Goods") <= 0 || i.currentCityGoods >= i.cityGoodsCapacity} onClick={() => transfer(i, false, "Goods")}>Unload {Math.min(tonnes, freeCargo("Goods"), Math.max(0, i.cityGoodsCapacity - i.currentCityGoods)).toFixed(1)} t Goods</Button>}
           {i.outputCargo && resolveBlock(i.loadingBlock)?.locoAddress === address && <Stack gap={3} mt="xs"><Text size="xs">Loading block: {i.loadingBlock} · Available: {freeStock(i).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeStock(i) <= 0} onClick={() => transfer(i, true)}>Load {Math.min(tonnes, freeStock(i)).toFixed(1)} t {i.outputCargo}</Button>{freeStock(i) <= 0 && <Text size="xs" c="dimmed">No output stock yet. Wait for a production cycle.</Text>}</Stack>}
-          {i.inputCargo && resolveBlock(i.unloadingBlock)?.locoAddress === address && <Stack gap={3} mt="xs"><Text size="xs">Unloading block: {i.unloadingBlock} · Free storage: {Math.max(0, i.inputCapacity - i.currentInputStock).toFixed(1)} t · Free cargo: {freeCargo(i.inputCargo).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeCargo(i.inputCargo) <= 0 || i.inputCapacity <= i.currentInputStock} onClick={() => transfer(i, false)}>Unload {Math.min(tonnes, freeCargo(i.inputCargo), Math.max(0, i.inputCapacity - i.currentInputStock)).toFixed(1)} t {i.inputCargo}</Button></Stack>}
+          {resolveBlock(i.unloadingBlock)?.locoAddress === address && i.acceptedCargo.map(cargo => {
+            const storage = Math.max(0, i.inputCapacityFor(cargo) - i.inputStockFor(cargo));
+            const available = freeCargo(cargo);
+            const quantity = Math.min(tonnes, available, storage);
+            const deliveries = orders.filter(o => o.stage === "loaded" && o.loco === address && o.target === i.id && cargoKey(o.cargo) === cargoKey(cargo));
+            return <Stack key={cargo} gap={3} mt="xs">
+              <Text fw={500} size="sm">{cargo}</Text>
+              <Text size="xs">Unloading block: {i.unloadingBlock} · Free storage: {storage.toFixed(1)} t · Free cargo: {available.toFixed(1)} t</Text>
+              <Button size="xs" disabled={status !== "running" || quantity <= 0} onClick={() => transfer(i, false, cargo)}>Unload {quantity.toFixed(1)} t {cargo}</Button>
+              {deliveries.map(order => {
+                const loaded = trainLots.filter(lot => lot.orderId === order.id && cargoKey(lot.cargo) === cargoKey(cargo)).reduce((sum, lot) => sum + lot.quantity, 0);
+                return <Stack key={order.id} gap={3}>
+                  <Button size="xs" color="teal" disabled={status !== "running" || storage < order.quantity || loaded < order.quantity || order.unloadingBlock !== i.unloadingBlock} onClick={() => unload(order)}>Deliver order #{order.id} · {order.quantity} t {cargo}</Button>
+                  {storage < order.quantity && <Text size="xs" c="dimmed">Order needs {order.quantity} t free storage.</Text>}
+                  {loaded < order.quantity && <Text size="xs" c="dimmed">Order cargo missing from locomotive inventory.</Text>}
+                  {order.unloadingBlock !== i.unloadingBlock && <Text size="xs" c="dimmed">Order unloading block no longer matches.</Text>}
+                </Stack>;
+              })}
+              {storage <= 0 && <Text size="xs" c="dimmed">Storage full.</Text>}
+              {available <= 0 && deliveries.length === 0 && <Text size="xs" c="dimmed">No free {cargo} cargo on this locomotive. Cargo assigned to another destination must be delivered there.</Text>}
+            </Stack>;
+          })}
         </Card>)}
         {!industries.some(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)) && <Stack gap={3}><Text size="xs" c="dimmed">Move the locomotive to an enabled industry loading or unloading block.</Text>{industries.map(i => <Text key={i.id} size="xs" c="dimmed">{i.name}: Load {i.loadingBlock || "not configured"} · Unload {i.unloadingBlock || "not configured"}{!i.simulationEnabled ? " · Disabled" : ""}</Text>)}</Stack>}
       </>}
