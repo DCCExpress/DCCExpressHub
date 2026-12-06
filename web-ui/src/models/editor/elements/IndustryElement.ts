@@ -153,8 +153,13 @@ export class IndustryElement extends BaseElement {
   initialInputStock = 0;
   initialOutputStock = 0;
   cycleMinutes = 10;
-  loadingBlock = "";
-  unloadingBlock = "";
+  loadingBlocks: string[] = [];
+  unloadingBlocks: string[] = [];
+  // Legacy single-block accessors retained for older layout documents.
+  get loadingBlock(): string { return this.loadingBlocks[0] ?? ""; }
+  set loadingBlock(value: string) { this.loadingBlocks = value ? [value] : []; }
+  get unloadingBlock(): string { return this.unloadingBlocks[0] ?? ""; }
+  set unloadingBlock(value: string) { this.unloadingBlocks = value ? [value] : []; }
   loadingMinutes = 2;
   unloadingMinutes = 2;
   operatingCostPerHour = 150;
@@ -268,7 +273,7 @@ export class IndustryElement extends BaseElement {
       inputCapacity: this.inputCapacity, outputCapacity: this.outputCapacity,
       initialInputStock: this.initialInputStock, initialOutputStock: this.initialOutputStock,
       cycleMinutes: this.cycleMinutes, loadingBlock: this.loadingBlock,
-      unloadingBlock: this.unloadingBlock, loadingMinutes: this.loadingMinutes,
+      unloadingBlock: this.unloadingBlock, loadingBlocks: [...this.loadingBlocks], unloadingBlocks: [...this.unloadingBlocks], loadingMinutes: this.loadingMinutes,
       unloadingMinutes: this.unloadingMinutes, operatingCostPerHour: this.operatingCostPerHour,
       idleCostPerHour: this.idleCostPerHour,
     };
@@ -295,6 +300,10 @@ export class IndustryElement extends BaseElement {
     element.cityGoodsCapacity = Math.max(0, data.cityGoodsCapacity ?? 100);
     element.cityInitialGoods = Math.max(0, Math.min(element.cityGoodsCapacity, data.cityInitialGoods ?? 50));
     if (element.isCity) { element.inputCargo = "Food"; element.outputCargo = ""; }
+    for (const key of ["loadingBlocks", "unloadingBlocks"] as const) {
+      const blocks = data[key];
+      if (Array.isArray(blocks)) element[key] = [...new Set(blocks.filter((name): name is string => typeof name === "string" && !!name.trim()))];
+    }
     element.initialInputStock = Math.min(element.initialInputStock, element.inputCapacity);
     element.initialOutputStock = Math.min(element.initialOutputStock, element.outputCapacity);
     return element;
@@ -316,8 +325,8 @@ export class IndustryElement extends BaseElement {
       ] },
       { key: "simulationEnabled", label: tr("simulationEnabled", "Simulation enabled"), type: "checkbox" },
       { key: "bg", label: tr("color", "Card color"), type: "colorpicker" },
-      { key: "loadingBlock", label: tr("loadingBlock", "Loading block"), type: "industryBlockSelect" },
-      { key: "unloadingBlock", label: tr("unloadingBlock", "Unloading block"), type: "industryBlockSelect" },
+      { key: "loadingBlocks", label: tr("loadingBlocks", "Loading blocks"), type: "industryBlockSelect" },
+      { key: "unloadingBlocks", label: tr("unloadingBlocks", "Unloading blocks"), type: "industryBlockSelect" },
       ...(this.isCity ? [num("cityGoodsQuantity", "Goods consumption per cycle (t)"), num("cityGoodsCapacity", "Goods capacity (t)", this.cityInitialGoods), num("cityInitialGoods", "Initial goods (t)", 0, this.cityGoodsCapacity)] : [{ key: "inputCargo", label: tr("inputCargo", "Input cargo"), type: "industryCargoSelect" } as IEditableProperty]),
       num("inputQuantity", "Consumption per cycle (t)"),
       num("inputCapacity", "Input capacity (t)", this.initialInputStock),

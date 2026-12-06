@@ -182,13 +182,15 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     const matches = blocks.filter(b => b.name === name);
     return matches.length === 1 ? matches[0] : undefined;
   };
+  const validBlocks = (names: string[]) => names.filter(name => resolveBlock(name) !== undefined);
+  const atBlock = (names: string[], address: number) => address > 0 && names.some(name => resolveBlock(name)?.locoAddress === address);
   const getIndustry = (id: number) => industries.find(e => e.id === id);
   const occupiedLocos = [...new Set(blocks.map(b => b.locoAddress).filter(a => a > 0))];
   function generateOrders() {
     if (status !== "running") return;
     const next = [...orders];
     for (const target of industries) {
-      if (!target.simulationEnabled || !resolveBlock(target.unloadingBlock)) continue;
+      if (!target.simulationEnabled || validBlocks(target.unloadingBlocks).length === 0) continue;
       for (const cargo of target.acceptedCargo) {
       const capacity = target.inputCapacityFor(cargo);
       const stock = target.inputStockFor(cargo);
@@ -196,13 +198,13 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
       if (next.some(o => o.target === target.id && cargoKey(o.cargo) === cargoKey(cargo) && o.stage !== "delivered")) continue;
       for (const source of industries) {
         if (source.id === target.id || !source.simulationEnabled ||
-            cargoKey(source.outputCargo) !== cargoKey(cargo) || !resolveBlock(source.loadingBlock)) continue;
+            cargoKey(source.outputCargo) !== cargoKey(cargo) || validBlocks(source.loadingBlocks).length === 0) continue;
         const reserved = next.filter(o => o.source === source.id && (o.stage === "pending" || o.stage === "assigned"))
           .reduce((sum, o) => sum + o.quantity, 0);
         const quantity = Math.floor(Math.min(source.currentOutputStock - reserved, capacity - stock, 40));
         if (quantity <= 0) continue;
         next.push({ id: nextOrder.current++, source: source.id, target: target.id, cargo: source.outputCargo,
-          quantity, loco: 0, stage: "pending", loadingBlock: source.loadingBlock, unloadingBlock: target.unloadingBlock });
+          quantity, loco: 0, stage: "pending", loadingBlock: validBlocks(source.loadingBlocks)[0] ?? "", unloadingBlock: validBlocks(target.unloadingBlocks)[0] ?? "" });
         break;
       }
       }
@@ -223,9 +225,8 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     const source = getIndustry(order.source);
     const target = getIndustry(order.target);
     if (order.stage !== "assigned" || !source || !target || !source.simulationEnabled || !target.simulationEnabled ||
-        source.loadingBlock !== order.loadingBlock || target.unloadingBlock !== order.unloadingBlock ||
         cargoKey(source.outputCargo) !== cargoKey(order.cargo) || !target.acceptsCargo(order.cargo) ||
-        resolveBlock(order.loadingBlock)?.locoAddress !== order.loco ||
+        !atBlock(source.loadingBlocks, order.loco) ||
         source.currentOutputStock < order.quantity) return;
     source.removeOutput(order.quantity);
     putCargo(order.loco, { cargo: order.cargo, quantity: order.quantity, orderId: order.id });
@@ -236,8 +237,8 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     if (status !== "running") return;
     const target = getIndustry(order.target);
     if (order.stage !== "loaded" || !target || !target.simulationEnabled ||
-        target.unloadingBlock !== order.unloadingBlock || !target.acceptsCargo(order.cargo) ||
-        resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco ||
+        !target.acceptsCargo(order.cargo) ||
+        !atBlock(target.unloadingBlocks, order.loco) ||
         target.inputCapacityFor(order.cargo) - target.inputStockFor(order.cargo) < order.quantity) return;
     if (!takeCargo(order.loco, order.cargo, order.quantity, order.id)) return;
     target.receiveCargo(order.cargo, order.quantity);
@@ -279,7 +280,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
     .reduce((sum, lot) => sum + lot.quantity, 0);
   function transfer(industry: IndustryElement, loading: boolean, cargo = industry.inputCargo) {
     if (status !== "running" || !address || !tonnes || !industry.simulationEnabled) return;
-    if (resolveBlock(loading ? industry.loadingBlock : industry.unloadingBlock)?.locoAddress !== address) return;
+    if (!atBlock(loading ? industry.loadingBlocks : industry.unloadingBlocks, address)) return;
     if (loading) {
       if (!industry.outputCargo.trim() || freeStock(industry) <= 0) return;
       const quantity = Math.min(tonnes, freeStock(industry));
@@ -326,10 +327,10 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
         const target = getIndustry(order.target);
         return <Card key={order.id} withBorder p="xs">
           <Group justify="space-between"><Text fw={600} size="sm">#{order.id} · {order.cargo} · {order.quantity} t</Text><Badge>{order.stage}</Badge></Group>
-          <Text size="xs">{source?.name ?? "Missing industry"} ({order.loadingBlock}) → {target?.name ?? "Missing industry"} ({order.unloadingBlock})</Text>
+          <Text size="xs">{source?.name ?? "Missing industry"} ({source?.loadingBlocks.join(", ") || order.loadingBlock}) → {target?.name ?? "Missing industry"} ({target?.unloadingBlocks.join(", ") || order.unloadingBlock})</Text>
           {(order.stage === "pending" || order.stage === "assigned") && <Select disabled={status !== "running"} label="Locomotive" value={order.loco ? String(order.loco) : null} clearable data={[...new Set([...occupiedLocos, ...(order.loco ? [order.loco] : [])])].map(a => ({ value: String(a), label: "#" + a }))} onChange={v => assign(order, Number(v ?? 0))} />}
-          {order.stage === "assigned" && <Button mt="xs" size="xs" disabled={status !== "running" || resolveBlock(order.loadingBlock)?.locoAddress !== order.loco || !source || source.currentOutputStock < order.quantity} onClick={() => load(order)}>Confirm loading</Button>}
-          {order.stage === "loaded" && <><Text size="xs">On locomotive #{order.loco}</Text><Button mt="xs" size="xs" disabled={status !== "running" || resolveBlock(order.unloadingBlock)?.locoAddress !== order.loco || !target || target.inputCapacityFor(order.cargo) - target.inputStockFor(order.cargo) < order.quantity} onClick={() => unload(order)}>Confirm unloading</Button></>}
+          {order.stage === "assigned" && <Button mt="xs" size="xs" disabled={status !== "running" || !source || !atBlock(source.loadingBlocks, order.loco) || source.currentOutputStock < order.quantity} onClick={() => load(order)}>Confirm loading</Button>}
+          {order.stage === "loaded" && <><Text size="xs">On locomotive #{order.loco}</Text><Button mt="xs" size="xs" disabled={status !== "running" || !target || !atBlock(target.unloadingBlocks, order.loco) || target.inputCapacityFor(order.cargo) - target.inputStockFor(order.cargo) < order.quantity} onClick={() => unload(order)}>Confirm unloading</Button></>}
           {(order.stage === "pending" || order.stage === "assigned") && <Button mt="xs" size="xs" variant="subtle" color="red" onClick={() => setOrders(old => old.filter(o => o.id !== order.id))}>Cancel</Button>}
         </Card>;
       })}
@@ -354,25 +355,24 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
         </Card>
         <Text size="xs">Current block: {blocks.filter(b => b.locoAddress === address).map(b => b.name).join(", ") || "Not tracked in a block"}</Text>
         <NumberInput label="Maximum transfer quantity (t)" min={0.1} value={amount} onChange={setAmount} />
-        {industries.filter(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)).map(i => <Card key={i.id} withBorder p="xs">
+        {industries.filter(i => i.simulationEnabled && (atBlock(i.loadingBlocks, address) || atBlock(i.unloadingBlocks, address))).map(i => <Card key={i.id} withBorder p="xs">
           <Text fw={600} size="sm">{i.name}</Text>
-          {i.outputCargo && resolveBlock(i.loadingBlock)?.locoAddress === address && <Stack gap={3} mt="xs"><Text size="xs">Loading block: {i.loadingBlock} · Available: {freeStock(i).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeStock(i) <= 0} onClick={() => transfer(i, true)}>Load {Math.min(tonnes, freeStock(i)).toFixed(1)} t {i.outputCargo}</Button>{freeStock(i) <= 0 && <Text size="xs" c="dimmed">No output stock yet. Wait for a production cycle.</Text>}</Stack>}
-          {resolveBlock(i.unloadingBlock)?.locoAddress === address && i.acceptedCargo.map(cargo => {
+          {i.outputCargo && atBlock(i.loadingBlocks, address) && <Stack gap={3} mt="xs"><Text size="xs">Loading block: {i.loadingBlocks.join(", ")} · Available: {freeStock(i).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeStock(i) <= 0} onClick={() => transfer(i, true)}>Load {Math.min(tonnes, freeStock(i)).toFixed(1)} t {i.outputCargo}</Button>{freeStock(i) <= 0 && <Text size="xs" c="dimmed">No output stock yet. Wait for a production cycle.</Text>}</Stack>}
+          {atBlock(i.unloadingBlocks, address) && i.acceptedCargo.map(cargo => {
             const storage = Math.max(0, i.inputCapacityFor(cargo) - i.inputStockFor(cargo));
             const available = freeCargo(cargo);
             const quantity = Math.min(tonnes, available, storage);
             const deliveries = orders.filter(o => o.stage === "loaded" && o.loco === address && o.target === i.id && cargoKey(o.cargo) === cargoKey(cargo));
             return <Stack key={cargo} gap={3} mt="xs">
               <Text fw={500} size="sm">{cargo}</Text>
-              <Text size="xs">Unloading block: {i.unloadingBlock} · Free storage: {storage.toFixed(1)} t · Free cargo: {available.toFixed(1)} t</Text>
+              <Text size="xs">Unloading block: {i.unloadingBlocks.join(", ")} · Free storage: {storage.toFixed(1)} t · Free cargo: {available.toFixed(1)} t</Text>
               <Button size="xs" disabled={status !== "running" || quantity <= 0} onClick={() => transfer(i, false, cargo)}>Unload {quantity.toFixed(1)} t {cargo}</Button>
               {deliveries.map(order => {
                 const loaded = trainLots.filter(lot => lot.orderId === order.id && cargoKey(lot.cargo) === cargoKey(cargo)).reduce((sum, lot) => sum + lot.quantity, 0);
                 return <Stack key={order.id} gap={3}>
-                  <Button size="xs" color="teal" disabled={status !== "running" || storage < order.quantity || loaded < order.quantity || order.unloadingBlock !== i.unloadingBlock} onClick={() => unload(order)}>Deliver order #{order.id} · {order.quantity} t {cargo}</Button>
+                  <Button size="xs" color="teal" disabled={status !== "running" || storage < order.quantity || loaded < order.quantity} onClick={() => unload(order)}>Deliver order #{order.id} · {order.quantity} t {cargo}</Button>
                   {storage < order.quantity && <Text size="xs" c="dimmed">Order needs {order.quantity} t free storage.</Text>}
                   {loaded < order.quantity && <Text size="xs" c="dimmed">Order cargo missing from locomotive inventory.</Text>}
-                  {order.unloadingBlock !== i.unloadingBlock && <Text size="xs" c="dimmed">Order unloading block no longer matches.</Text>}
                 </Stack>;
               })}
               {storage <= 0 && <Text size="xs" c="dimmed">Storage full.</Text>}
@@ -380,7 +380,7 @@ function EconomySessionPanel({ layout, invalidate }: Props) {
             </Stack>;
           })}
         </Card>)}
-        {!industries.some(i => i.simulationEnabled && (resolveBlock(i.loadingBlock)?.locoAddress === address || resolveBlock(i.unloadingBlock)?.locoAddress === address)) && <Stack gap={3}><Text size="xs" c="dimmed">Move the locomotive to an enabled industry loading or unloading block.</Text>{industries.map(i => <Text key={i.id} size="xs" c="dimmed">{i.name}: Load {i.loadingBlock || "not configured"} · Unload {i.unloadingBlock || "not configured"}{!i.simulationEnabled ? " · Disabled" : ""}</Text>)}</Stack>}
+        {!industries.some(i => i.simulationEnabled && (atBlock(i.loadingBlocks, address) || atBlock(i.unloadingBlocks, address))) && <Stack gap={3}><Text size="xs" c="dimmed">Move the locomotive to an enabled industry loading or unloading block.</Text>{industries.map(i => <Text key={i.id} size="xs" c="dimmed">{i.name}: Load {i.loadingBlocks.join(", ") || "not configured"} · Unload {i.unloadingBlocks.join(", ") || "not configured"}{!i.simulationEnabled ? " · Disabled" : ""}</Text>)}</Stack>}
       </>}
     </Stack>}
     {view === "industries" && industries.map(industry => <Card key={industry.id} withBorder p="xs">
