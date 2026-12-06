@@ -21,7 +21,7 @@ export const INDUSTRY_PRESETS = [
 ] as const;
 
 // Original 24-unit line icons, rendered directly on the layout canvas.
-const INDUSTRY_ICONS: Record<string, string> = {
+const INDUSTRY_ICONS: Record<string, string> & { generic: string } = {
   forestry: "M8 3L2 12H5L1 18H15L11 12H14L8 3ZM8 18V22 M17 5L12 12H15L12 17H23L19 12H22L17 5ZM17 17V22",
   coalMine: "M2 20L9 5L14 12L17 8L23 20Z M8 20V16Q12 11 16 16V20 M5 13L9 5L11 10",
   farm: "M12 22V3 M12 9Q4 9 4 3Q12 3 12 9 M12 14Q20 14 20 8Q12 8 12 14 M12 19Q4 19 4 13Q12 13 12 19 M12 7Q20 7 20 1Q12 1 12 7",
