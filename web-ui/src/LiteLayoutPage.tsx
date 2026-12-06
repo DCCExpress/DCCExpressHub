@@ -49,7 +49,6 @@ import {
   IconListCheck,
   IconClipboardList,
   IconCalendarTime,
-  IconBuildingFactory,
   IconRoute,
   IconVolume,
   IconServerCog,
@@ -2559,7 +2558,7 @@ export default function LiteLayoutPage({
                       <Tabs.Tab value="automation" aria-label={i18next.t("ui.automation2")}><IconRoute size={20} aria-hidden="true" /></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label="Economy" withArrow>
-                      <Tabs.Tab value="economy" aria-label="Economy"><IconBuildingFactory size={20} aria-hidden="true" /></Tabs.Tab>
+                      <Tabs.Tab value="economy" aria-label="Economy"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M3 21V10l6 4V9l6 4V3h4l2 18Z M6 17h2m3 0h2m3 0h2" /></svg></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label={i18next.t("ui.timetable")} withArrow>
                       <Tabs.Tab value="timetable" aria-label={i18next.t("ui.timetable")}><IconCalendarTime size={20} aria-hidden="true" /></Tabs.Tab>
