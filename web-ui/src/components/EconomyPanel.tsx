@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import AppModal from "./common/AppModal";
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, Group, NumberInput, Progress, Select, Stack, Text } from "@mantine/core";
+import { Badge, Button, Card, Group, NumberInput, Progress, Select, Stack, Tabs, Text } from "@mantine/core";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
@@ -59,6 +59,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
   const [train, setTrain] = useState<string | null>(null);
   const [amount, setAmount] = useState<number | string>(10);
   const [dialogTrain, setDialogTrain] = useState<string | null>(null);
+  const [dialogTab, setDialogTab] = useState<"loading" | "unloading" | "details">("details");
   const [revision, setRevision] = useState(0);
   const elapsedRef = useRef(session.elapsed);
   const cycles = useRef(session.cycles);
@@ -267,7 +268,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
     return true;
   }
   const dialogIndustry = industryId === null ? undefined : getIndustry(industryId);
-  const dialogChoices = dialogIndustry ? occupiedLocos.filter(a => atBlock(dialogIndustry.loadingBlocks, a) || atBlock(dialogIndustry.unloadingBlocks, a)) : [];
+  const dialogChoices = dialogIndustry ? occupiedLocos.filter(a => atBlock(dialogTab === "loading" ? dialogIndustry.loadingBlocks : dialogIndustry.unloadingBlocks, a)) : [];
   const selectedDialogTrain = dialogTrain && dialogChoices.includes(Number(dialogTrain)) ? dialogTrain : dialogChoices.length === 1 ? String(dialogChoices[0]) : null;
   const address = Number((dialogIndustry ? selectedDialogTrain : train) ?? 0);
   const trainLots = inventory.current.get(address) ?? [];
@@ -332,8 +333,8 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
         <NumberInput label="Maximum transfer quantity (t)" min={0.1} value={amount} onChange={setAmount} />
         {industries.filter(i => (!dialogIndustry || i.id === dialogIndustry.id) && i.simulationEnabled && (atBlock(i.loadingBlocks, address) || atBlock(i.unloadingBlocks, address))).map(i => <Card key={i.id} withBorder p="xs">
           <Text fw={600} size="sm">{i.name}</Text>
-          {i.outputCargo && atBlock(i.loadingBlocks, address) && <Stack gap={3} mt="xs"><Text size="xs">Loading block: {i.loadingBlocks.join(", ")} · Available: {freeStock(i).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeStock(i) <= 0} onClick={() => transfer(i, true)}>Load {Math.min(tonnes, freeStock(i)).toFixed(1)} t {i.outputCargo}</Button>{freeStock(i) <= 0 && <Text size="xs" c="dimmed">No output stock yet. Wait for a production cycle.</Text>}</Stack>}
-          {atBlock(i.unloadingBlocks, address) && i.acceptedCargo.map(cargo => {
+          {(!dialogIndustry || dialogTab === "loading") && i.outputCargo && atBlock(i.loadingBlocks, address) && <Stack gap={3} mt="xs"><Text size="xs">Loading block: {i.loadingBlocks.join(", ")} · Available: {freeStock(i).toFixed(1)} t</Text><Button size="xs" disabled={status !== "running" || !tonnes || freeStock(i) <= 0} onClick={() => transfer(i, true)}>Load {Math.min(tonnes, freeStock(i)).toFixed(1)} t {i.outputCargo}</Button>{freeStock(i) <= 0 && <Text size="xs" c="dimmed">No output stock yet. Wait for a production cycle.</Text>}</Stack>}
+          {(!dialogIndustry || dialogTab === "unloading") && atBlock(i.unloadingBlocks, address) && i.acceptedCargo.map(cargo => {
             const storage = Math.max(0, i.inputCapacityFor(cargo) - i.inputStockFor(cargo));
             const available = freeCargo(cargo);
             const quantity = Math.min(tonnes, available, storage);
@@ -413,16 +414,71 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
   </Stack>;
   return <>
     {host && createPortal(panel, host)}
-    <AppModal opened={!!dialogIndustry} onClose={() => { setDialogTrain(null); onCloseIndustry(); }} title={dialogIndustry?.name ?? "Industry"} size="lg" draggable>
-      {!ready ? loadingContent : dialogIndustry && <Stack gap="sm">
-        <Text size="sm">Simulation: {status}</Text>
-        {dialogIndustry.isCity && <Text fw={600}>Happiness: {dialogIndustry.citySatisfaction.toFixed(0)}%</Text>}
-        <Text size="sm">Loading: {dialogIndustry.loadingBlocks.join(", ") || "—"}</Text>
-        <Text size="sm">Unloading: {dialogIndustry.unloadingBlocks.join(", ") || "—"}</Text>
-        {dialogIndustry.acceptedCargo.map(cargo => <Text key={cargo} size="sm">IN · {cargo}: {dialogIndustry.inputStockFor(cargo).toFixed(1)} / {dialogIndustry.inputCapacityFor(cargo)} t</Text>)}
-        {dialogIndustry.outputCargo && <Text size="sm">OUT · {dialogIndustry.outputCargo}: {dialogIndustry.currentOutputStock.toFixed(1)} / {dialogIndustry.outputCapacity} t</Text>}
-        {!dialogChoices.length ? <Text size="sm" c="dimmed">No locomotive in the configured loading or unloading blocks.</Text> : trainContent}
-      </Stack>}
+    <AppModal opened={!!dialogIndustry} onClose={() => { setDialogTrain(null); setDialogTab("details"); onCloseIndustry(); }} title={dialogIndustry?.name ?? "Industry"} size="lg" draggable>
+      {!ready ? loadingContent : dialogIndustry && <Tabs value={dialogTab} onChange={value => {
+        if (value === "loading" || value === "unloading" || value === "details") {
+          setDialogTab(value);
+          setDialogTrain(null);
+        }
+      }} keepMounted={false}>
+        <Tabs.List grow>
+          <Tabs.Tab value="loading">Loading</Tabs.Tab>
+          <Tabs.Tab value="unloading">Unloading</Tabs.Tab>
+          <Tabs.Tab value="details">Details</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="loading" pt="sm">
+          <Stack gap="sm">
+            <Text size="sm">Loading blocks: {dialogIndustry.loadingBlocks.join(", ") || "Not configured"}</Text>
+            {dialogIndustry.outputCargo ? <>
+              <Text fw={600}>{dialogIndustry.outputCargo}: {dialogIndustry.currentOutputStock.toFixed(1)} / {dialogIndustry.outputCapacity} t available</Text>
+              <Progress value={dialogIndustry.outputCapacity > 0 ? 100 * dialogIndustry.currentOutputStock / dialogIndustry.outputCapacity : 0} />
+              {!dialogIndustry.simulationEnabled ? <Text size="sm" c="dimmed">Industry simulation disabled.</Text> : !dialogChoices.length ? <Text size="sm" c="dimmed">No locomotive in a loading block.</Text> : trainContent}
+            </> : <Text size="sm" c="dimmed">This industry does not produce cargo for loading.</Text>}
+          </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value="unloading" pt="sm">
+          <Stack gap="sm">
+            <Text size="sm">Unloading blocks: {dialogIndustry.unloadingBlocks.join(", ") || "Not configured"}</Text>
+            {dialogIndustry.acceptedCargo.map(cargo => <Stack key={cargo} gap={3}>
+              <Text size="sm">{cargo}: {dialogIndustry.inputStockFor(cargo).toFixed(1)} / {dialogIndustry.inputCapacityFor(cargo)} t</Text>
+              <Progress value={dialogIndustry.inputCapacityFor(cargo) > 0 ? 100 * dialogIndustry.inputStockFor(cargo) / dialogIndustry.inputCapacityFor(cargo) : 0} />
+            </Stack>)}
+            {!dialogIndustry.acceptedCargo.length ? <Text size="sm" c="dimmed">This industry does not accept cargo.</Text> : !dialogIndustry.simulationEnabled ? <Text size="sm" c="dimmed">Industry simulation disabled.</Text> : !dialogChoices.length ? <Text size="sm" c="dimmed">No locomotive in an unloading block.</Text> : trainContent}
+          </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value="details" pt="sm">
+          <Stack gap="sm">
+            <Group justify="space-between"><Text fw={600}>Industry status</Text><Badge>{dialogIndustry.simulationEnabled ? dialogIndustry.productionStatus : "Disabled"}</Badge></Group>
+            <Text size="sm">Simulation: {status}</Text>
+            <Text size="sm">Cycle time: {dialogIndustry.cycleMinutes} min</Text>
+            {dialogIndustry.isCity && <Card withBorder p="sm"><Text fw={600}>Citizen happiness: {dialogIndustry.citySatisfaction.toFixed(0)}%</Text><Progress mt="xs" color={dialogIndustry.citySatisfaction < 40 ? "red" : dialogIndustry.citySatisfaction < 70 ? "yellow" : "green"} value={dialogIndustry.citySatisfaction} /></Card>}
+            <Text fw={600}>Required materials</Text>
+            {!dialogIndustry.acceptedCargo.length && <Text size="sm" c="dimmed">No input materials required.</Text>}
+            {dialogIndustry.acceptedCargo.map(cargo => {
+              const need = dialogIndustry.isCity && cargoKey(cargo) === "goods" ? dialogIndustry.cityGoodsQuantity : dialogIndustry.inputQuantity;
+              const stock = dialogIndustry.inputStockFor(cargo);
+              const capacity = dialogIndustry.inputCapacityFor(cargo);
+              return <Card key={cargo} withBorder p="sm">
+                <Group justify="space-between"><Text fw={600}>{cargo}</Text><Badge color={stock < need ? "red" : "green"}>{stock < need ? "Shortage" : "Available"}</Badge></Group>
+                <Text size="sm">Consumption: {need} t / cycle</Text>
+                <Text size="sm">Stock: {stock.toFixed(1)} / {capacity} t</Text>
+                <Progress mt="xs" value={capacity > 0 ? 100 * stock / capacity : 0} color={stock < need ? "red" : "green"} />
+                <Text size="xs" mt="xs" c="dimmed">Free storage: {Math.max(0, capacity - stock).toFixed(1)} t{need > 0 ? " · Supply for " + Math.floor(stock / need) + " full cycles" : ""}</Text>
+              </Card>;
+            })}
+            <Text fw={600}>Production</Text>
+            {dialogIndustry.outputCargo ? <Card withBorder p="sm">
+              <Text fw={600}>{dialogIndustry.outputCargo}</Text>
+              <Text size="sm">Production: {dialogIndustry.outputQuantity} t / cycle</Text>
+              <Text size="sm">Stock: {dialogIndustry.currentOutputStock.toFixed(1)} / {dialogIndustry.outputCapacity} t</Text>
+              <Progress mt="xs" value={dialogIndustry.outputCapacity > 0 ? 100 * dialogIndustry.currentOutputStock / dialogIndustry.outputCapacity : 0} />
+            </Card> : <Text size="sm" c="dimmed">Consumer only — no output cargo.</Text>}
+            <Text size="sm">Loading blocks: {dialogIndustry.loadingBlocks.join(", ") || "Not configured"}</Text>
+            <Text size="sm">Unloading blocks: {dialogIndustry.unloadingBlocks.join(", ") || "Not configured"}</Text>
+            <Text size="sm">Accumulated idle cost: {dialogIndustry.productionLoss.toFixed(2)}</Text>
+          </Stack>
+        </Tabs.Panel>
+      </Tabs>}
     </AppModal>
   </>;
 }
