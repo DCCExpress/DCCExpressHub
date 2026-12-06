@@ -70,6 +70,7 @@ import VisibilitySettings from "@/components/VisibilitySettings";
 import EditorShortcutsHelp from "@/layout/property-panel/EditorShortcutsHelp";
 import { useCommandCenter } from "@/context/CommandCenterContext";
 import { useLayoutPageShortcuts } from "@/hooks/layout/useLayoutPageShortcuts";
+import IndustryBlockSelectPropertyEditor from "@/layout/property-panel/IndustryBlockSelectPropertyEditor";
 import BasicPropertyEditor from "@/layout/property-panel/BasicPropertyEditor";
 import BlockTypeSelectPropertyEditor from "@/layout/property-panel/BlockTypeSelectPropertyEditor";
 import StationSelectPropertyEditor from "@/layout/property-panel/StationSelectPropertyEditor";
@@ -885,6 +886,8 @@ function LitePropertyPanel({
                 onBeforeLayoutChange={onBeforeLayoutChange}
                 onUpdateSelectedElement={() => { onLayoutEdited(); invalidate(); }}
               />
+            ) : property.type === "industryBlockSelect" && selectedElement instanceof IndustryElement ? (
+              <IndustryBlockSelectPropertyEditor prop={property} industry={selectedElement} layout={layout} onChange={onChange} />
             ) : property.type === "stationSelect" && selectedElement instanceof BlockElement ? (
               <StationSelectPropertyEditor
                 block={selectedElement}
