@@ -43,6 +43,7 @@ import type {
 
 export type TrackCanvasProps = {
   editMode?: boolean;
+  onIndustryClick?: (id: number) => void;
   onBlockSelectionChange?: (active: boolean) => void;
   cancelBlockSelectionCounter?: number;
   emergencyStopActive?: boolean;

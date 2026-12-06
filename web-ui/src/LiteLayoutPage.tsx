@@ -1214,6 +1214,8 @@ export default function LiteLayoutPage({
   ] = useState(0);
   const [tool, setTool] = useState<EditorTool>({ mode: "cursor", elementType: "general" });
   const [editMode, setEditMode] = useState(false);
+  const [industryDialogId, setIndustryDialogId] = useState<number | null>(null);
+  const [economyHost, setEconomyHost] = useState<HTMLDivElement | null>(null);
   const [blockSelectionActive, setBlockSelectionActive] = useState(false);
   const [cancelBlockSelectionCounter, setCancelBlockSelectionCounter] = useState(0);
   const emergencyStopAndCancelSelection = () => {
@@ -2468,9 +2470,11 @@ export default function LiteLayoutPage({
           </button>
         </div>
 
+        <EconomyPanel layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => setIndustryDialogId(null)} />
         <Card withBorder p={4} className="lite-track-card">
           <TrackCanvas
             editMode={editMode}
+            onIndustryClick={setIndustryDialogId}
             onBlockSelectionChange={setBlockSelectionActive}
             cancelBlockSelectionCounter={cancelBlockSelectionCounter}
             emergencyStopActive={commandCenter.powerInfo?.emergencyStop === true}
@@ -2645,7 +2649,7 @@ export default function LiteLayoutPage({
 
                   <Tabs.Panel value="economy" className="lite-info-tab-panel">
                     <ScrollArea h="100%" type="always" scrollbarSize={9} className="lite-info-scroll">
-                      <EconomyPanel layout={layout} invalidate={invalidate} />
+                      <div ref={setEconomyHost} />
                     </ScrollArea>
                   </Tabs.Panel>
                   <Tabs.Panel value="timetable" className="lite-info-tab-panel">

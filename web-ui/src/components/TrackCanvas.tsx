@@ -5,6 +5,7 @@ import AppModal from "./common/AppModal";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { IndustryElement } from "../models/editor/elements/IndustryElement";
 import { BaseElement } from "../models/editor/core/BaseElement";
 import { isTurnoutElement } from "../models/editor/core/LayoutView";
 import TrackTurnoutDoubleElement from "../models/editor/elements/TrackTurnoutDoubleElement";
@@ -93,6 +94,7 @@ import {
 
 export default function TrackCanvas({
   editMode = false,
+  onIndustryClick,
   onBlockSelectionChange,
   cancelBlockSelectionCounter = 0,
   emergencyStopActive = false,
@@ -113,6 +115,8 @@ export default function TrackCanvas({
   locos,
 }: TrackCanvasProps) {
   const { t, i18n } = useTranslation();
+  const industryClickRef = useRef(onIndustryClick);
+  industryClickRef.current = onIndustryClick;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { colorScheme } = useMantineColorScheme();
   const commandCenter = useCommandCenter();
@@ -353,6 +357,7 @@ export default function TrackCanvas({
   const pendingRuntimePopupTapRef = useRef<{
     pointerId: number;
     element:
+      | IndustryElement
       | TrackSignalElement
       | TrackTurnoutDoubleElement
       | TrackTurnoutThreeWayElement;
@@ -1006,6 +1011,12 @@ export default function TrackCanvas({
         ev.preventDefault();
         return;
       }
+      if (!editModeRef.current && ev.button === 0 && industryClickRef.current) {
+        const rect = canvas.getBoundingClientRect();
+        const grid = screenToGrid(ev.clientX - rect.left, ev.clientY - rect.top, viewRef.current, layoutRef.current.gridSize);
+        const hit = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, showBuildingsRef.current);
+        if (hit instanceof IndustryElement) { ev.preventDefault(); industryClickRef.current(hit.id); return; }
+      }
       handleTrackCanvasMouseDown(ev, {
         canvas,
         layoutRef,
@@ -1195,6 +1206,11 @@ export default function TrackCanvas({
           return;
         }
 
+        if (hitElement instanceof IndustryElement && industryClickRef.current) {
+          pendingRuntimePopupTapRef.current = { pointerId: ev.pointerId, element: hitElement, startX: mouseX, startY: mouseY, moved: false };
+          try { canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+          return;
+        }
         if (hitElement instanceof TrackSignalElement) {
           if (doubleTurnoutPopoverRef.current.opened) {
             closeDoubleTurnoutPopover();
@@ -1438,6 +1454,7 @@ export default function TrackCanvas({
               return;
             }
 
+            if (popupElement instanceof IndustryElement) { industryClickRef.current?.(popupElement.id); return; }
             if (popupElement instanceof TrackSignalElement) {
               if (doubleTurnoutPopoverRef.current.opened) {
                 closeDoubleTurnoutPopover();
