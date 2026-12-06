@@ -1,5 +1,6 @@
 import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
+import { IndustryElement } from "../../models/editor/elements/IndustryElement";
 import { BaseElement } from "../../models/editor/core/BaseElement";
 import { EmergencyButtonElement } from "../../models/editor/elements/EmergencyButtonElement";
 import { AudioButtonElement } from "../../models/editor/elements/AudioButtonElement";
@@ -101,6 +102,7 @@ export function createCursorElement(tool: EditorTool): BaseElement | null {
     case ELEMENT_TYPES.TRACK_BLOCK: return cursorBlockElement;
     case ELEMENT_TYPES.TRACK_SIGNAL:
       return cursorTrackSignalElement;
+    case ELEMENT_TYPES.INDUSTRY: return new IndustryElement(0, 0, tool.mode === "draw" ? tool.industryPreset : undefined);
     case ELEMENT_TYPES.LABEL: return cursorLabelElement;
     default: return null;
   }

@@ -465,7 +465,29 @@ export interface TrackSignalElementDto extends TrackElementDto {
   valueWhite?: number;
 }
 
+export interface IndustryElementDto extends BaseElementDto {
+  type: "industry";
+  preset: string;
+  simulationEnabled: boolean;
+  inputCargo: string;
+  outputCargo: string;
+  inputQuantity: number;
+  outputQuantity: number;
+  inputCapacity: number;
+  outputCapacity: number;
+  initialInputStock: number;
+  initialOutputStock: number;
+  cycleMinutes: number;
+  loadingBlock: string;
+  unloadingBlock: string;
+  loadingMinutes: number;
+  unloadingMinutes: number;
+  operatingCostPerHour: number;
+  idleCostPerHour: number;
+}
+
 export type LayoutElementDto =
+  | IndustryElementDto
   | TrackStraightElementDto
   | TrackBridgeElementDto
   | TrackLevelCrossingElementDto

@@ -37,7 +37,7 @@ import type {
 
 export type EditorTool =
   | { mode: "cursor"; elementType: ElementType }
-  | { mode: "draw"; elementType: ElementType }
+  | { mode: "draw"; elementType: ElementType; industryPreset?: string }
   | { mode: "delete"; elementType: ElementType };
 
 export type RotationStep = RotationStepDto;

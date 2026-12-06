@@ -36,6 +36,7 @@ export const ELEMENT_TYPE_NAMES: Record<ElementType, string> = {
   [ELEMENT_TYPES.STATION_BUILDING]: "Station Building",
   [ELEMENT_TYPES.SWITCHMAN_HUT]: "Switchman Hut",
   [ELEMENT_TYPES.GARDEN_HOUSE]: "Garden House",
+  [ELEMENT_TYPES.INDUSTRY]: "Industry",
   [ELEMENT_TYPES.LABEL]: "Label",
 };
 

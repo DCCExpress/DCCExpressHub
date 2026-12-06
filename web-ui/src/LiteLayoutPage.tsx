@@ -117,6 +117,7 @@ import { TrackTurnoutTwoWayElement } from "./models/editor/elements/TrackTurnout
 import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurnoutThreeWayElement";
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
+import { IndustryElement, INDUSTRY_PRESETS } from "./models/editor/elements/IndustryElement";
 import { TreeElement } from "./models/editor/elements/TreeElement";
 import { BushElement } from "./models/editor/elements/BushElement";
 import { LampElement } from "./models/editor/elements/LampElement";
@@ -422,7 +423,7 @@ const tabletStorageKey = (key: string) => `${key}.tablet`;
 const RIGHT_LOCO_STORAGE_KEY = "dcc-express-lite.loco-panel.right.selected-loco-id";
 const LAYOUT_ELEMENT_PICKER_TAB_KEY = "dcc-express-lite.layout.elementPickerTab";
 
-type LayoutElementPickerTab = "railway" | "decorations";
+type LayoutElementPickerTab = "railway" | "decorations" | "industries";
 type RightPanelMode = "property" | "loco";
 type RuntimeTab = "tasks" | "automation" | "timetable" | "settings" | "log";
 
@@ -541,9 +542,8 @@ function persistRuntimeTab(tab: RuntimeTab, tabletMode = false): void {
 }
 
 function readStoredLayoutElementPickerTab(): LayoutElementPickerTab {
-  return localStorage.getItem(LAYOUT_ELEMENT_PICKER_TAB_KEY) === "decorations"
-    ? "decorations"
-    : "railway";
+  const value = localStorage.getItem(LAYOUT_ELEMENT_PICKER_TAB_KEY);
+  return value === "decorations" || value === "industries" ? value : "railway";
 }
 
 function updateProperty(element: BaseElement, property: IEditableProperty, rawValue: unknown): void {
@@ -2709,9 +2709,7 @@ export default function LiteLayoutPage({
           value={layoutElementPickerTab}
           onChange={value => {
             const nextValue: LayoutElementPickerTab =
-              value === "decorations"
-                ? "decorations"
-                : "railway";
+              value === "decorations" || value === "industries" ? value : "railway";
 
             setLayoutElementPickerTab(nextValue);
             localStorage.setItem(
@@ -2732,6 +2730,7 @@ export default function LiteLayoutPage({
             <Tabs.Tab value="decorations">
               {i18next.t("ui.decorations")}
             </Tabs.Tab>
+            <Tabs.Tab value="industries">{i18next.t("ui.industries", { defaultValue: "Industries" })}</Tabs.Tab>
           </Tabs.List>
 
           <Tabs.Panel
@@ -2806,6 +2805,22 @@ export default function LiteLayoutPage({
                         setPickerOpened(false);
                       }}
                     />
+                  </Card>
+                ))}
+              </SimpleGrid>
+            </ScrollArea>
+          </Tabs.Panel>
+          <Tabs.Panel value="industries" pt="sm" style={{ flex: 1, minHeight: 0 }}>
+            <ScrollArea h="100%" type="auto">
+              <SimpleGrid cols={{ base: 2, sm: 3 }}>
+                {INDUSTRY_PRESETS.map(preset => (
+                  <Card key={preset.id} withBorder p="xs">
+                    <ElementPreview element={new IndustryElement(0, 0, preset.id)}
+                      label={preset.name} width={132} height={54} translateX={4} translateY={4}
+                      onClick={() => {
+                        setTool({ mode: "draw", elementType: ELEMENT_TYPES.INDUSTRY, industryPreset: preset.id });
+                        setPickerOpened(false);
+                      }} />
                   </Card>
                 ))}
               </SimpleGrid>

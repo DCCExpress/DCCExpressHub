@@ -43,6 +43,7 @@ export const ELEMENT_TYPES = {
   STATION_BUILDING: "stationbuilding",
   SWITCHMAN_HUT: "switchmanhut",
   GARDEN_HOUSE: "gardenhouse",
+  INDUSTRY: "industry",
   LABEL: "label",
 } as const;
 
