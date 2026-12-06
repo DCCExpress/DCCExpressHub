@@ -49,6 +49,7 @@ import {
   IconListCheck,
   IconClipboardList,
   IconCalendarTime,
+  IconBuildingFactory,
   IconRoute,
   IconVolume,
   IconServerCog,
@@ -117,6 +118,7 @@ import { TrackTurnoutTwoWayElement } from "./models/editor/elements/TrackTurnout
 import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurnoutThreeWayElement";
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
+import EconomyPanel from "@/components/EconomyPanel";
 import { IndustryElement, INDUSTRY_PRESETS } from "./models/editor/elements/IndustryElement";
 import { TreeElement } from "./models/editor/elements/TreeElement";
 import { BushElement } from "./models/editor/elements/BushElement";
@@ -425,7 +427,7 @@ const LAYOUT_ELEMENT_PICKER_TAB_KEY = "dcc-express-lite.layout.elementPickerTab"
 
 type LayoutElementPickerTab = "railway" | "decorations" | "industries";
 type RightPanelMode = "property" | "loco";
-type RuntimeTab = "tasks" | "automation" | "timetable" | "settings" | "log";
+type RuntimeTab = "tasks" | "automation" | "economy" | "timetable" | "settings" | "log";
 
 type SwitchManLockSnapshotItem = {
   address?: unknown;
@@ -526,7 +528,7 @@ function readStoredRuntimeTab(tabletMode = false): RuntimeTab {
   }
   // Keep the saved Info tab selection when upgrading to Settings.
   if (value === "info") return "settings";
-  return value === "tasks" || value === "automation" ||
+  return value === "tasks" || value === "economy" || value === "automation" ||
     value === "timetable" || value === "settings" || value === "log"
     ? value : tabletMode ? "tasks" : "automation";
 }
@@ -2536,6 +2538,7 @@ export default function LiteLayoutPage({
                   value={runtimeTab}
                   onChange={value => {
                     const nextTab: RuntimeTab =
+                      value === "economy" ||
                       value === "timetable" ||
                       value === "tasks" ||
                       value === "settings" ||
@@ -2554,6 +2557,9 @@ export default function LiteLayoutPage({
                     </Tooltip>
                     <Tooltip label={i18next.t("ui.automation2")} withArrow>
                       <Tabs.Tab value="automation" aria-label={i18next.t("ui.automation2")}><IconRoute size={20} aria-hidden="true" /></Tabs.Tab>
+                    </Tooltip>
+                    <Tooltip label="Economy" withArrow>
+                      <Tabs.Tab value="economy" aria-label="Economy"><IconBuildingFactory size={20} aria-hidden="true" /></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label={i18next.t("ui.timetable")} withArrow>
                       <Tabs.Tab value="timetable" aria-label={i18next.t("ui.timetable")}><IconCalendarTime size={20} aria-hidden="true" /></Tabs.Tab>
@@ -2632,6 +2638,9 @@ export default function LiteLayoutPage({
                     </Stack>
                   </Tabs.Panel>
 
+                  <Tabs.Panel value="economy" className="lite-info-tab-panel">
+                    <EconomyPanel layout={layout} invalidate={invalidate} />
+                  </Tabs.Panel>
                   <Tabs.Panel value="timetable" className="lite-info-tab-panel">
                     <TimetablePanel
                       scripts={automationScripts}

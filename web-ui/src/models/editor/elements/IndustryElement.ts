@@ -40,6 +40,45 @@ export class IndustryElement extends BaseElement {
   override type: typeof ELEMENT_TYPES.INDUSTRY = ELEMENT_TYPES.INDUSTRY;
   preset: string;
   simulationEnabled = true;
+  private runtimeInput: number | undefined;
+  private runtimeOutput: number | undefined;
+  productionLoss = 0;
+  productionStatus = "Ready";
+  get currentInputStock(): number { return this.runtimeInput ?? this.initialInputStock; }
+  get currentOutputStock(): number { return this.runtimeOutput ?? this.initialOutputStock; }
+
+  resetProduction(): void {
+    this.runtimeInput = undefined;
+    this.runtimeOutput = undefined;
+    this.productionLoss = 0;
+    this.productionStatus = "Ready";
+  }
+
+  addInput(amount: number): void {
+    this.runtimeInput = Math.min(this.inputCapacity, this.currentInputStock + amount);
+  }
+
+  removeOutput(amount: number): void {
+    this.runtimeOutput = Math.max(0, this.currentOutputStock - amount);
+  }
+
+  advanceProductionCycle(): void {
+    if (!this.simulationEnabled) return;
+    if (!this.inputCargo && !this.outputCargo) {
+      this.productionStatus = "Not configured";
+      return;
+    }
+    const consumption = this.inputCargo ? this.inputQuantity : 0;
+    const production = this.outputCargo ? this.outputQuantity : 0;
+    if (this.currentInputStock < consumption || (this.outputCargo && this.currentOutputStock + production > this.outputCapacity)) {
+      this.productionStatus = this.currentInputStock < consumption ? "No material" : "Storage full";
+      this.productionLoss += this.idleCostPerHour * this.cycleMinutes / 60;
+      return;
+    }
+    this.runtimeInput = this.currentInputStock - consumption;
+    this.runtimeOutput = this.currentOutputStock + production;
+    this.productionStatus = "Producing";
+  }
   private cardSizeValue = "large";
 
   get cardSize(): string { return this.cardSizeValue; }
@@ -78,6 +117,15 @@ export class IndustryElement extends BaseElement {
     this.outputCargo = preset.output;
     this.inputQuantity = preset.input ? 10 : 0;
     this.outputQuantity = preset.output ? 8 : 0;
+    this.initialInputStock = preset.input ? 50 : 0;
+    const defaults: Record<string, [number, number, number]> = {
+      forestry: [0, 10, 5], coalMine: [0, 20, 5], farm: [0, 10, 10],
+      oilField: [0, 15, 5], sawmill: [10, 8, 10], steelMill: [20, 12, 10],
+      oilRefinery: [15, 12, 10], foodFactory: [10, 8, 10], powerPlant: [15, 0, 5],
+      warehouse: [10, 0, 10], cityMarket: [10, 0, 10],
+    };
+    const recipe = defaults[preset.id];
+    if (recipe) [this.inputQuantity, this.outputQuantity, this.cycleMinutes] = recipe;
     this.bg = preset.color;
     this.fg = "#ffffff";
     this.layerName = "buildings";
@@ -125,8 +173,8 @@ export class IndustryElement extends BaseElement {
     ctx.fillText(this.name, left + iconSize + 8, top + headerHeight / 2, w - iconSize - 18);
 
     const stocks = [
-      { label: "IN", cargo: this.inputCargo, stock: this.initialInputStock, capacity: this.inputCapacity },
-      { label: "OUT", cargo: this.outputCargo, stock: this.initialOutputStock, capacity: this.outputCapacity },
+      { label: "IN", cargo: this.inputCargo, stock: this.currentInputStock, capacity: this.inputCapacity },
+      { label: "OUT", cargo: this.outputCargo, stock: this.currentOutputStock, capacity: this.outputCapacity },
     ].filter(item => item.cargo.trim());
     const rowHeight = (h - headerHeight - 8) / Math.max(1, stocks.length);
     stocks.forEach((item, index) => {
