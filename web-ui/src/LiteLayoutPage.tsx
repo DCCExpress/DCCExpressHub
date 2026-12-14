@@ -120,7 +120,7 @@ import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurno
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
 import EconomyPanel from "@/components/CityPanel";
-import { cityText, profiles, cargos } from "@domain/cityEconomy";
+import { cityText, profiles, cargos, cargoLabel } from "@domain/cityEconomy";
 import { IndustryElement } from "./models/editor/elements/IndustryElement";
 import { IconPlant2, IconGasStation, IconPackage, IconWorld } from "@tabler/icons-react";
 import { TreeElement } from "./models/editor/elements/TreeElement";
@@ -858,8 +858,8 @@ function LitePropertyPanel({
             <Text size="xs" fw={700} tt="uppercase" opacity={0.8}>{cityText("profile")}</Text>
             <Text fw={800} size="lg">{cityText(selectedElement.preset)}</Text>
             {selectedElement.profile.product === "terminal" ? <Text size="sm">{cityText("terminalHint")}</Text> : <>
-              <Text size="sm" fw={700} mt={6}>↑ {cityText(selectedElement.profile.product)}</Text>
-              <Text size="sm">↓ {cargos.filter(c => c !== selectedElement.profile?.product).map(cityText).join(" · ")}</Text>
+              <Text size="sm" fw={700} mt={6}>{cargoLabel(selectedElement.profile.product, "out")}</Text>
+              <Text size="sm">{cargos.filter(c => c !== selectedElement.profile?.product).map(c => cargoLabel(c, "in")).join(" · ")}</Text>
             </>}
             <Text mt="xs" size="xs" opacity={0.9}>{cityText("hint")}</Text>
           </Card>
@@ -2858,8 +2858,8 @@ export default function LiteLayoutPage({
                     <span className="ce-icon" style={{ background: preset.color }}><Icon size={22} /></span>
                     <strong>{cityText(preset.id)}</strong>
                     {preset.product === "terminal" ? <span>{cityText("terminalHint")}</span> : <>
-                      <span>↑ {cityText("production")} · {cityText(preset.product)}</span>
-                      <span>↓ {cityText("needs")} · {cargos.filter(c => c !== preset.product).map(cityText).join(" / ")}</span>
+                      <span>{cityText("production")} · {cargoLabel(preset.product, "out")}</span>
+                      <span>{cityText("needs")} · {cargos.filter(c => c !== preset.product).map(c => cargoLabel(c, "in")).join(" / ")}</span>
                     </>}
                   </button>;
                 })}

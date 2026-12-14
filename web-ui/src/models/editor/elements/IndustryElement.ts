@@ -1,4 +1,4 @@
-import { profiles, cargos, cityText, type Town } from "@domain/cityEconomy";
+import { profiles, cargos, cargoLabel, cityText, type Town } from "@domain/cityEconomy";
 import i18next from "i18next";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import type { IndustryElementDto } from "@domain/layout/layoutDto";
@@ -257,8 +257,8 @@ export class IndustryElement extends BaseElement {
         if (!compact) {
           ctx.fillStyle = this.fg;
           ctx.font = "600 " + Math.max(7, Math.min(11, row * .54)) + "px sans-serif";
-          const caption = terminal ? "↔" : outgoing ? "↑" : "↓";
-          ctx.fillText(caption + " " + cityText(cargo), x, y + row * .32, width * .7);
+          const caption = cargoLabel(cargo, terminal ? "both" : outgoing ? "out" : "in");
+          ctx.fillText(caption, x, y + row * .32, width * .7);
           ctx.textAlign = "right";
           ctx.fillText(terminal ? "∞" : stock === undefined ? "–" : stock + "/" + cap, x + width, y + row * .32, width * .29);
           ctx.textAlign = "left";

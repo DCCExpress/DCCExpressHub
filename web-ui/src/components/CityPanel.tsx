@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconBuildingCommunity, IconPackage, IconTrain, IconChartBar, IconWorld, IconRefresh, IconPlayerPlay, IconPlayerPause, IconPlayerStop, IconArrowRight, IconPlant2, IconGasStation } from "@tabler/icons-react";
-import { cityText as t, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
+import { cityText as t, cargoLabel, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
@@ -52,7 +52,7 @@ function Stock({town,g}: {town:Town;g:Game}) {
     const Icon = icons[c];
     return <div key={c}>
       <Group justify="space-between" gap={4} mb={4}>
-        <Group gap={5}><Icon size={15}/><Text size="xs" fw={600}>{out ? "↑" : "↓"} {t(c)}</Text></Group>
+        <Group gap={5}><Icon size={15}/><Text size="xs" fw={600}>{cargoLabel(c, out ? "out" : "in")}</Text></Group>
         <Group gap={5}>
           {onWay > 0 && <Badge variant="light" size="xs">{t("inbound")} +{onWay}</Badge>}
           {due !== undefined && <Badge color="red" size="sm" title={t("next")}>{clock(Math.max(0,due-g.seconds))}</Badge>}
@@ -170,7 +170,7 @@ export default function CityPanel(props: Props) {
         {Number.isFinite(deadline) && <Badge size="xs" color="red">{clock(deadline-g.seconds)}</Badge>}
       </Group>
       <Group justify="space-between" gap={6}>
-        <Text size="xs" c="dimmed">{t(cargo)} · {max} {t("wagons")} · {money(price)}/{t("wagons")}</Text>
+        <Text size="xs" c="dimmed">{cargoLabel(cargo, "out")} · {max} {t("wagons")} · {money(price)}/{t("wagons")}</Text>
         {inDialog ? <Button size="compact-sm" color="teal" disabled={!running||busy||!qty||!at(from.site.loading,address)}
           onClick={()=>void send({action:"load",site:from.site.id,loco:address,target:to.site.id,cargo,quantity:qty})}>{t("load")} · {qty} · {money(quote)}</Button>
         : <Button size="compact-xs" variant="light" onClick={()=>open(from.site.id)}>{t("open")}</Button>}
@@ -204,7 +204,7 @@ export default function CityPanel(props: Props) {
           <Text size="xs" fw={700}>{latest.city} · {t(latest.kind)}</Text>
           <Text size="xs" fw={800}>{latest.kind==="delivery"?"+":"−"}{money(latest.value)}</Text>
         </Group>
-        <Text size="xs">{latest.quantity} × {t(latest.cargo)} · {clock(latest.time)}</Text>
+        <Text size="xs">{latest.quantity} × {cargoLabel(latest.cargo, latest.kind === "export" ? "out" : "in")} · {clock(latest.time)}</Text>
       </Alert>
     )}
     {view==="cities" && [...g.cities].sort((a,b)=>Object.keys(b.deadlines).length-Object.keys(a.deadlines).length).map(c=>
@@ -218,7 +218,7 @@ export default function CityPanel(props: Props) {
       <Card withBorder radius="md" p="sm" key={a}><Stack gap={8}>
         <Group justify="space-between"><Text fw={700}>#{a} · {blocks.find(b=>b.locoAddress===a)?.name ?? "—"}</Text><Badge>{used(g,a)} / {g.capacities[a]??4}</Badge></Group>
         {!used(g,a) && <Text size="sm" c="dimmed">{t("empty")}</Text>}
-        {g.loads.filter(l=>l.loco===a).map((l,i)=><Text size="sm" key={i}>{l.quantity} × {t(l.cargo)} → {name(l.target)}</Text>)}
+        {g.loads.filter(l=>l.loco===a).map((l,i)=><Text size="sm" key={i}>{l.quantity} × {cargoLabel(l.cargo, "out")} {name(l.target)}</Text>)}
         <Capacity initial={g.capacities[a]??4} min={used(g,a)} onSave={n=>void send({action:"capacity",loco:a,quantity:n})}/>
       </Stack></Card>) : <Text size="sm">{t("noTrain")}</Text>)}
     {view==="stats" && <>
@@ -230,7 +230,7 @@ export default function CityPanel(props: Props) {
       {!g.log.length && <Text c="dimmed" size="sm">{t("noData")}</Text>}
       {g.log.map((e,i)=><div className="ce-route" key={i}>
         <Group gap={5} justify="space-between"><Text fw={700} size="sm">{e.city}</Text><Text size="xs" c={e.kind==="delivery"?"teal":"red"}>{e.kind==="delivery"?"+":"−"}{money(e.value)}</Text></Group>
-        <Text c="dimmed" size="xs">{clock(e.time)} · {t(e.kind)} · {e.quantity} × {t(e.cargo)}</Text></div>)}
+        <Text c="dimmed" size="xs">{clock(e.time)} · {t(e.kind)} · {e.quantity} × {cargoLabel(e.cargo, e.kind === "export" ? "out" : "in")}</Text></div>)}
     </>}
     <Group justify="space-between" gap={4}><Button size="compact-xs" variant="subtle" leftSection={<IconRefresh size={13}/>} onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button>
       <Button size="compact-xs" color="red" variant="subtle" onClick={()=>ask(true)}>{t("reset")}</Button>{legacySwitch}</Group>
@@ -264,7 +264,7 @@ export default function CityPanel(props: Props) {
               </Group>
               <Group mt="xs" gap="xs">
                 <IconTrain size={18}/><Text size="sm" fw={700}>{used(g,address)} / {g.capacities[address]??4}</Text>
-                {g.loads.filter(l=>l.loco===address).map((l,i)=><Badge key={i} variant="light" color={color[l.cargo]}>{l.quantity} × {t(l.cargo)} → {name(l.target)}</Badge>)}
+                {g.loads.filter(l=>l.loco===address).map((l,i)=><Badge key={i} variant="light" color={color[l.cargo]}>{l.quantity} × {l.target === town.site.id ? <>{cargoLabel(l.cargo, "in")} {name(l.source)}</> : <>{cargoLabel(l.cargo, "out")} {name(l.target)}</>}</Badge>)}
               </Group>
             </div>}
           {!!address && <Stack gap={6}>
@@ -273,7 +273,7 @@ export default function CityPanel(props: Props) {
             {unloadable.map((l,i)=>{
               const qty=amountFor(l.quantity);
               return <Group key={i} className="ce-route" justify="space-between">
-                <Text fw={700} size="sm">{t(l.cargo)} · {name(l.source)} → {town.site.name}</Text>
+                <Text fw={700} size="sm">{cargoLabel(l.cargo, "in")} {name(l.source)}</Text>
                 <Button color="teal" size="xs" disabled={busy||!running||!qty||!at(town.site.unloading,address)}
                   onClick={()=>void send({action:"unload",site:town.site.id,loco:address,target:l.source,cargo:l.cargo,quantity:qty})}>
                   {t("unload")} · {qty} · +{money(qty*l.rate)}

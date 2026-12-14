@@ -5,7 +5,15 @@ import { load, recordingCanvas } from "./editor-test-runtime.mjs";
 const { IndustryElement, INDUSTRY_PRESETS } = await load("models/editor/elements/IndustryElement");
 const { ElementFactory } = await load("models/editor/core/ElementFactory");
 const { createCursorElement } = await load("components/track-canvas/createCursorElement");
-const { profiles } = await load("domain/cityEconomy");
+const { profiles, cargoLabel, cargos, cityText } = await load("domain/cityEconomy");
+
+test("cargo labels put the direction after each translated name", () => {
+  for (const cargo of cargos) {
+    for (const [direction, arrow] of [["out", "→"], ["in", "←"], ["both", "↔"]]) {
+      assert.equal(cargoLabel(cargo, direction), cityText(cargo) + "\u00a0" + arrow);
+    }
+  }
+});
 
 test("all four city palette tools round trip through layout persistence", () => {
   assert.equal(profiles.length, 4);

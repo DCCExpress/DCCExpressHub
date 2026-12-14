@@ -8,6 +8,11 @@ export const profiles = [
 ] as const;
 export const cargos = ["Food", "Goods", "Fuel"] as const;
 export type Cargo = typeof cargos[number];
+export function cargoLabel(cargo: Cargo, direction: "out" | "in" | "both") {
+  const arrow = direction === "out" ? "→" : direction === "in" ? "←" : "↔";
+  return cityText(cargo) + "\u00a0" + arrow;
+}
+
 export const rate = { Food: 500, Goods: 600, Fuel: 700 };
 export type CitySite = {
   id: number; name: string; product: Cargo | "terminal"; size: number; capacity: number;
