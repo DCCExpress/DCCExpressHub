@@ -27,6 +27,13 @@ export function transferSites(cities: Town[], blockId: number) {
 }
 
 export type Lot = { loco: number; source: number; target: number; cargo: Cargo; quantity: number; rate: number };
+
+export function chooseTransferSite(sites: Town[], loads: Lot[], address: number, selected: number | null) {
+  return sites.find(town => town.site.id === selected)
+    ?? sites.find(town => loads.some(lot => lot.loco === address && lot.target === town.site.id))
+    ?? sites[0];
+}
+
 export type Game = {
   revision: number; status: "running" | "stopped" | "paused"; seconds: number; speed: number;
   cities: Town[]; loads: Lot[]; capacities: Record<number, number>;

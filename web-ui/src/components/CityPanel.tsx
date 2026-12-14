@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ActionIcon, Tooltip, Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconHelpCircle, IconBuildingCommunity, IconPackage, IconTrain, IconChartBar, IconWorld, IconRefresh, IconPlayerPlay, IconPlayerPause, IconPlayerStop, IconArrowRight, IconPlant2, IconGasStation } from "@tabler/icons-react";
-import { cityText as t, cargoLabel, transferSites, type BlockTransfer, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
+import { cityText as t, cargoLabel, transferSites, chooseTransferSite, type BlockTransfer, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
@@ -121,6 +121,13 @@ export default function CityPanel(props: Props) {
     void refresh();
   },[transfer,refresh]);
   const g=snapshot?.game;
+  const sites=transfer && g ? transferSites(g.cities,transfer.blockId) : [];
+  const transferTown=transfer && g ? chooseTransferSite(sites,g.loads,transfer.address,selected) : undefined;
+  const transferSiteId=transferTown?.site.id;
+  useEffect(()=>{
+    // Keep the transfer site open for return freight after the last wagon is unloaded.
+    if (transferSiteId !== undefined && selected !== transferSiteId) select(transferSiteId);
+  },[transferSiteId,selected]);
   useEffect(()=>{
     if (!g) return;
     let changed=false;
@@ -157,8 +164,7 @@ export default function CityPanel(props: Props) {
   const name=(id:number)=>city(id)?.site.name ?? "#"+id;
   const platform=blocks.find(b=>b.id===transfer?.blockId);
   const departed=transfer && platform?.locoAddress!==transfer.address;
-  const sites=transfer ? transferSites(g.cities,transfer.blockId) : [];
-  const town=transfer ? sites.find(c=>c.site.id===selected) ?? sites[0] : city(clicked?.profile ? clicked.id : selected ?? -1);
+  const town=transfer ? transferTown : city(clicked?.profile ? clicked.id : selected ?? -1);
   const trainHeader=(a:number)=>{
     const engine=props.locos.find(l=>l.address===a);
     const block=transfer?.address===a ? platform : blocks.find(b=>b.locoAddress===a);
