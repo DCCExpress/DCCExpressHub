@@ -158,6 +158,7 @@ export class IndustryElement extends BaseElement {
   initialInputStock = 0;
   initialOutputStock = 0;
   cycleMinutes = 10;
+  freightTracks: string[] = [];
   loadingBlocks: string[] = [];
   unloadingBlocks: string[] = [];
   // Legacy single-block accessors retained for older layout documents.
@@ -323,8 +324,11 @@ export class IndustryElement extends BaseElement {
       inputQuantity: this.inputQuantity, outputQuantity: this.outputQuantity,
       inputCapacity: this.inputCapacity, outputCapacity: this.outputCapacity,
       initialInputStock: this.initialInputStock, initialOutputStock: this.initialOutputStock,
-      cycleMinutes: this.cycleMinutes, loadingBlock: this.loadingBlock,
-      unloadingBlock: this.unloadingBlock, loadingBlocks: [...this.loadingBlocks], unloadingBlocks: [...this.unloadingBlocks], loadingMinutes: this.loadingMinutes,
+      cycleMinutes: this.cycleMinutes, loadingMinutes: this.loadingMinutes,
+      ...(this.profile ? { freightTracks: [...this.freightTracks] } : {
+        loadingBlock: this.loadingBlock, unloadingBlock: this.unloadingBlock,
+        loadingBlocks: [...this.loadingBlocks], unloadingBlocks: [...this.unloadingBlocks],
+      }),
       unloadingMinutes: this.unloadingMinutes, operatingCostPerHour: this.operatingCostPerHour,
       idleCostPerHour: this.idleCostPerHour,
     };
@@ -357,6 +361,11 @@ export class IndustryElement extends BaseElement {
       const blocks = data[key];
       if (Array.isArray(blocks)) element[key] = [...new Set(blocks.filter((name): name is string => typeof name === "string" && !!name.trim()))];
     }
+    if (element.profile) {
+      const tracks = Array.isArray(data.freightTracks) ? data.freightTracks :
+        [...element.loadingBlocks, ...element.unloadingBlocks];
+      element.freightTracks = [...new Set(tracks.filter(name => typeof name === "string" && name.trim()))];
+    }
     element.initialInputStock = Math.min(element.initialInputStock, element.inputCapacity);
     element.initialOutputStock = Math.min(element.initialOutputStock, element.outputCapacity);
     return element;
@@ -378,8 +387,7 @@ export class IndustryElement extends BaseElement {
           options: ["small", "medium", "large"].map((value, i) => ({ value, label: cityText(value) + " · " + (8 + 2*i) + " " + cityText("wagons") })) },
         { key: "externalTrade", type: "checkbox", label: cityText("external") });
       props.push(
-        { key: "loadingBlocks", label: cityText("loadBlocks"), type: "industryBlockSelect" },
-        { key: "unloadingBlocks", label: cityText("unloadBlocks"), type: "industryBlockSelect" },
+        { key: "freightTracks", label: cityText("freightTracks"), type: "industryBlockSelect" },
         { key: "simulationEnabled", label: tr("simulationEnabled", "Simulation enabled"), type: "checkbox" },
         { key: "cardSize", label: tr("cardSize", "Card size"), type: "select", options: [
           { value: "compact", label: "3 × 1" }, { value: "large", label: "3 × 2" }] },

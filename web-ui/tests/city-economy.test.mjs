@@ -7,15 +7,24 @@ const { ElementFactory } = await load("models/editor/core/ElementFactory");
 const { createCursorElement } = await load("components/track-canvas/createCursorElement");
 const { transferSites, profiles, cargoLabel, cargos, cityText } = await load("domain/cityEconomy");
 
-test("block transfers include shared and one-way sites exactly once", () => {
-  const town = (loading, unloading) => ({site: {loading, unloading}});
-  const sender = town([7], []);
-  const receiver = town([], [7]);
-  const both = town([7], [7, 8]);
-  const cities = [sender, receiver, both, town([9], [10])];
-  assert.deepEqual(transferSites(cities, 7), [sender, receiver, both]);
-  assert.deepEqual(transferSites(cities, 8), [both]);
+test("freight tracks can be shared by multiple sites", () => {
+  const town = freightTracks => ({site: {freightTracks}});
+  const cities = [town([7]), town([7, 8]), town([9])];
+  assert.deepEqual(transferSites(cities, 7), cities.slice(0, 2));
+  assert.deepEqual(transferSites(cities, 8), [cities[1]]);
   assert.deepEqual(transferSites(cities, 11), []);
+});
+
+test("legacy assignments merge once and cleared tracks stay cleared", () => {
+  const data = new IndustryElement(0,0,"agricultureCity").toJSON();
+  delete data.freightTracks;
+  const legacy = {...data, loadingBlocks:["A","B"], unloadingBlocks:["B","C"]};
+  const city = IndustryElement.fromJSON(legacy);
+  assert.deepEqual(city.freightTracks, ["A","B","C"]);
+  assert.deepEqual(IndustryElement.fromJSON({...data,loadingBlock:"X",unloadingBlock:"Y"}).freightTracks, ["X","Y"]);
+  assert.deepEqual(IndustryElement.fromJSON({...legacy,freightTracks:[]}).freightTracks, []);
+  city.freightTracks = [];
+  assert.deepEqual(IndustryElement.fromJSON(city.toJSON()).freightTracks, []);
 });
 
 test("cargo labels put the direction after each translated name", () => {
@@ -35,14 +44,13 @@ test("all four city palette tools round trip through layout persistence", () => 
     site.name = "Győr";
     site.citySize = "large";
     site.externalTrade = false;
-    site.loadingBlocks = ["A","B"];
-    site.unloadingBlocks = ["B"];
+    site.freightTracks = ["A","B"];
     const copy = ElementFactory.create(JSON.parse(JSON.stringify(site.toJSON())));
     assert.equal(copy.profile.id,profile.id);
     assert.equal(copy.citySize,"large");
     assert.equal(copy.externalTrade,false);
-    assert.deepEqual(copy.loadingBlocks,["A","B"]);
-    assert.deepEqual(copy.unloadingBlocks,["B"]);
+    assert.deepEqual(copy.freightTracks,["A","B"]);
+    assert.deepEqual(copy.getEditableProperties().filter(p=>p.type==="industryBlockSelect").map(p=>p.key),["freightTracks"]);
     assert.ok(!copy.getEditableProperties().some(p=>p.key==="inputQuantity"));
     const {ctx} = recordingCanvas();
     copy.draw(ctx);

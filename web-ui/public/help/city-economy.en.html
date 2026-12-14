@@ -13,18 +13,19 @@
 <main>
 <section id="start"><h2>01 · Your first round trip</h2>
 <ol><li>In the layout editor, place an <b>Agricultural city</b> (Pápa) and an <b>Industrial city</b> (Győr). Leave simulation enabled. Start with medium cities.</li>
-<li>Give two separate blocks unique names, such as A and B. In Pápa’s properties, select A under both <b>Loading tracks</b> and <b>Unloading tracks</b>. Do the same for Győr with block B.</li>
+<li>Give two separate blocks unique names, such as A and B. In Pápa’s properties, select A under <b>Freight tracks</b>. Do the same for Győr with block B.</li>
 <li>Save the layout. In City economy, click <b>Refresh</b> and then <b>Start</b>. Keep the clock at 1× for now.</li>
 <li>Stop in block A. Click the block and choose <b>📦 Load / unload</b>. Set the quantity to 2 wagons, find the food shipment to Győr and click <b>Load</b>.</li>
 <li>Drive to block B. Once stopped, open 📦 and click <b>Unload</b>. Loading cargo leaves the train in place until you start a journey.</li>
 <li>In Győr, pick up 2 wagons of goods bound for Pápa. Return to A and unload.</li></ol>
+<aside>↔ Assign one or more freight tracks to each city or terminal. On any of them you can unload and pick up a return load without changing tracks. Opening an older layout automatically merges the two previous track lists.</aside>
 <figure><div><strong>🌾 Pápa</strong>A · Food →</div>
 <div class="route">2 × Food →<br>← 2 × Goods</div>
 <div><strong>🏭 Győr</strong>B · Goods →</div></figure>
 <aside><b>Round trip revenue is 2,200 Ft.</b> Food earns 2 × 500 Ft and goods earn 2 × 600 Ft. You get paid when you unload. In this example each city uses the other’s product.</aside></section>
 <section id="goods"><h2>02 · What goes out and what comes in?</h2>
 <table><thead><tr><th scope="col">Site</th><th scope="col">Take away</th><th scope="col">Bring in</th><th scope="col">Ft/wagon</th></tr></thead><tbody><tr><td>🌾 Agricultural city</td><td>Food →</td><td>Goods ←<br>Fuel ←</td><td>500 Ft</td></tr><tr><td>🏭 Industrial city</td><td>Goods →</td><td>Food ←<br>Fuel ←</td><td>600 Ft</td></tr><tr><td>⛽ Energy city</td><td>Fuel →</td><td>Food ←<br>Goods ←</td><td>700 Ft</td></tr></tbody></table>
-<p>🌐 The <b>External terminal ↔</b> supplies and accepts all three cargo types. Trips involving a terminal pay 70% of the standard rate. One city and a terminal are enough to start. The table shows potential demand. A city only requests cargo if a source with a loading track exists on the layout.</p></section>
+<p>🌐 The <b>External terminal ↔</b> supplies and accepts all three cargo types. Trips involving a terminal pay 70% of the standard rate. One city and a terminal are enough to start. The table shows potential demand. A city only requests cargo if a source with a freight track exists on the layout.</p></section>
 <section id="time"><h2>03 · When does another carrier step in?</h2>
 <div class="bar"><span>&lt; 30%</span><span>30 – &lt; 80%</span><span>≥ 80%</span></div>
 <div class="grid"><article><h3>← Shortage at destination</h3><p>Bring supplies when stock of a needed item drops below 30%. With room for ten wagons, two are urgent, three are enough.</p></article><article><h3>→ Surplus at origin</h3><p>Move goods out when the city’s own product reaches 80% of capacity. With room for ten, the countdown starts at eight.</p></article></div>
@@ -32,12 +33,12 @@
 <section><h2>City size and timing</h2>
 <table><thead><tr><th scope="col">Size</th><th scope="col">Capacity per item</th><th scope="col">+1 produced (min:sec)</th><th scope="col">−1 consumed (min:sec)</th></tr></thead><tbody><tr><td>Small</td><td>8</td><td>6:00</td><td>11:00</td></tr><tr><td>Medium</td><td>10</td><td>3:00</td><td>5:30</td></tr><tr><td>Large</td><td>12</td><td>2:00</td><td>3:40</td></tr></tbody></table>
 <p>Each active demand consumes stock separately. At each consumption check, satisfaction rises by 2 points if stock is available or falls by 7 if empty. Cities survive even at zero. Visit larger cities more often.</p></section>
-<section id="score"><div class="grid"><article><h2>04 · Tracking progress</h2><p><b>Cities</b> · Check stocks and countdowns. <b>Freight</b> shows routes, available quantities and rates.</p><p><b>Trains</b> · Check the cargo, destination and unloading tracks. Each train starts with 4 slots. Set capacity from 1 to 40 wagons, never below the current load.</p><p><b>Statistics</b> · Rail share is the number of wagons delivered by rail divided by all wagons moved by rail and external carriers. Lost revenue is tracked separately. You keep money already earned. The event log shows the last 80 events.</p></article>
+<section id="score"><div class="grid"><article><h2>04 · Tracking progress</h2><p><b>Cities</b> · Check stocks and countdowns. <b>Freight</b> shows routes, available quantities and rates.</p><p><b>Trains</b> · Check the cargo, destination and freight tracks. Each train starts with 4 slots. Set capacity from 1 to 40 wagons, never below the current load.</p><p><b>Statistics</b> · Rail share is the number of wagons delivered by rail divided by all wagons moved by rail and external carriers. Lost revenue is tracked separately. You keep money already earned. The event log shows the last 80 events.</p></article>
 <article><h2>Clock and saved progress</h2><p><b>1× · 5× · 15× · 60×</b> · At 60×, a three-minute deadline lasts just 3 real seconds. Changing game speed leaves locomotive speed unchanged.</p><p><b>Pause and Stop</b> · Both freeze the game clock and preserve stock and cargo. Transfers require a running game. Opening this guide leaves the clock running.</p><p><b>Reset</b> · Clears shipments, cargo, results and the event log. Cities return to their starting stocks. Your layout stays intact.</p></article></div></section>
 <section id="faq"><h2>05 · Troubleshooting</h2>
-<details><summary>Why won’t the game start?</summary><p>You need two active sites of different types. One needs a loading track and the other an unloading track. Check for unique block names, save the layout and refresh.</p></details>
+<details><summary>Why won’t the game start?</summary><p>You need two active sites of different types. Assign at least one freight track to each site. Check for unique block names, save the layout and refresh.</p></details>
 <details><summary>Why is the package icon disabled?</summary><p>A locomotive must actually occupy the block. Setting it as a target is insufficient. Stop before transferring cargo. For a shared block, choose the transfer site.</p></details>
 <details><summary>Why can’t I pick up cargo?</summary><p>Check supply at the origin, free space at the destination and train capacity. Freight already in transit reserves space too. If the train is full, unload first.</p></details>
-<details><summary>Why can’t I unload?</summary><p>Check the destination city and track in Trains. Another city might need the same goods, but only the designated destination accepts this shipment. Partial unloading is possible.</p></details></section>
+<details><summary>Why can’t I unload?</summary><p>Check the destination city and its freight tracks in Trains. Another city might need the same goods, but only the designated destination accepts this shipment. Partial unloading is possible.</p></details></section>
 </main><footer><a href="#top">↑ Back to top</a></footer>
 </body></html>

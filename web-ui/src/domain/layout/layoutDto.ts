@@ -484,8 +484,9 @@ export interface IndustryElementDto extends BaseElementDto {
   initialInputStock: number;
   initialOutputStock: number;
   cycleMinutes: number;
-  loadingBlock: string;
-  unloadingBlock: string;
+  freightTracks?: string[];
+  loadingBlock?: string;
+  unloadingBlock?: string;
   loadingBlocks?: string[];
   unloadingBlocks?: string[];
   loadingMinutes: number;

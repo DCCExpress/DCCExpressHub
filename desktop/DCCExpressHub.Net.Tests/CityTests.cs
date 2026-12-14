@@ -18,30 +18,29 @@ internal static class CityTests
           {"id":1,"type":"trackblock","name":"A"},
           {"id":2,"type":"trackblock","name":"B"},
           {"id":3,"type":"trackblock","name":"C"},
-          {"id":11,"type":"industry","name":"Pápa","preset":"agricultureCity","loadingBlocks":["A"],"unloadingBlocks":["A"]},
-          {"id":12,"type":"industry","name":"Győr","preset":"industrialCity","loadingBlocks":["B"],"unloadingBlocks":["B"]},
-          {"id":13,"type":"industry","name":"Port","preset":"externalTerminal","loadingBlocks":["C"],"unloadingBlocks":["C"]},
+          {"id":11,"type":"industry","name":"Pápa","preset":"agricultureCity","unloadingBlocks":["A","A"]},
+          {"id":12,"type":"industry","name":"Győr","preset":"industrialCity","loadingBlock":"B"},
+          {"id":13,"type":"industry","name":"Port","preset":"externalTerminal","freightTracks":["C"]},
           {"id":14,"type":"industry","name":"Farm","preset":"farm"}
         ]}]}
         """;
         File.WriteAllText(Path.Combine(paths.ConfigRootPath,"layout.json"), layoutJson);
         using var doc = JsonDocument.Parse(layoutJson);
         var sites = CityGame.ReadSites(doc.RootElement);
-        Check(sites.Length == 3 && sites[0].Loading.Single() == 1, "saved sites and legacy filtering");
+        Check(sites.Length == 3 && sites[0].FreightTracks.Single() == 1, "saved sites and legacy filtering");
         string? Start(params CitySite[] stops)
         {
             var trial = new CityGame();
             trial.Configure(stops);
             return trial.Apply(new("start",0), [], _ => true);
         }
-        var receiver = sites[0] with { Loading = [] };
-        var sender = sites[2] with { Unloading = [] };
-        Check(Start(receiver, sender) == null, "terminal to import-only city");
-        Check(Start(receiver) == "needSites", "missing second site");
-        Check(Start(receiver, sites[1] with { Product = receiver.Product }) == "needProfiles", "same product");
-        Check(Start(receiver, sites[1] with { Loading = [] }) == "needLoading", "missing loading");
-        Check(Start(sender, sites[1] with { Unloading = [] }) == "needUnloading", "missing unloading");
-        Check(Start(sites[0], sites[1] with { Loading = [], Unloading = [] }) == "needRoute", "disconnected");
+        Check(Start(sites[0], sites[2]) == null, "terminal with city");
+        Check(Start(sites[0]) == "needSites", "missing second site");
+        Check(Start(sites[0], sites[1] with { Product = sites[0].Product }) == "needProfiles", "same product");
+        Check(Start(sites[0], sites[1] with { FreightTracks = [] }) == "needRoute", "disconnected");
+        using var split = JsonDocument.Parse(layoutJson.Replace("\"unloadingBlocks\":[\"A\",\"A\"]",
+            "\"loadingBlocks\":[\"A\"],\"unloadingBlocks\":[\"B\",\"A\"]"));
+        Check(CityGame.ReadSites(split.RootElement)[0].FreightTracks.SequenceEqual(new ushort[]{1,2}), "merge old tracks");
         CityGame Game()
         {
             var g = new CityGame();
@@ -63,6 +62,8 @@ internal static class CityTests
         Check(game.Apply(unload, At(2), _=>true) != null && game.Revenue==1000, "duplicate payout");
         Check(game.Apply(unload with { Quantity=1 }, At(2), _=>true)==null && game.Delivered==3, "final delivery");
 
+        Check(game.Apply(new("load",0,12,11,7,"Goods",2), At(2), _=>true)==null &&
+            game.Apply(new("unload",0,11,12,7,"Goods",2), At(1), _=>true)==null, "return on same tracks");
         var market = Game();
         market.Cities[1].Stock["Food"]=1;
         Check(market.Apply(load, At(1), _=>true)==null, "load before import");
@@ -99,6 +100,21 @@ internal static class CityTests
         var restored=Snapshot(Runtime());
         Check(restored.GetProperty("loads").GetArrayLength()==1 &&
             restored.GetProperty("status").GetString()=="paused","reload paused with cargo");
+        // Older saved games hold separate lists of block IDs. The layout is authoritative.
+        var savePath = Path.Combine(paths.StateRootPath, "city-economy.json");
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(savePath))!;
+        foreach (var city in saved["cities"]!.AsArray())
+        {
+            var site = city!["site"]!.AsObject();
+            site["loading"] = site["freightTracks"]!.DeepClone();
+            site["unloading"] = new System.Text.Json.Nodes.JsonArray();
+            site.Remove("freightTracks");
+        }
+        File.WriteAllText(savePath, saved.ToJsonString());
+        var migrated = Snapshot(Runtime());
+        Check(migrated.GetProperty("loads").GetArrayLength()==1 &&
+            migrated.GetProperty("cities")[0].GetProperty("site").GetProperty("freightTracks")[0].GetInt32()==1,
+            "old game keeps cargo and restores freight tracks from layout");
         Console.WriteLine("City economy: trade, capacity, competition, synchronization and restore PASS");
     }
 }

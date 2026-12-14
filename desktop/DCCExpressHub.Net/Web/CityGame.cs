@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace DCCExpressHub.Net.Web;
 
 public sealed record CitySite(int Id, string Name, string Product, int Size, bool External,
-    ushort[] Loading, ushort[] Unloading)
+    ushort[] FreightTracks)
 {
     public int Capacity => 6 + Size * 2;
     public bool Terminal => Product == "terminal";
@@ -47,11 +47,17 @@ public sealed class CityGame
             e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         var blocks = elements.Where(e => Str(e, "type") == "trackblock")
             .ToLookup(e => Str(e, "name"));
-        ushort[] Resolve(JsonElement e, string key)
+        IEnumerable<string>? Names(JsonElement e, string key) =>
+            e.TryGetProperty(key, out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)
+                : null;
+        ushort[] Resolve(JsonElement e)
         {
-            if (!e.TryGetProperty(key, out var a) || a.ValueKind != JsonValueKind.Array) return [];
-            return a.EnumerateArray().Select(v => v.GetString() ?? "")
-                .Where(n => n.Length > 0 && blocks[n].Count() == 1)
+            // An explicitly empty list clears all legacy assignments.
+            var names = Names(e, "freightTracks") ??
+                (Names(e, "loadingBlocks") ?? [Str(e, "loadingBlock")])
+                .Concat(Names(e, "unloadingBlocks") ?? [Str(e, "unloadingBlock")]);
+            return names.Where(n => !string.IsNullOrWhiteSpace(n) && blocks[n].Count() == 1)
                 .Select(n => blocks[n].Single().GetProperty("id").GetUInt16()).Distinct().ToArray();
         }
         var sites = new List<CitySite>();
@@ -66,7 +72,7 @@ public sealed class CityGame
             var size = Str(e, "citySize") switch { "small" => 1, "large" => 3, _ => 2 };
             sites.Add(new(e.GetProperty("id").GetInt32(), Str(e, "name"), product, size,
                 !e.TryGetProperty("externalTrade", out var trade) || trade.ValueKind != JsonValueKind.False,
-                Resolve(e, "loadingBlocks"), Resolve(e, "unloadingBlocks")));
+                Resolve(e)));
         }
         return sites.OrderBy(s => s.Id).ToArray();
     }
@@ -90,7 +96,7 @@ public sealed class CityGame
             foreach (var cargo in Goods)
             {
                 var active = !site.Terminal && (cargo == site.Product ||
-                    sites.Any(s => s.Loading.Length > 0 && (s.Product == cargo || s.Terminal)));
+                    sites.Any(s => s.FreightTracks.Length > 0 && (s.Product == cargo || s.Terminal)));
                 if (!active)
                 {
                     town.Stock.Remove(cargo);
@@ -185,10 +191,8 @@ public sealed class CityGame
             case "start":
                 if (Cities.Count < 2) return "needSites";
                 if (Cities.All(c => c.Site.Product == Cities[0].Site.Product)) return "needProfiles";
-                if (Cities.All(c => c.Site.Loading.Length == 0)) return "needLoading";
-                if (Cities.All(c => c.Site.Unloading.Length == 0)) return "needUnloading";
-                if (!Cities.Any(c => c.Site.Unloading.Length > 0 && Cities.Any(s =>
-                        s.Site.Loading.Length > 0 && s.Site.Product != c.Site.Product)))
+                if (Cities.Where(c => c.Site.FreightTracks.Length > 0)
+                    .Select(c => c.Site.Product).Distinct().Count() < 2)
                     return "needRoute";
                 Status = "running"; return null;
             case "pause": Status = "paused"; return null;
@@ -209,15 +213,14 @@ public sealed class CityGame
         if (town == null || !Goods.Contains(cmd.Cargo)) return "invalid";
         var site = town.Site;
         var loading = cmd.Action == "load";
-        var allowed = loading ? site.Loading : site.Unloading;
-        if (!blocks.Any(b => b.LocoAddress == cmd.Loco && allowed.Contains(b.Id))) return "wrongBlock";
+        if (!blocks.Any(b => b.LocoAddress == cmd.Loco && site.FreightTracks.Contains(b.Id))) return "wrongBlock";
         if (!stopped(cmd.Loco)) return "stopTrain";
         var cargo = cmd.Cargo;
         var qty = cmd.Quantity;
         if (loading)
         {
             var dest = Cities.Find(t => t.Site.Id == cmd.Target);
-            if (dest == null || dest == town || dest.Site.Unloading.Length == 0 ||
+            if (dest == null || dest == town || dest.Site.FreightTracks.Length == 0 ||
                 site.Terminal && dest.Site.Terminal || !site.Terminal && site.Product != cargo ||
                 !dest.Site.Terminal && (!dest.Stock.ContainsKey(cargo) || dest.Site.Product == cargo))
                 return "invalid";

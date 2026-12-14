@@ -25,7 +25,8 @@ export default function IndustryBlockSelectPropertyEditor({ prop, industry, layo
       label: count === 1 ? name : name + " (duplicate name)",
       disabled: count !== 1,
     }));
-  const value = prop.key === "loadingBlocks" ? industry.loadingBlocks : industry.unloadingBlocks;
+  const value = prop.key === "freightTracks" ? industry.freightTracks :
+    prop.key === "loadingBlocks" ? industry.loadingBlocks : industry.unloadingBlocks;
   const invalid = value.some(name => counts.get(name) !== 1);
   for (const name of value) if (!counts.has(name)) options.push({ value: name, label: name + " (missing)", disabled: true });
   return (

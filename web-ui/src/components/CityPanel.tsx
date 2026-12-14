@@ -27,7 +27,7 @@ const incoming = (g: Game, town: Town, c: Cargo) => g.loads.reduce((sum,l)=>sum+
 export function offers(g: Game) {
   const rows = [];
   for (const from of g.cities) for (const to of g.cities) {
-    if (from === to || !from.site.loading.length || !to.site.unloading.length || from.site.terminal && to.site.terminal) continue;
+    if (from === to || !from.site.freightTracks.length || !to.site.freightTracks.length || from.site.terminal && to.site.terminal) continue;
     for (const cargo of cargos) {
       if (!from.site.terminal && from.site.product !== cargo || to.site.product === cargo) continue;
       const available = from.site.terminal ? 40 : from.stock[cargo] ?? 0;
@@ -179,7 +179,7 @@ export default function CityPanel(props: Props) {
   const at=(ids:number[],n:number)=>transfer
     ? !departed && transfer.address===n && ids.includes(transfer.blockId)
     : blocks.some(b=>ids.includes(b.id)&&b.locoAddress===n);
-  const local=town ? addresses.filter(n=>at([...town.site.loading,...town.site.unloading],n)) : [];
+  const local=town ? addresses.filter(n=>at(town.site.freightTracks,n)) : [];
   const address=transfer ? transfer.address : local.includes(Number(loco)) ? Number(loco) : local[0] ?? 0;
   const free=(g.capacities[address] ?? 4)-used(g,address);
   const rows=offers(g);
@@ -207,7 +207,7 @@ export default function CityPanel(props: Props) {
       </Group>
       <Group justify="space-between" gap={6}>
         <Text size="xs" c="dimmed">{cargoLabel(cargo, "out")} · {max} {t("wagons")} · {money(price)}/{t("wagons")}</Text>
-        {inDialog ? <Button size="compact-sm" color="teal" disabled={!running||busy||!qty||!at(from.site.loading,address)}
+        {inDialog ? <Button size="compact-sm" color="teal" disabled={!running||busy||!qty||!at(from.site.freightTracks,address)}
           onClick={()=>void send({action:"load",site:from.site.id,loco:address,target:to.site.id,cargo,quantity:qty})}>{t("load")} · {qty} · {money(quote)}</Button>
         : <Button size="compact-xs" variant="light" onClick={()=>open(from.site.id)}>{t("open")}</Button>}
       </Group>
@@ -253,7 +253,7 @@ export default function CityPanel(props: Props) {
     {view==="cities" && [...g.cities].sort((a,b)=>Object.keys(b.deadlines).length-Object.keys(a.deadlines).length).map(c=>
       <Card key={c.site.id} withBorder radius="md" p="sm">
         <Stack gap="sm">{header(c)}<Stock town={c} g={g}/>
-        {(!c.site.loading.length || !c.site.unloading.length) && <Text size="xs" c="orange">{t("noBlocks")}</Text>}
+        {!c.site.freightTracks.length && <Text size="xs" c="orange">{t("noBlocks")}</Text>}
         <Button size="xs" variant="light" color={color[c.site.product]} rightSection={<IconArrowRight size={14}/>} onClick={()=>open(c.site.id)}>{t("open")}</Button></Stack>
       </Card>)}
     {view==="freight" && <>{rows.length ? rows.map(row=>traffic(row)) : <Text size="sm">{t("noOffers")}</Text>}<Text size="xs" c="dimmed">{t("rules")}</Text></>}
@@ -269,7 +269,7 @@ export default function CityPanel(props: Props) {
               <CargoIcon size={16}/>
               <Text size="sm" fw={600}>{l.quantity} × {cargoLabel(l.cargo, "out")} {name(l.target)}</Text>
             </Group>
-            <Text size="xs" c="dimmed">{t("unloadBlocks")} · {blockNames(destination?.site.unloading ?? [])}</Text>
+            <Text size="xs" c="dimmed">{t("freightTracks")} · {blockNames(destination?.site.freightTracks ?? [])}</Text>
           </div>;
         })}
         <Capacity initial={g.capacities[a]??4} min={used(g,a)} onSave={n=>void send({action:"capacity",loco:a,quantity:n})}/>
@@ -289,8 +289,6 @@ export default function CityPanel(props: Props) {
       <Button size="compact-xs" color="red" variant="subtle" onClick={()=>ask(true)}>{t("reset")}</Button>{legacySwitch}</Group>
   </Stack>;
   const unloadable=g.loads.filter(l=>l.loco===address && l.target===town?.site.id);
-  const canLoad=!transfer || town?.site.loading.includes(transfer.blockId);
-  const canUnload=!transfer || town?.site.unloading.includes(transfer.blockId);
   const localRows=rows.filter(r=>r.from===town);
   return <>
     {legacy}
@@ -311,8 +309,7 @@ export default function CityPanel(props: Props) {
           {!transfer && <SimpleGrid cols={{base:1,sm:2}} spacing="sm">
             <Card radius="md" p="sm" withBorder><Stock town={town} g={g}/></Card>
             <Card radius="md" p="sm" withBorder>
-              <Text c="dimmed" size="xs">{t("loadBlocks")}</Text><Text size="sm" fw={700}>{blockNames(town.site.loading)}</Text>
-              <Text c="dimmed" mt={6} size="xs">{t("unloadBlocks")}</Text><Text size="sm" fw={700}>{blockNames(town.site.unloading)}</Text>
+              <Text c="dimmed" size="xs">{t("freightTracks")}</Text><Text size="sm" fw={700}>{blockNames(town.site.freightTracks)}</Text>
             </Card>
           </SimpleGrid>}
           {!running && controls}
@@ -329,24 +326,24 @@ export default function CityPanel(props: Props) {
                 {g.loads.filter(l=>l.loco===address).map((l,i)=><Badge key={i} variant="light" color={color[l.cargo]}>{l.quantity} × {l.target === town.site.id ? <>{cargoLabel(l.cargo, "in")} {name(l.source)}</> : <>{cargoLabel(l.cargo, "out")} {name(l.target)}</>}</Badge>)}
               </Group>
             </div>}
-          {!!address && canUnload && <Stack gap={6}>
+          {!!address && <Stack gap={6}>
             <Text size="sm" fw={800}>{t("unload")}</Text>
             {!unloadable.length && <Text size="sm" c="dimmed">{t("noCargo")}</Text>}
             {unloadable.map((l,i)=>{
               const qty=amountFor(l.quantity);
               return <Group key={i} className="ce-route" justify="space-between">
                 <Text fw={700} size="sm">{cargoLabel(l.cargo, "in")} {name(l.source)}</Text>
-                <Button color="teal" size="xs" disabled={busy||!running||!qty||!at(town.site.unloading,address)}
+                <Button color="teal" size="xs" disabled={busy||!running||!qty||!at(town.site.freightTracks,address)}
                   onClick={()=>void send({action:"unload",site:town.site.id,loco:address,target:l.source,cargo:l.cargo,quantity:qty})}>
                   {t("unload")} · {qty} · +{money(qty*l.rate)}
                 </Button>
               </Group>;
             })}
           </Stack>}
-          {canLoad && <Stack gap={6}>
-            <Text size="sm" fw={800}>{canUnload && unloadable.length?t("return"):t("load")}</Text>
+          <Stack gap={6}>
+            <Text size="sm" fw={800}>{unloadable.length?t("return"):t("load")}</Text>
             {localRows.length ? localRows.map(row=>traffic(row,true)) : <Text size="sm" c="dimmed">{t("noOffers")}</Text>}
-          </Stack>}
+          </Stack>
         </Stack>}
     </AppModal>
     <AppModal opened={helpOpen} onClose={()=>setHelpOpen(false)} size="min(1100px, 96vw)"
