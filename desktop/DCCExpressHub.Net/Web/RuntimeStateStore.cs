@@ -14,7 +14,7 @@ public sealed class RuntimeStateStore
     public RuntimeStateStore(LayoutRuntime runtime, AppPaths env, ILogger<RuntimeStateStore> log, HubState? hubState = null)
     {
         _runtime = runtime;
-        this.hubState = hubState ?? new HubState();
+        this.hubState = hubState ?? runtime.State;
         _log = log;
         _path = Path.Combine(env.ContentRootPath, "data", "state", "runtime-state.json");
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -177,19 +177,21 @@ public sealed class RuntimeStateStore
                 .ToDictionary(x => x.Key.ToString(), x => x.Value);
 
             var blocks = new Dictionary<string, object>();
-            foreach (var block in _runtime.BlocksForPersistence())
+            lock (hubState.PositionGate)
             {
-                // Match ESP32 semantics: only real occupancy is persisted.
-                // Target-only automation markers are ephemeral.
-                if (!block.Occupied)
-                    continue;
-
-                blocks[block.Id.ToString()] = new
+                foreach (var block in _runtime.BlocksForPersistence())
                 {
-                    locoId = string.IsNullOrEmpty(block.LocoId) ? null : block.LocoId,
-                    locoAddress = block.LocoAddress > 0 ? (ushort?)block.LocoAddress : null,
-                    orientationReversed = this.hubState.IsLocoOrientationReversed(block.LocoAddress)
-                };
+                    // Match ESP32 semantics: only real occupancy is persisted.
+                    // Target-only automation markers are ephemeral.
+                    if (!block.Occupied)
+                        continue;
+                    blocks[block.Id.ToString()] = new
+                    {
+                        locoId = string.IsNullOrEmpty(block.LocoId) ? null : block.LocoId,
+                        locoAddress = block.LocoAddress > 0 ? (ushort?)block.LocoAddress : null,
+                        orientationReversed = this.hubState.IsLocoOrientationReversed(block.LocoAddress)
+                    };
+                }
             }
 
             var body = JsonSerializer.Serialize(new

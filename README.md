@@ -19,7 +19,7 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Version: 0.1.0-alpha.11**
+**Version: 0.1.0-alpha.12**
 
 **DCCExpressHub** is a model railway control and automation application supporting the **DCC-EX**, **Z21 + R-BUS**, and **LocoNet** protocols.
 
@@ -63,6 +63,11 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **External devices** — DCCExpress S88 Adapter and ROCO Z21 WLANMAUS newGen handheld integration.
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
+
+## What's new in Alpha12
+
+- **Movement arrival** — the locomotive transfers to its reserved destination together with its orientation. Stopping during arrival or departure actions preserves the confirmed block.
+- **Reed detection** — the destination contact applies the reserved orientation immediately, even before the Movement loop resumes.
 
 ## What's new in Alpha11
 
@@ -188,7 +193,7 @@ There is no prepackaged Linux release yet. Install the prerequisites if needed (
 ```bash
 git clone https://github.com/DCCExpress/DCCExpressHub.git
 cd DCCExpressHub
-git switch alpha11
+git switch alpha12
 ./run-linux.sh --build
 ./run-linux.sh
 ```

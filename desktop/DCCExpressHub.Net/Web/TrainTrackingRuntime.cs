@@ -1104,7 +1104,7 @@ public sealed class TrainTrackingRuntime
                                  address))
                          .ToArray())
             {
-                _hubState.ClearLocoOrientation(address);
+                // Only explicit layout removal clears orientation. Tracking snapshots can lag a transfer.
                 _tracking.Remove(
                     address);
                 _committedRoutes.Remove(

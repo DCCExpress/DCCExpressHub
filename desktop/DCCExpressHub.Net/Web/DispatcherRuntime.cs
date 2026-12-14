@@ -17,7 +17,8 @@ public sealed record DispatcherLegRequest(
     ushort[] SafetySensors,
     uint[] ResourceTokens,
     int TurnoutLockTimeoutMs = 0,
-    int TurnoutSetDelayMs = 250);
+    int TurnoutSetDelayMs = 250,
+    bool? ArrivalOrientationReversed = null);
 
 public sealed record DispatcherLegLeaseInfo(
     string OwnerId,
@@ -110,6 +111,8 @@ public sealed class DispatcherRuntime
     readonly Dictionary<string, DispatcherLegLeaseInfo> _leases =
         new(StringComparer.Ordinal);
 
+    readonly Dictionary<string, ushort> _awaitingSourceOff = new(StringComparer.Ordinal);
+
     readonly Dictionary<string, DispatcherRouteLeaseInfo> _routeLeases =
         new(StringComparer.Ordinal);
 
@@ -132,6 +135,7 @@ public sealed class DispatcherRuntime
         // A manual/administrative SwitchMan force-release must never leave a
         // Dispatcher lease alive without its physical turnout authority.
         _switchMan.Changed += _ => ReconcileTurnoutAuthority();
+        _runtime.SensorTransitionProcessed += ReleaseClearedSources;
     }
 
     void ReconcileTurnoutAuthority()
@@ -328,7 +332,7 @@ public sealed class DispatcherRuntime
         if (destination is null)
             return "destination_block_not_found";
 
-        if (destination.HasRuntimeState)
+        if (destination.HasRuntimeState || destination.TrailingLoco != 0)
             return "destination_block_busy";
 
         return null;
@@ -944,7 +948,9 @@ public sealed class DispatcherRuntime
 
             if (!_runtime.TryReserveTargetBlock(
                     request.ToBlockId,
-                    marker))
+                    marker,
+                    request.FromBlockId,
+                    request.ArrivalOrientationReversed))
                 return new(
                     false,
                     "target_block_marker_failed",
@@ -1663,6 +1669,39 @@ public sealed class DispatcherRuntime
             lease);
     }
 
+    // A confirmed destination does not prove that the tail cleared the turnouts.
+    // Keep this leg's authority through STOP until a known OFF, or explicit reset.
+    public void ReleaseMovementLeg(DispatcherLegLeaseInfo lease)
+    {
+        var source = FindBlock(lease.FromBlockId);
+        if (source is null || source.TrailingLoco != lease.LocoAddress)
+        {
+            ReleaseLeg(lease.OwnerId);
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (!_leases.ContainsKey(lease.OwnerId)) return;
+            _awaitingSourceOff[lease.OwnerId] = source.SensorAddress;
+        }
+        // OFF may have raced registration.
+        ReleaseClearedSources();
+    }
+
+    void ReleaseClearedSources()
+    {
+        KeyValuePair<string, ushort>[] pending;
+        lock (_gate)
+        {
+            if (_awaitingSourceOff.Count == 0) return;
+            pending = _awaitingSourceOff.ToArray();
+        }
+        foreach (var (owner, sensor) in pending)
+            if (_runtime.TryGetSensorState(sensor, out var on) && !on)
+                ReleaseLeg(owner);
+    }
+
     public bool ReleaseLeg(string ownerId)
     {
         if (string.IsNullOrWhiteSpace(ownerId))
@@ -1672,6 +1711,7 @@ public sealed class DispatcherRuntime
 
         lock (_gate)
         {
+            _awaitingSourceOff.Remove(ownerId);
             if (!_leases.Remove(ownerId, out lease))
                 return false;
         }

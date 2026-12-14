@@ -15,18 +15,28 @@ public sealed class HubState
     public event Action<int>? LocoOrientationChanged;
     private readonly ConcurrentDictionary<int, bool> locoOrientationReversed = new();
 
+    internal readonly object PositionGate = new();
+
     public bool IsLocoOrientationReversed(int locoAddress)
     {
-        return this.locoOrientationReversed.TryGetValue(locoAddress, out var reversed) && reversed;
+        lock (PositionGate)
+            return this.locoOrientationReversed.TryGetValue(locoAddress, out var reversed) && reversed;
     }
 
     public void SetLocoOrientationReversed(int locoAddress, bool reversed)
     {
-        var changed = reversed
-            ? this.locoOrientationReversed.TryAdd(locoAddress, true)
-            : this.locoOrientationReversed.TryRemove(locoAddress, out _);
-        if (changed) this.LocoOrientationChanged?.Invoke(locoAddress);
+        bool changed;
+        lock (PositionGate)
+            changed = SetOrientationLocked(locoAddress, reversed);
+        if (changed) PublishOrientation(locoAddress);
     }
+
+    // LayoutRuntime uses the same gate for the block transfer. No callbacks under it.
+    internal bool SetOrientationLocked(int address, bool reversed) =>
+        reversed ? locoOrientationReversed.TryAdd(address, true)
+                 : locoOrientationReversed.TryRemove(address, out _);
+
+    internal void PublishOrientation(int address) => LocoOrientationChanged?.Invoke(address);
 
     public void ClearLocoOrientation(int locoAddress)
     {

@@ -35,6 +35,8 @@ public sealed class RuntimeSensor
     public ushort Address { get; set; }
 }
 
+internal sealed record ArrivalReservation(string Marker, ushort Source, bool Reversed);
+
 public sealed class RuntimeBlock
 {
     public const string TargetLocoPrefix = "__dcc_target_loco__:";
@@ -46,6 +48,9 @@ public sealed class RuntimeBlock
     public bool RailCom { get; set; }
     public string LocoId { get; set; } = "";
     public ushort LocoAddress { get; set; }
+
+    internal ArrivalReservation? Arrival { get; set; }
+    internal ushort TrailingLoco { get; set; }
 
     public bool TargetOnly =>
         LocoAddress == 0 &&
@@ -89,7 +94,8 @@ public sealed record RuntimeSnapshotItem(string Type, object Data);
 
 public sealed class LayoutRuntime
 {
-    readonly object _gate = new();
+    internal HubState State { get; }
+    object _gate => State.PositionGate;
     readonly AppPaths _env;
 
     // Semantic/layout bindings. These never own authoritative physical state.
@@ -238,8 +244,9 @@ public sealed class LayoutRuntime
         catch { return false; }
     }
 
-    public LayoutRuntime(AppPaths env)
+    public LayoutRuntime(AppPaths env, HubState? state = null)
     {
+        State = state ?? new HubState();
         _env = env;
         _sensorSettingsPath = Path.Combine(env.ContentRootPath, "data", "state", "sensor-settings.json");
         try
@@ -453,7 +460,6 @@ public sealed class LayoutRuntime
             var ids = MigrateIds(root, out var migrated);
 
             List<RuntimeAccessory> oldBindings;
-            List<RuntimeBlock> oldBlocks;
             Dictionary<ushort, bool> oldBasic;
             Dictionary<ushort, byte> oldExtended;
             Dictionary<ushort, bool> oldVpins;
@@ -462,7 +468,6 @@ public sealed class LayoutRuntime
             lock (_gate)
             {
                 oldBindings = _accessories;
-                oldBlocks = _blocks;
                 oldBasic = new(_basicAccessoryStates);
                 oldExtended = new(_extendedAccessoryStates);
                 oldVpins = new(_vpinStates);
@@ -511,19 +516,20 @@ public sealed class LayoutRuntime
                 }
             }
 
-            // Blocks are semantic runtime and keep state by stable layout ID.
-            foreach (var block in blocks)
-            {
-                var old = oldBlocks.FirstOrDefault(x => x.Id == block.Id);
-                if (old is null)
-                    continue;
-
-                block.LocoId = old.LocoId;
-                block.LocoAddress = old.LocoAddress;
-            }
-
             lock (_gate)
             {
+                // Copy the current assignment under the same lock as sensor promotion.
+                foreach (var block in blocks)
+                {
+                    var old = _blocks.FirstOrDefault(x => x.Id == block.Id);
+                    if (old is null) continue;
+                    block.LocoId = old.LocoId;
+                    block.LocoAddress = old.LocoAddress;
+                    block.Arrival = old.Arrival;
+                    if (old.SensorAddress == block.SensorAddress)
+                        block.TrailingLoco = old.TrailingLoco;
+                }
+
                 _accessories = bindings;
                 _sensors = sensors;
                 _blocks = blocks;
@@ -1057,7 +1063,8 @@ public sealed class LayoutRuntime
                 SensorAddress = x.SensorAddress,
                 RailCom = x.RailCom,
                 LocoId = x.LocoId,
-                LocoAddress = x.LocoAddress
+                LocoAddress = x.LocoAddress,
+                TrailingLoco = x.TrailingLoco
             }).ToArray();
     }
 
@@ -1290,6 +1297,7 @@ public sealed class LayoutRuntime
             _pendingSensorOff.Clear();
             hadKnown = _sensorStates.Count > 0;
             _sensorStates.Clear();
+            foreach (var block in _blocks) block.TrailingLoco = 0;
         }
 
         if (hadKnown)
@@ -1314,6 +1322,8 @@ public sealed class LayoutRuntime
                 if (_pendingSensorOff.Remove(key, out var pending))
                     pending.Cancel();
                 changed |= _sensorStates.Remove(key);
+                foreach (var block in _blocks.Where(b => b.SensorAddress == key))
+                    block.TrailingLoco = 0;
             }
         }
         if (changed)
@@ -1330,6 +1340,7 @@ public sealed class LayoutRuntime
         var reedMode = ReedDetectionMode;
         bool unexpectedReedOn = false;
         bool reedBlockChanged = false;
+        ushort orientationChanged = 0;
 
         lock (_gate)
         {
@@ -1382,10 +1393,18 @@ public sealed class LayoutRuntime
                         // concurrently; a two-stage check + SetBlock used to
                         // lose a valid reed arrival silently in that window.
                         // Publish the resulting block change after unlocking.
-                        reedBlockChanged = AssignBlockLocked(
-                            blocks[0],
-                            "",
-                            blocks[0].TargetLocoAddress);
+                        var target = blocks[0];
+                        if (target.Arrival is { } arrival)
+                        {
+                            reedBlockChanged = PromoteLocked(target, arrival, target.TargetLocoAddress,
+                                reed: true, out orientationChanged);
+                            if (!reedBlockChanged) unexpectedReedOn = true;
+                        }
+                        else
+                        {
+                            // Script and manual reservations have no Movement plan.
+                            reedBlockChanged = AssignBlockLocked(target, "", target.TargetLocoAddress);
+                        }
                     }
                     else if (changed &&
                              (blocks.Length > 1 ||
@@ -1406,6 +1425,7 @@ public sealed class LayoutRuntime
         // Block ownership is already committed while holding _gate.
         // Emit changes only AFTER releasing it, before sensorChanged so
         // tracking and Movement observers see the authoritative assignment.
+        if (orientationChanged != 0) State.PublishOrientation(orientationChanged);
         if (reedBlockChanged)
             Changed?.Invoke("blockStateChanged", BlockSnapshot());
 
@@ -1448,6 +1468,8 @@ public sealed class LayoutRuntime
                 _pendingSensorOff.Remove(address);
                 changed = _sensorStates.TryGetValue(address, out var previous) && previous;
                 _sensorStates[address] = false;
+                foreach (var block in _blocks.Where(b => b.SensorAddress == address))
+                    block.TrailingLoco = 0;
             }
         }
 
@@ -1456,6 +1478,44 @@ public sealed class LayoutRuntime
             Changed?.Invoke("sensorChanged", new { address, on = false });
             SensorTransitionProcessed?.Invoke();
         }
+    }
+
+    // The marker identifies this exact leg. A delayed coroutine may acknowledge
+    // its own reed promotion, but must never take another owner's reservation.
+    public bool CommitMovementArrival(ushort id, ushort address, string marker)
+    {
+        ushort orientationChanged;
+        lock (_gate)
+        {
+            var target = _blocks.FirstOrDefault(b => b.Id == id);
+            if (target?.Arrival is not { } arrival || arrival.Marker != marker || address == 0)
+                return false;
+            if (target.LocoAddress == address) return true;
+            if (!PromoteLocked(target, arrival, address, reed: false, out orientationChanged))
+                return false;
+        }
+        if (orientationChanged != 0) State.PublishOrientation(orientationChanged);
+        Changed?.Invoke("blockStateChanged", BlockSnapshot());
+        return true;
+    }
+
+    bool PromoteLocked(RuntimeBlock target, ArrivalReservation arrival, ushort address,
+        bool reed, out ushort orientationChanged)
+    {
+        orientationChanged = 0;
+        var source = _blocks.FirstOrDefault(b => b.Id == arrival.Source);
+        if (source is null || source.LocoAddress != address || target.LocoId != arrival.Marker ||
+            target.TargetLocoAddress != address || source == target || address == 0)
+            return false;
+
+        AssignBlockLocked(target, "", address);
+        target.Arrival = arrival;
+        // A long train can still occupy its source until the first confirmed OFF.
+        if (!reed && source.SensorAddress != 0 && _sensorStates.GetValueOrDefault(source.SensorAddress))
+            source.TrailingLoco = address;
+        if (State.SetOrientationLocked(address, arrival.Reversed))
+            orientationChanged = address;
+        return true;
     }
 
     // Caller must hold _gate. Shared by manual SetBlock and reed arrival,
@@ -1478,6 +1538,7 @@ public sealed class LayoutRuntime
                 if (!sameAddress && !sameId)
                     continue;
 
+                block.Arrival = null;
                 block.LocoId = "";
                 block.LocoAddress = 0;
                 changed = true;
@@ -1488,6 +1549,7 @@ public sealed class LayoutRuntime
         {
             if (target.HasRuntimeState)
             {
+                target.Arrival = null;
                 target.LocoId = "";
                 target.LocoAddress = 0;
                 changed = true;
@@ -1495,6 +1557,8 @@ public sealed class LayoutRuntime
         }
         else if (target.LocoId != locoId || target.LocoAddress != locoAddress)
         {
+            target.Arrival = null;
+            target.TrailingLoco = 0;
             target.LocoId = locoId;
             target.LocoAddress = locoAddress;
             changed = true;
@@ -1510,6 +1574,7 @@ public sealed class LayoutRuntime
         string? expectedTargetMarker = null)
     {
         bool changed;
+        ushort removed = 0;
 
         lock (_gate)
         {
@@ -1526,8 +1591,12 @@ public sealed class LayoutRuntime
                  target.TargetLocoAddress != locoAddress))
                 return false;
 
+            var previous = target.LocoAddress;
             changed = AssignBlockLocked(target, locoId, locoAddress);
+            if (previous != 0 && previous != locoAddress && State.SetOrientationLocked(previous, false))
+                removed = previous;
         }
+        if (removed != 0) State.PublishOrientation(removed);
 
         if (changed)
             Changed?.Invoke("blockStateChanged", BlockSnapshot());
@@ -1538,7 +1607,8 @@ public sealed class LayoutRuntime
     // Acquire the target marker atomically with the block-state check.
     // A different movement may have occupied or reserved the block since
     // Dispatcher initially validated it.
-    public bool TryReserveTargetBlock(ushort id, string marker)
+    public bool TryReserveTargetBlock(ushort id, string marker,
+        ushort source = 0, bool? reversed = null)
     {
         if (string.IsNullOrWhiteSpace(marker) ||
             !marker.StartsWith(RuntimeBlock.TargetLocoPrefix, StringComparison.Ordinal))
@@ -1547,9 +1617,10 @@ public sealed class LayoutRuntime
         lock (_gate)
         {
             var block = _blocks.FirstOrDefault(x => x.Id == id);
-            if (block is null || block.HasRuntimeState)
+            if (block is null || block.HasRuntimeState || block.TrailingLoco != 0)
                 return false;
 
+            block.Arrival = reversed.HasValue ? new(marker, source, reversed.Value) : null;
             block.LocoId = marker;
             block.LocoAddress = 0;
         }
@@ -1560,6 +1631,7 @@ public sealed class LayoutRuntime
 
     public bool RemoveBlock(ushort id, string locoId = "", ushort expectedLocoAddress = 0)
     {
+        ushort removed = 0;
         lock (_gate)
         {
             var block = _blocks.FirstOrDefault(x => x.Id == id);
@@ -1577,10 +1649,14 @@ public sealed class LayoutRuntime
             if (expectedLocoAddress > 0 && block.LocoAddress != expectedLocoAddress)
                 return false;
 
+            if (block.LocoAddress != 0 && State.SetOrientationLocked(block.LocoAddress, false))
+                removed = block.LocoAddress;
+            block.Arrival = null;
             block.LocoId = "";
             block.LocoAddress = 0;
         }
 
+        if (removed != 0) State.PublishOrientation(removed);
         Changed?.Invoke("blockStateChanged", BlockSnapshot());
         return true;
     }
@@ -1588,20 +1664,26 @@ public sealed class LayoutRuntime
     public bool ClearBlocks()
     {
         bool changed = false;
+        List<int> removed = [];
 
         lock (_gate)
         {
             foreach (var block in _blocks)
             {
+                block.TrailingLoco = 0;
+                block.Arrival = null;
                 if (!block.HasRuntimeState)
                     continue;
 
+                if (block.LocoAddress != 0 && State.SetOrientationLocked(block.LocoAddress, false))
+                    removed.Add(block.LocoAddress);
                 block.LocoId = "";
                 block.LocoAddress = 0;
                 changed = true;
             }
         }
 
+        foreach (var address in removed) State.PublishOrientation(address);
         if (changed)
             Changed?.Invoke("blockStateChanged", BlockSnapshot());
 
