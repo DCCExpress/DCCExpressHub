@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Városi gazdaság</title>
+<link rel="stylesheet" href="city-economy.css">
+</head>
+<body>
+<header id="top"><small>DCC EXPRESS HUB · ALPHA 13</small>
+<h1>Városi gazdaság</h1><p>Tartsd ellátva a városokat, és szállítsd el a felesleget, mielőtt más kapja a megbízást. Első célként teljesíts egy oda-vissza utat egyetlen üres menet nélkül.</p>
+<nav><a href="#start">Első fuvar</a><a href="#goods">Áruk</a><a href="#time">Határidők</a><a href="#score">Eredmények</a><a href="#faq">Hibaelhárítás</a></nav></header>
+<main>
+<section id="start"><h2>01 · Az első oda-vissza fuvar</h2>
+<ol><li>A pályaszerkesztőben tegyél le egy <b>Agrárvárost</b> (Pápa) és egy <b>Iparvárost</b> (Győr). Hagyd bekapcsolva a szimulációt. Kezdéshez válassz közepes méretet.</li>
+<li>Adj két külön blokknak egyedi nevet, például A és B. Pápa tulajdonságainál az A blokkot válaszd ki a <b>Felrakóvágányok</b> és a <b>Lerakóvágányok</b> között is. Győrben ugyanezt tedd a B blokkal.</li>
+<li>Mentsd a pályát. A Városi gazdaság panelen kattints a <b>Frissítés</b>, majd az <b>Indítás</b> gombra. Kezdd 1× sebességgel.</li>
+<li>Állj meg az A blokkban. Kattints a blokkra, majd a <b>📦 Rakodás</b> ikonra. Állíts be 2 vagont, keresd meg a győri élelmiszerfuvart, és nyomd meg a <b>Felrakás</b> gombot.</li>
+<li>Vezesd a vonatot a B blokkba. Megállás után nyisd meg a 📦 menüt, és válaszd a <b>Lerakás</b> gombot. A vonatot külön kell elindítanod, a rakodás önmagában nem indít menetet.</li>
+<li>Győrben vegyél fel 2 vagon iparcikket Pápa felé. Térj vissza az A blokkba, és rakodj le.</li></ol>
+<figure><div><strong>🌾 Pápa</strong>A · Élelmiszer →</div>
+<div class="route">2 × Élelmiszer →<br>← 2 × Iparcikk</div>
+<div><strong>🏭 Győr</strong>B · Iparcikk →</div></figure>
+<aside><b>A kör bevétele 2 200 Ft.</b> Az élelmiszerért 2 × 500 Ft, az iparcikkért 2 × 600 Ft jár. A bevétel lerakáskor jelenik meg. A példában mindkét város a másik termékét használja.</aside></section>
+<section id="goods"><h2>02 · Mit vigyek, és mit hozzak?</h2>
+<table><thead><tr><th scope="col">Helyszín</th><th scope="col">Vinni kell</th><th scope="col">Hozni kell</th><th scope="col">Ft/vagon</th></tr></thead><tbody><tr><td>🌾 Agrárváros</td><td>Élelmiszer →</td><td>Iparcikk ←<br>Üzemanyag ←</td><td>500 Ft</td></tr><tr><td>🏭 Iparváros</td><td>Iparcikk →</td><td>Élelmiszer ←<br>Üzemanyag ←</td><td>600 Ft</td></tr><tr><td>⛽ Energiaváros</td><td>Üzemanyag →</td><td>Élelmiszer ←<br>Iparcikk ←</td><td>700 Ft</td></tr></tbody></table>
+<p>🌐 A <b>Külső terminál ↔</b> mindhárom árut fogadja és kiadja. Terminálos úton az alapdíj 70%-át kapod. Egy város és egy terminál is elég a kezdéshez. A táblázat a lehetséges igényeket mutatja. Egy áru akkor jelenik meg igényként, ha van hozzá felrakóvágánnyal rendelkező forrás a pályán.</p></section>
+<section id="time"><h2>03 · Mikor lép be a külső fuvarozó?</h2>
+<div class="bar"><span>&lt; 30%</span><span>30 – &lt; 80%</span><span>≥ 80%</span></div>
+<div class="grid"><article><h3>← Hiány a célvárosban</h3><p>Ha a szükséges áru készlete 30% alá esik, vigyél belőle a városba. Tíz férőhelynél 2 vagon már sürgős, 3 még elegendő.</p></article><article><h3>→ Torlódás a feladónál</h3><p>Ha a saját termék készlete eléri a 80%-ot, szállíts el belőle. Tíz férőhelynél már 8 vagonnál indul az óra.</p></article></div>
+<aside>⏱ Ha a külső fuvarozók engedélyezettek, a város <b>3 játékpercet</b> vár. Ha a helyzet továbbra is sürgős, külső importtal vagy exporttal a fél raktárnyi készletet célozza meg. A másnak jutott fuvar díja elmaradt bevétel.</aside><p>A felrakott áru helyet foglal a célraktárban. A város az első <b>6 játékpercben</b> az úton lévő mennyiséget is beszámítja az importigénybe. Utána is lerakhatod. A külső fuvarozókat városonként kikapcsolhatod, ekkor az ellátás rád marad.</p></section>
+<section><h2>Városméret és ütemezés</h2>
+<table><thead><tr><th scope="col">Méret</th><th scope="col">Férőhely árunként</th><th scope="col">+1 termék (perc:mp)</th><th scope="col">−1 igényelt áru (perc:mp)</th></tr></thead><tbody><tr><td>Kicsi</td><td>8</td><td>6:00</td><td>11:00</td></tr><tr><td>Közepes</td><td>10</td><td>3:00</td><td>5:30</td></tr><tr><td>Nagy</td><td>12</td><td>2:00</td><td>3:40</td></tr></tbody></table>
+<p>Minden aktív igény külön fogy. Ha fogyasztáskor van készlet, az elégedettség 2 ponttal nő, ha nincs, 7 ponttal csökken. A város 0 pontnál is megmarad. Nagyobb településre gyakrabban járj.</p></section>
+<section id="score"><div class="grid"><article><h2>04 · Hogyan állsz?</h2><p><b>Városok</b> · Nézd meg a készleteket és a visszaszámlálást. A <b>Fuvarok</b> között látszik az útvonal, a felvehető mennyiség és a díj.</p><p><b>Vonatok</b> · Ellenőrizd a rakományt, a célvárost és a lerakóvágányokat. Alapból 4 vagonod van. A kapacitás 1–40 között állítható, a foglalt helyek alá nem csökkenthető.</p><p><b>Statisztika</b> · A vasúti részesedés a vasúton kézbesített vagonok aránya az összes vasúti és külső fuvarban. Az elmaradt bevételt külön számoljuk, a már megszerzett pénzed megmarad. A napló az utolsó 80 eseményt mutatja.</p></article>
+<article><h2>Játékidő és mentés</h2><p><b>1× · 5× · 15× · 60×</b> · 60× sebességnél a háromperces határidő mindössze 3 valós másodperc. A játékóra gyorsítása a mozdony sebességét nem módosítja.</p><p><b>Szünet és Leállítás</b> · Megáll a játékóra, a készletek és a rakomány megmaradnak. Rakodni csak futó játékban lehet. A súgó megnyitása nem állítja meg az órát.</p><p><b>Újrakezdés</b> · Törli a fuvarokat, a rakományt, az eredményeket és a naplót. A városok kezdőkészlettel indulnak. A pályát nem törli.</p></article></div></section>
+<section id="faq"><h2>05 · Elakadtál?</h2>
+<details><summary>Miért nem indul a játék?</summary><p>Két aktív, különböző típusú helyszín kell. Az egyiknél legyen felrakóvágány, a másiknál lerakóvágány. Ellenőrizd az egyedi blokkneveket, ments, majd frissíts.</p></details>
+<details><summary>Miért inaktív a csomagikon?</summary><p>A blokkban ténylegesen ott kell lennie a mozdonynak. A kijelölt célblokk önmagában kevés. Rakodás előtt állj meg. Közös blokk esetén válaszd ki a rakodóhelyet.</p></details>
+<details><summary>Miért nincs felvehető fuvar?</summary><p>Nézd meg a feladó készletét, a célraktár szabad helyét és a szerelvény kapacitását. A már úton lévő áru is foglal helyet. Ha tele a vonat, előbb rakodj le.</p></details>
+<details><summary>Miért nem tudok lerakodni?</summary><p>A Vonatok fülön ellenőrizd a megadott célvárost és vágányt. Más város ugyanazt az árut igényelheti, de ezt a szállítmányt csak a kijelölt cél fogadja. Részletekben is lerakodhatsz.</p></details></section>
+</main><footer><a href="#top">↑ Vissza az elejére</a></footer>
+</body></html>

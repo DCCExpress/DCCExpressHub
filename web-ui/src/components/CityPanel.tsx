@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
-import { IconBuildingCommunity, IconPackage, IconTrain, IconChartBar, IconWorld, IconRefresh, IconPlayerPlay, IconPlayerPause, IconPlayerStop, IconArrowRight, IconPlant2, IconGasStation } from "@tabler/icons-react";
+import { useTranslation } from "react-i18next";
+import { ActionIcon, Tooltip, Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import { IconHelpCircle, IconBuildingCommunity, IconPackage, IconTrain, IconChartBar, IconWorld, IconRefresh, IconPlayerPlay, IconPlayerPause, IconPlayerStop, IconArrowRight, IconPlant2, IconGasStation } from "@tabler/icons-react";
 import { cityText as t, cargoLabel, transferSites, type BlockTransfer, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
@@ -78,6 +79,10 @@ export default function CityPanel(props: Props) {
   const elements = props.layout.getAllElements().filter((e):e is IndustryElement=>e instanceof IndustryElement);
   const old = elements.some(e=>!e.profile);
   const clicked = elements.find(e=>e.id===props.industryId);
+  const { i18n } = useTranslation();
+  const language = i18n.language?.split("-")[0];
+  const helpLanguage = language === "hu" || language === "de" ? language : "en";
+  const [helpOpen, setHelpOpen] = useState(false);
   const [classic,setClassic] = useState(false);
   const [selected,select] = useState<number|null>(null);
   const [view,setView] = useState("cities");
@@ -219,7 +224,14 @@ export default function CityPanel(props: Props) {
   const tabs=[["cities",IconBuildingCommunity],["freight",IconPackage],["trains",IconTrain],["stats",IconChartBar]] as const;
   const panel=<Stack className="ce" p="xs" gap="sm">
     <div className="ce-head">
-      <Group justify="space-between" gap={4}><Text size="sm" fw={800}>{t("economy")}</Text>
+      <Group justify="space-between" gap={4}><Group gap={4} wrap="nowrap">
+          <Text size="sm" fw={800}>{t("economy")}</Text>
+          <Tooltip label={t("help")}>
+            <ActionIcon aria-label={t("help")} variant="subtle" color="white" onClick={()=>setHelpOpen(true)}>
+              <IconHelpCircle size={21}/>
+            </ActionIcon>
+          </Tooltip>
+        </Group>
         <Badge size="sm" color={running?"teal":"gray"}>{t(g.status)} · {clock(g.seconds)}</Badge></Group>
       <div className="ce-kpis">{[[t("revenue"),money(g.revenue)],[t("lost"),money(g.lost)],[t("share"),share]].map(([label,v])=>
         <div key={label}><small>{label}</small><strong>{v}</strong></div>)}</div>
@@ -336,6 +348,11 @@ export default function CityPanel(props: Props) {
             {localRows.length ? localRows.map(row=>traffic(row,true)) : <Text size="sm" c="dimmed">{t("noOffers")}</Text>}
           </Stack>}
         </Stack>}
+    </AppModal>
+    <AppModal opened={helpOpen} onClose={()=>setHelpOpen(false)} size="min(1100px, 96vw)"
+      title={t("economy")+" · "+t("help")} centered>
+      {helpOpen && <iframe title={t("help")} src={`/help/city-economy.${helpLanguage}.html`}
+        style={{display:"block",width:"100%",height:"min(76dvh, 880px)",border:0,borderRadius:12}}/>}
     </AppModal>
     <AppModal opened={confirm} onClose={()=>ask(false)} title={t("reset")} size="sm">
       <Text size="sm">{t("confirm")}</Text>

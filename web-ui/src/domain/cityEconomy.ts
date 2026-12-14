@@ -37,6 +37,7 @@ export type CitySnapshot = { instance: string; sequence: number; game: Game; err
 
 // Shared by the editor, canvas and operation panel, including labels drawn outside React.
 const labels: Record<string, [string,string,string]> = {
+  help: ["Játéksúgó","Game guide","Spielanleitung"],
   economy: ["Városi gazdaság","City economy","Stadtwirtschaft"],
   agricultureCity: ["Agrárváros","Agricultural city","Agrarstadt"],
   industrialCity: ["Iparváros","Industrial city","Industriestadt"],

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stadtwirtschaft</title>
+<link rel="stylesheet" href="city-economy.css">
+</head>
+<body>
+<header id="top"><small>DCC EXPRESS HUB · ALPHA 13</small>
+<h1>Stadtwirtschaft</h1><p>Versorge die Städte und hole Überschüsse ab, bevor eine andere Spedition den Auftrag übernimmt. Versuche als Erstes eine Hin- und Rückfahrt ohne Leerfahrt.</p>
+<nav><a href="#start">Erste Fahrt</a><a href="#goods">Fracht</a><a href="#time">Fristen</a><a href="#score">Ergebnisse</a><a href="#faq">Hilfe</a></nav></header>
+<main>
+<section id="start"><h2>01 · Deine erste Hin- und Rückfahrt</h2>
+<ol><li>Platziere im Gleisplan eine <b>Agrarstadt</b> (Pápa) und eine <b>Industriestadt</b> (Győr). Lass die Simulation aktiviert. Wähle zunächst die mittlere Stadtgröße.</li>
+<li>Gib zwei verschiedenen Blöcken eindeutige Namen, etwa A und B. Wähle in den Eigenschaften von Pápa den Block A unter <b>Ladegleise</b> und <b>Entladegleise</b>. Wähle für Győr jeweils B.</li>
+<li>Speichere den Gleisplan. Klicke unter Stadtwirtschaft auf <b>Aktualisieren</b> und dann auf <b>Start</b>. Beginne mit einfachem Spieltempo (1×).</li>
+<li>Halte in Block A. Klicke auf den Block und wähle <b>📦 Be- und Entladen</b>. Stelle 2 Wagen ein, suche die Lebensmittel für Győr und klicke auf <b>Beladen</b>.</li>
+<li>Fahre nach Block B. Öffne nach dem Anhalten das Menü 📦 und klicke auf <b>Entladen</b>. Die Fahrt musst du nach dem Beladen selbst starten.</li>
+<li>Nimm in Győr 2 Wagen mit Waren für Pápa auf. Fahre nach A zurück und entlade dort.</li></ol>
+<figure><div><strong>🌾 Pápa</strong>A · Lebensmittel →</div>
+<div class="route">2 × Lebensmittel →<br>← 2 × Waren</div>
+<div><strong>🏭 Győr</strong>B · Waren →</div></figure>
+<aside><b>Die Rundfahrt bringt 2.200 Ft.</b> Für Lebensmittel erhältst du 2 × 500 Ft, für Waren 2 × 600 Ft. Bezahlt wird beim Entladen. In diesem Beispiel verbraucht jede Stadt das Produkt der anderen.</aside></section>
+<section id="goods"><h2>02 · Was hole ich ab, was liefere ich an?</h2>
+<table><thead><tr><th scope="col">Standort</th><th scope="col">Abholen</th><th scope="col">Anliefern</th><th scope="col">Ft/Wagen</th></tr></thead><tbody><tr><td>🌾 Agrarstadt</td><td>Lebensmittel →</td><td>Waren ←<br>Kraftstoff ←</td><td>500 Ft</td></tr><tr><td>🏭 Industriestadt</td><td>Waren →</td><td>Lebensmittel ←<br>Kraftstoff ←</td><td>600 Ft</td></tr><tr><td>⛽ Energiestadt</td><td>Kraftstoff →</td><td>Lebensmittel ←<br>Waren ←</td><td>700 Ft</td></tr></tbody></table>
+<p>🌐 Das <b>Außenterminal ↔</b> bietet alle drei Güter an und nimmt sie an. Fahrten mit Terminal zahlen 70 % des Normaltarifs. Eine Stadt und ein Terminal reichen zum Start. Die Tabelle zeigt den möglichen Bedarf. Eine Stadt fragt ein Gut erst nach, wenn es dafür eine Quelle mit Ladegleis gibt.</p></section>
+<section id="time"><h2>03 · Wann übernimmt eine Spedition?</h2>
+<div class="bar"><span>&lt; 30%</span><span>30 – &lt; 80%</span><span>≥ 80%</span></div>
+<div class="grid"><article><h3>← Mangel am Ziel</h3><p>Liefere nach, wenn der Bestand eines benötigten Guts unter 30 % sinkt. Bei zehn Plätzen sind zwei Wagen dringend, drei reichen noch aus.</p></article><article><h3>→ Überschuss am Start</h3><p>Hole das eigene Produkt der Stadt ab, sobald das Lager zu mindestens 80 % gefüllt ist. Bei zehn Plätzen beginnt der Countdown mit acht Wagen.</p></article></div>
+<aside>⏱ Sind externe Speditionen zugelassen, wartet die Stadt <b>3 Spielminuten</b>. Bleibt der Bedarf dringend, versucht sie, das Lager durch externen Import oder Export wieder auf die Hälfte zu bringen. Der entgangene Frachtlohn erscheint als entgangene Einnahme.</aside><p>Beim Beladen wird Platz im Ziellager reserviert. In den ersten <b>6 Spielminuten</b> rechnet die Stadt die unterwegs befindliche Fracht auch auf ihren Importbedarf an. Später kannst du weiterhin entladen. Schaltest du externe Speditionen für eine Stadt aus, bist du allein für die Versorgung zuständig.</p></section>
+<section><h2>Stadtgröße und Takt</h2>
+<table><thead><tr><th scope="col">Größe</th><th scope="col">Plätze je Gut</th><th scope="col">+1 Produktion (Min:Sek)</th><th scope="col">−1 Verbrauch (Min:Sek)</th></tr></thead><tbody><tr><td>Klein</td><td>8</td><td>6:00</td><td>11:00</td></tr><tr><td>Mittel</td><td>10</td><td>3:00</td><td>5:30</td></tr><tr><td>Groß</td><td>12</td><td>2:00</td><td>3:40</td></tr></tbody></table>
+<p>Jedes nachgefragte Gut wird einzeln verbraucht. Ist beim Verbrauch Vorrat vorhanden, steigt die Zufriedenheit um 2 Punkte. Bei leerem Lager sinkt sie um 7. Auch bei null bleibt die Stadt bestehen. Fahre größere Städte häufiger an.</p></section>
+<section id="score"><div class="grid"><article><h2>04 · Dein Fortschritt</h2><p><b>Städte</b> · Prüfe Bestände und Fristen. Unter <b>Fracht</b> findest du Strecken, verfügbare Mengen und Tarife.</p><p><b>Züge</b> · Hier stehen Ladung, Zielstadt und Entladegleise. Anfangs hat jeder Zug 4 Plätze. Die Kapazität ist zwischen 1 und 40 Wagen einstellbar. Sie darf die aktuelle Ladung nicht unterschreiten.</p><p><b>Statistik</b> · Der Bahnanteil ist die Zahl der per Bahn gelieferten Wagen geteilt durch alle von Bahn und Speditionen beförderten Wagen. Entgangene Einnahmen werden separat gezählt. Verdientes Geld bleibt erhalten. Das Protokoll zeigt die letzten 80 Ereignisse.</p></article>
+<article><h2>Spielzeit und Spielstand</h2><p><b>1× · 5× · 15× · 60×</b> · Bei 60× bleiben für eine Frist von drei Spielminuten nur 3 echte Sekunden. Die Geschwindigkeit der Lok bleibt gleich.</p><p><b>Pause und Stopp</b> · Beide halten die Spieluhr an. Bestände und Ladung bleiben erhalten. Be- und Entladen ist nur im laufenden Spiel möglich. Beim Öffnen der Anleitung läuft die Uhr weiter.</p><p><b>Neustart</b> · Löscht Aufträge, Ladung, Ergebnisse und Ereignisse. Städte erhalten ihre Anfangsbestände. Der Gleisplan bleibt erhalten.</p></article></div></section>
+<section id="faq"><h2>05 · Häufige Fragen</h2>
+<details><summary>Warum startet das Spiel nicht?</summary><p>Du brauchst zwei aktive Standorte unterschiedlichen Typs. Einer benötigt ein Ladegleis, der andere ein Entladegleis. Prüfe die eindeutigen Blocknamen, speichere und aktualisiere.</p></details>
+<details><summary>Warum ist das Paketsymbol inaktiv?</summary><p>Die Lok muss sich tatsächlich im Block befinden. Ein Zielblock allein reicht nicht aus. Halte vor dem Umschlag an. Wähle bei einem gemeinsam genutzten Block den Ladeort.</p></details>
+<details><summary>Warum kann ich nichts laden?</summary><p>Prüfe den Vorrat am Start, den freien Platz am Ziel und die Zugkapazität. Unterwegs befindliche Fracht belegt bereits Platz. Ist der Zug voll, entlade zuerst.</p></details>
+<details><summary>Warum kann ich nicht entladen?</summary><p>Prüfe unter Züge die Zielstadt und das Entladegleis. Auch wenn eine andere Stadt das gleiche Gut benötigt, nimmt nur das festgelegte Ziel diese Lieferung an. Teilentladungen sind möglich.</p></details></section>
+</main><footer><a href="#top">↑ Nach oben</a></footer>
+</body></html>
