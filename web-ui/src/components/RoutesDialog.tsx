@@ -1216,7 +1216,7 @@ export default function RoutesDialog({
             <Tabs.Panel value="referenceRoutes" pt="sm" style={{ flex: 1, minHeight: 0 }}>
               <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>
                 <Alert color="orange" title="Reference-aware route preview">
-                  Reference-aware routes are available after Regenerate and saving the layout. Select an exact route in Movements. Alpha12: test in the simulator first.
+                  Reference-aware routes are available after Regenerate and saving the layout. Select an exact route in Movements. Alpha13: test in the simulator first.
                 </Alert>
                 {referencePreviewError && <Alert color="red">{referencePreviewError}</Alert>}
                 <Group gap="xs">

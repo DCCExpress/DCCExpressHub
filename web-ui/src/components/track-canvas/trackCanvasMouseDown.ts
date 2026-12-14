@@ -1,3 +1,4 @@
+import { IndustryElement } from "../../models/editor/elements/IndustryElement";
 import i18next from "i18next";
 import { getBridgePlacement } from "./bridgePlacement";
 import { getTrackCanvasHitElement } from "./trackCanvasRuntimeHitTest";
@@ -404,6 +405,7 @@ export function handleTrackCanvasMouseDown(
 
     onBeforeLayoutChange?.();
 
+    if (cursor instanceof IndustryElement && !cursor.profile) return;
     const newElement =
       cloneElementForPlacement(
         cursor

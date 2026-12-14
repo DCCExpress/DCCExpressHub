@@ -1,3 +1,4 @@
+import { IndustryElement } from "../../models/editor/elements/IndustryElement";
 
 import type {
   Dispatch,
@@ -128,6 +129,8 @@ export function handleTrackCanvasKeyDown(
 
     event.preventDefault();
 
+    const source = selectedElements[0];
+    if (source instanceof IndustryElement && !source.profile) return;
     const cursor =
       cloneElementForPlacement(
         selectedElements[0]!

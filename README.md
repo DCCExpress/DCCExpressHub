@@ -19,7 +19,7 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Version: 0.1.0-alpha.12**
+**Version: 0.1.0-alpha.13**
 
 **DCCExpressHub** is a model railway control and automation application supporting the **DCC-EX**, **Z21 + R-BUS**, and **LocoNet** protocols.
 
@@ -63,6 +63,15 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **External devices** — DCCExpress S88 Adapter and ROCO Z21 WLANMAUS newGen handheld integration.
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
+
+## What's new in Alpha13
+
+**City Economy** runs on the .NET Hub. Open the Cities palette and place two cities with different products, or a city and an external terminal. Name the blocks uniquely, select loading and unloading tracks in each city's properties, and save the layout. One track can serve both roles.
+
+1. Open City Economy and press Start. Default speed is 5×. The server continues while the browser is closed and pauses on restart. Pause or stop preserves progress. Reset clears the shared game.
+2. Stop a locomotive on a loading track. Choose a destination and load up to four wagons by default. Change capacity in Trains. Drive using the regular controls, then open the destination and unload. Partial deliveries count.
+3. Watch the countdowns. Below 30% import stock or at 80% export stock, a city can hire a competitor after three simulated minutes. External trade can be disabled per city. Outside freight counts as missed earnings, without a second debit. Player deliveries to or from the terminal earn 70%.
+4. Save changes to the layout before playing. Finish deliveries before removing or replacing cities. The city game uses data/state/city-economy.json separately from legacy industry saves. Old factories remain readable but cannot be placed from the editor.
 
 ## What's new in Alpha12
 
@@ -193,7 +202,7 @@ There is no prepackaged Linux release yet. Install the prerequisites if needed (
 ```bash
 git clone https://github.com/DCCExpress/DCCExpressHub.git
 cd DCCExpressHub
-git switch alpha12
+git switch alpha13
 ./run-linux.sh --build
 ./run-linux.sh
 ```

@@ -543,6 +543,7 @@ export type AutomationResponsePayload = WsCommandResponseMeta & {
 };
 
 export type ServerWsPayloadMap = {
+  cityEconomy: import("./cityEconomy").CitySnapshot;
   "ws:welcome": { message: string };
   heartbeatAck: Record<string, never>;
   rawInfo: { raw: string };

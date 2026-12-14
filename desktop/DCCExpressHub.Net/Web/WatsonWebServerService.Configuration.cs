@@ -9,6 +9,23 @@ public sealed partial class WatsonWebServerService
     void RegisterConfigurationRoutes(
         Webserver server)
     {
+        Add(server, WatsonHttpMethod.GET, "/api/city-economy", async ctx =>
+            await SendAsync(ctx, Service<CityEconomyRuntime>().Request()));
+        Add(server, WatsonHttpMethod.POST, "/api/city-economy", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            CityCommand? command;
+            try
+            {
+                command = await System.Text.Json.JsonSerializer.DeserializeAsync<CityCommand>(input,
+                    System.Text.Json.JsonSerializerOptions.Web, ctx.Token);
+            }
+            catch (System.Text.Json.JsonException) { command = null; }
+            await SendAsync(ctx, command == null
+                ? HubApiResponse.Error(400, new { error = "invalid" })
+                : Service<CityEconomyRuntime>().Request(command));
+        });
+
         Add(server, WatsonHttpMethod.GET, "/api/economy-state", async ctx =>
         {
             await SendAsync(ctx, await this.GetEconomyStateAsync(ctx.Token));

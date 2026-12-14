@@ -102,7 +102,10 @@ export function createCursorElement(tool: EditorTool): BaseElement | null {
     case ELEMENT_TYPES.TRACK_BLOCK: return cursorBlockElement;
     case ELEMENT_TYPES.TRACK_SIGNAL:
       return cursorTrackSignalElement;
-    case ELEMENT_TYPES.INDUSTRY: return new IndustryElement(0, 0, tool.mode === "draw" ? tool.industryPreset : undefined);
+    case ELEMENT_TYPES.INDUSTRY: {
+      const site = new IndustryElement(0, 0, tool.mode === "draw" ? tool.industryPreset : undefined);
+      return site.profile ? site : null;
+    }
     case ELEMENT_TYPES.LABEL: return cursorLabelElement;
     default: return null;
   }

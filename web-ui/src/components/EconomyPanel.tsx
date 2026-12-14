@@ -63,7 +63,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
   const [revision, setRevision] = useState(0);
   const elapsedRef = useRef(session.elapsed);
   const cycles = useRef(session.cycles);
-  const industries = layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement);
+  const industries = layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement && !e.profile);
   const refresh = () => { setRevision(v => v + 1); invalidate(); };
   useEffect(() => {
     if (session.hydrated) return;
@@ -114,7 +114,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
     if (!ready) return;
     const snapshot: EconomySnapshot = {
       version: 1, status, speed, elapsed, nextOrder: nextOrder.current,
-      industries: layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement).map(e => ({
+      industries: layout.getAllElements().filter((e): e is IndustryElement => e instanceof IndustryElement && !e.profile).map(e => ({
         id: e.id, preset: e.preset, inputCargo: e.inputCargo, outputCargo: e.outputCargo,
         input: e.currentInputStock, output: e.currentOutputStock, loss: e.productionLoss, status: e.productionStatus,
         pending: cycles.current.get(e) ?? 0, cityGoods: e.currentCityGoods, satisfaction: e.citySatisfaction,
@@ -152,7 +152,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
       last = now;
       elapsedRef.current += delta;
       for (const industry of layout.getAllElements()) {
-        if (!(industry instanceof IndustryElement) || !industry.simulationEnabled) continue;
+        if (!(industry instanceof IndustryElement) || industry.profile || !industry.simulationEnabled) continue;
         const cycle = Math.max(1, industry.cycleMinutes);
         let pending = (cycles.current.get(industry) ?? 0) + delta;
         while (pending >= cycle) {

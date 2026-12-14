@@ -119,8 +119,10 @@ import { TrackTurnoutTwoWayElement } from "./models/editor/elements/TrackTurnout
 import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurnoutThreeWayElement";
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
-import EconomyPanel from "@/components/EconomyPanel";
-import { IndustryElement, INDUSTRY_PRESETS } from "./models/editor/elements/IndustryElement";
+import EconomyPanel from "@/components/CityPanel";
+import { cityText, profiles, cargos } from "@domain/cityEconomy";
+import { IndustryElement } from "./models/editor/elements/IndustryElement";
+import { IconPlant2, IconGasStation, IconPackage, IconWorld } from "@tabler/icons-react";
 import { TreeElement } from "./models/editor/elements/TreeElement";
 import { BushElement } from "./models/editor/elements/BushElement";
 import { LampElement } from "./models/editor/elements/LampElement";
@@ -851,6 +853,17 @@ function LitePropertyPanel({
           )}
         </Group>
 
+        {selectedElement instanceof IndustryElement && selectedElement.profile && (
+          <Card radius="md" p="sm" style={{ background: selectedElement.profile.color, color: "white" }}>
+            <Text size="xs" fw={700} tt="uppercase" opacity={0.8}>{cityText("profile")}</Text>
+            <Text fw={800} size="lg">{cityText(selectedElement.preset)}</Text>
+            {selectedElement.profile.product === "terminal" ? <Text size="sm">{cityText("terminalHint")}</Text> : <>
+              <Text size="sm" fw={700} mt={6}>↑ {cityText(selectedElement.profile.product)}</Text>
+              <Text size="sm">↓ {cargos.filter(c => c !== selectedElement.profile?.product).map(cityText).join(" · ")}</Text>
+            </>}
+            <Text mt="xs" size="xs" opacity={0.9}>{cityText("hint")}</Text>
+          </Card>
+        )}
         {properties.filter(property => !(property.key === "railCom" && properties.some(item => item.key === "sensorAddress" || item.key === "address"))).map(property => (
           <Card key={property.key} withBorder p="xs">
             {property.type === "turnoutSelection" ? (
@@ -2567,8 +2580,8 @@ export default function LiteLayoutPage({
                     <Tooltip label={i18next.t("ui.automation2")} withArrow>
                       <Tabs.Tab value="automation" aria-label={i18next.t("ui.automation2")}><IconRoute size={20} aria-hidden="true" /></Tabs.Tab>
                     </Tooltip>
-                    <Tooltip label="Economy" withArrow>
-                      <Tabs.Tab value="economy" aria-label="Economy"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M3 21V10l6 4V9l6 4V3h4l2 18Z M6 17h2m3 0h2m3 0h2" /></svg></Tabs.Tab>
+                    <Tooltip label={cityText("economy")} withArrow>
+                      <Tabs.Tab value="economy" aria-label={cityText("economy")}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M3 21V10l6 4V9l6 4V3h4l2 18Z M6 17h2m3 0h2m3 0h2" /></svg></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label={i18next.t("ui.timetable")} withArrow>
                       <Tabs.Tab value="timetable" aria-label={i18next.t("ui.timetable")}><IconCalendarTime size={20} aria-hidden="true" /></Tabs.Tab>
@@ -2750,7 +2763,7 @@ export default function LiteLayoutPage({
             <Tabs.Tab value="decorations">
               {i18next.t("ui.decorations")}
             </Tabs.Tab>
-            <Tabs.Tab value="industries">{i18next.t("ui.industries", { defaultValue: "Industries" })}</Tabs.Tab>
+            <Tabs.Tab value="industries">{cityText("cities")}</Tabs.Tab>
           </Tabs.List>
 
           <Tabs.Panel
@@ -2832,17 +2845,24 @@ export default function LiteLayoutPage({
           </Tabs.Panel>
           <Tabs.Panel value="industries" pt="sm" style={{ flex: 1, minHeight: 0 }}>
             <ScrollArea h="100%" type="auto">
-              <SimpleGrid cols={{ base: 2, sm: 3 }}>
-                {INDUSTRY_PRESETS.map(preset => (
-                  <Card key={preset.id} withBorder p="xs">
-                    <ElementPreview element={new IndustryElement(0, 0, preset.id)}
-                      label={preset.name} width={124} height={84} scale={0.85} wide
-                      onClick={() => {
-                        setTool({ mode: "draw", elementType: ELEMENT_TYPES.INDUSTRY, industryPreset: preset.id });
-                        setPickerOpened(false);
-                      }} />
-                  </Card>
-                ))}
+              <Text size="sm" c="dimmed" mb="md">{cityText("setup")}</Text>
+              <SimpleGrid cols={{ base: 1, xs: 2 }}>
+                {profiles.map(preset => {
+                  const Icon = { Food: IconPlant2, Goods: IconPackage, Fuel: IconGasStation, terminal: IconWorld }[preset.product];
+                  return <button type="button" className="ce-picker" key={preset.id}
+                    style={{ borderTopColor: preset.color }}
+                    onClick={() => {
+                      setTool({ mode: "draw", elementType: ELEMENT_TYPES.INDUSTRY, industryPreset: preset.id });
+                      setPickerOpened(false);
+                    }}>
+                    <span className="ce-icon" style={{ background: preset.color }}><Icon size={22} /></span>
+                    <strong>{cityText(preset.id)}</strong>
+                    {preset.product === "terminal" ? <span>{cityText("terminalHint")}</span> : <>
+                      <span>↑ {cityText("production")} · {cityText(preset.product)}</span>
+                      <span>↓ {cityText("needs")} · {cargos.filter(c => c !== preset.product).map(cityText).join(" / ")}</span>
+                    </>}
+                  </button>;
+                })}
               </SimpleGrid>
             </ScrollArea>
           </Tabs.Panel>

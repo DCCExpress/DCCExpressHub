@@ -1,3 +1,4 @@
+import { profiles, cargos, cityText, type Town } from "@domain/cityEconomy";
 import i18next from "i18next";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import type { IndustryElementDto } from "@domain/layout/layoutDto";
@@ -43,6 +44,10 @@ const INDUSTRY_ICONS: Record<string, string> & { generic: string } = {
 export class IndustryElement extends BaseElement {
   override type: typeof ELEMENT_TYPES.INDUSTRY = ELEMENT_TYPES.INDUSTRY;
   preset: string;
+  citySize = "medium";
+  externalTrade = true;
+  liveTown: Town | undefined;
+  get profile() { return profiles.find(p => p.id === this.preset); }
   simulationEnabled = true;
   private runtimeInput: number | undefined;
   private runtimeOutput: number | undefined;
@@ -185,6 +190,14 @@ export class IndustryElement extends BaseElement {
     if (recipe) [this.inputQuantity, this.outputQuantity, this.cycleMinutes] = recipe;
     this.bg = preset.color;
     this.fg = "#ffffff";
+    const city = profiles.find(p => p.id === presetId);
+    if (city) {
+      this.preset = city.id;
+      this.name = cityText(city.id);
+      this.bg = city.color;
+      this.fg = "#ffffff";
+      this.inputCargo = this.outputCargo = "";
+    }
     this.layerName = "buildings";
     this.updateDimensions();
     this.rotationStep = 90;
@@ -221,7 +234,7 @@ export class IndustryElement extends BaseElement {
 
     const iconSize = Math.min(compact ? h * 0.44 : h * 0.34, w * 0.22);
     const headerHeight = compact ? h * 0.42 : h * 0.38;
-    this.drawIconPath(ctx, INDUSTRY_ICONS[this.preset] ?? INDUSTRY_ICONS.generic,
+    this.drawIconPath(ctx, INDUSTRY_ICONS[this.profile?.icon ?? this.preset] ?? INDUSTRY_ICONS.generic,
       left + 4, top + 2, iconSize, this.fg, 1.5);
     ctx.fillStyle = this.fg;
     ctx.textAlign = "left";
@@ -229,6 +242,43 @@ export class IndustryElement extends BaseElement {
     ctx.font = "bold " + Math.max(8, Math.min(13, headerHeight * 0.55)) + "px sans-serif";
     ctx.fillText(this.name, left + iconSize + 8, top + headerHeight / 2, w - iconSize - 18);
 
+    if (this.profile) {
+      const town = this.liveTown;
+      const cap = town?.site.capacity ?? 10;
+      const row = (h - headerHeight - 8) / 3;
+      const terminal = this.profile.product === "terminal";
+      cargos.forEach((cargo, index) => {
+        const outgoing = cargo === this.profile?.product;
+        const stock = town?.stock[cargo];
+        const ratio = stock === undefined ? 0 : stock / cap;
+        const y = top + headerHeight + index * row;
+        const x = left + 6 + (compact ? index * (w - 16) / 3 : 0);
+        const width = compact ? (w - 22) / 3 : w - 18;
+        if (!compact) {
+          ctx.fillStyle = this.fg;
+          ctx.font = "600 " + Math.max(7, Math.min(11, row * .54)) + "px sans-serif";
+          const caption = terminal ? "↔" : outgoing ? "↑" : "↓";
+          ctx.fillText(caption + " " + cityText(cargo), x, y + row * .32, width * .7);
+          ctx.textAlign = "right";
+          ctx.fillText(terminal ? "∞" : stock === undefined ? "–" : stock + "/" + cap, x + width, y + row * .32, width * .29);
+          ctx.textAlign = "left";
+        }
+        const by = compact ? top + h * .59 : y + row * .72;
+        const bh = compact ? Math.max(3, h * .11) : Math.max(2, row * .18);
+        ctx.fillStyle = "#0b172a88";
+        ctx.fillRect(x, by, width, bh);
+        ctx.fillStyle = town?.deadlines[cargo] ? "#ff947a" : outgoing ? "#91d9ff" : "#7ff0c5";
+        ctx.fillRect(x, by, width * (terminal ? 1 : ratio), bh);
+      });
+      if (town && Object.keys(town.deadlines).length) {
+        ctx.strokeStyle = "#ff9464";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(left, top, w - 6, h - 6, 5); ctx.stroke();
+      }
+      this.endDraw(ctx);
+      this.drawSelection(ctx);
+      return;
+    }
     const stocks = [
       { label: "IN", cargo: this.inputCargo, stock: this.currentInputStock, capacity: this.inputCapacity },
       { label: "OUT", cargo: this.outputCargo, stock: this.currentOutputStock, capacity: this.outputCapacity },
@@ -266,6 +316,7 @@ export class IndustryElement extends BaseElement {
     return {
       ...super.toJSON(), type: ELEMENT_TYPES.INDUSTRY,
       cardSize: this.cardSize,
+      ...(this.profile ? { citySize: this.citySize, externalTrade: this.externalTrade } : {}),
       cityGoodsQuantity: this.cityGoodsQuantity, cityGoodsCapacity: this.cityGoodsCapacity, cityInitialGoods: this.cityInitialGoods,
       preset: this.preset, simulationEnabled: this.simulationEnabled,
       inputCargo: this.inputCargo, outputCargo: this.outputCargo,
@@ -282,6 +333,8 @@ export class IndustryElement extends BaseElement {
   static fromJSON(data: IndustryElementDto): IndustryElement {
     const element = new IndustryElement(data.x, data.y, data.preset);
     element.id = data.id;
+    element.citySize = data.citySize ?? "medium";
+    element.externalTrade = data.externalTrade ?? true;
     element.name = data.name ?? element.name;
     element.bg = data.bg ?? element.bg;
     element.fg = data.fg ?? element.fg;
@@ -318,6 +371,21 @@ export class IndustryElement extends BaseElement {
     const num = (key: string, label: string, min = 0, max = 1000000): IEditableProperty =>
       ({ key, label: tr(key, label), type: "number", min, max,
         validate: value => Number.isFinite(value) && value >= min && value <= max });
+    if (this.profile) {
+      const props = super.getEditableProperties();
+      if (this.profile.product !== "terminal") props.push(
+        { key: "citySize", type: "select", label: cityText("citySize"),
+          options: ["small", "medium", "large"].map((value, i) => ({ value, label: cityText(value) + " · " + (8 + 2*i) + " " + cityText("wagons") })) },
+        { key: "externalTrade", type: "checkbox", label: cityText("external") });
+      props.push(
+        { key: "loadingBlocks", label: cityText("loadBlocks"), type: "industryBlockSelect" },
+        { key: "unloadingBlocks", label: cityText("unloadBlocks"), type: "industryBlockSelect" },
+        { key: "simulationEnabled", label: tr("simulationEnabled", "Simulation enabled"), type: "checkbox" },
+        { key: "cardSize", label: tr("cardSize", "Card size"), type: "select", options: [
+          { value: "compact", label: "3 × 1" }, { value: "large", label: "3 × 2" }] },
+        { key: "bg", label: tr("color", "Card color"), type: "colorpicker" });
+      return props;
+    }
     return [
       ...super.getEditableProperties(),
       { key: "cardSize", label: tr("cardSize", "Card size"), type: "select", options: [

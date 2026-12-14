@@ -230,6 +230,8 @@ public sealed class HubRuntime : IAsyncDisposable
     builder.Services.AddSingleton<CalibrationRuntime>();
     builder.Services.AddSingleton<PrecisionBrakingRuntime>();
     builder.Services.AddSingleton<WsHub>();
+    builder.Services.AddSingleton<CityEconomyRuntime>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<CityEconomyRuntime>());
     
     builder.Services.AddSingleton<WsRuntimeCoordinator>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<WsRuntimeCoordinator>());

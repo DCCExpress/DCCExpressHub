@@ -160,6 +160,7 @@ finally
     try { Directory.Delete(unsavedRoot, recursive: true); } catch { /* best effort */ }
 }
 
+CityTests.Run();
 await ArrivalTests.Run();
 
 static void Check(bool actual, string message)

@@ -795,7 +795,8 @@ export default function TrackCanvas({
     }
 
     const cursor = createCursorElement(tool);
-    cursor!.selected = true;
+    if (!cursor) { setCurrentCursor(null); return; }
+    cursor.selected = true;
     canvasRef.current?.focus();
     setCurrentCursor(cursor);
   }, [tool]);

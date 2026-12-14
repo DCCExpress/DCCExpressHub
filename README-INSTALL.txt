@@ -1,28 +1,28 @@
-DCCExpressHub Alpha12 release setup
+DCCExpressHub Alpha13 release setup
 
-Version: 0.1.0-alpha.12
-Branch: alpha12
+Version: 0.1.0-alpha.13
+Branch: alpha13
 
 Versioning:
 - VERSION is the authoritative release version.
 - web-ui/package.json and web-ui/package-lock.json must match VERSION.
-- dcc-ex-ui package metadata and Android display version are synchronized for Alpha12.
+- dcc-ex-ui package metadata and Android display version are synchronized for Alpha13.
 - build-desktop.ps1 generates web-ui/dist/version.json from VERSION and copies the
   built web UI to desktop/DCCExpressHub.Net/wwwroot.
-- For release tags use .\release.ps1 0.1.0-alpha.12 on the alpha12 branch
+- For release tags use .\release.ps1 0.1.0-alpha.13 on the alpha13 branch
   after validating a clean working tree and reviewing changes.
 
 Windows desktop:
 - .\build-desktop.ps1 -Configuration Release -Publish
-- Output: dist/desktop/DCCExpressHub-0.1.0-alpha.12-win-x64.zip
+- Output: dist/desktop/DCCExpressHub-0.1.0-alpha.13-win-x64.zip
 
 Linux:
-- .\run-linux.sh --build (on Linux, with the alpha12 branch checked out)
+- .\run-linux.sh --build (on Linux, with the alpha13 branch checked out)
 - No prepackaged Linux release is currently documented.
 
 Android:
 - Experimental .NET 10 / MAUI app; network command-station connections only.
-- ApplicationVersion = 12; ApplicationDisplayVersion = 0.1.0-alpha.12.
+- ApplicationVersion = 13; ApplicationDisplayVersion = 0.1.0-alpha.13.
 
 Embedded firmware build targets (Sunton ESP32-S3 8048S043):
 - sunton-8048s043-dccex
@@ -31,5 +31,5 @@ Embedded firmware build targets (Sunton ESP32-S3 8048S043):
 These three targets are listed in the release-hub.yml workflow.
 Other ESP32 boards are not official release targets.
 
-External Devices in Alpha12:
+External Devices in Alpha13:
 - DCCExpress S88 Adapter, ROCO Z21 WLANMAUS newGen and gamepad support.
