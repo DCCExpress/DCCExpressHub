@@ -1,4 +1,16 @@
 .ce { font-variant-numeric: tabular-nums; min-width: 0; }
+.ce-consist { min-width:0; max-width:100%; font-size:12px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.ce-rail { display:flex; align-items:flex-start; overflow-x:auto; padding:4px 2px; margin:4px 0; }
+.ce-rail button,.ce-engine { flex:1 0 45px; max-width:84px; border:0; padding:0; color:inherit; background:none; }
+.ce-engine { flex:0 0 72px; }
+.ce-rail button { cursor:pointer; font:600 11px system-ui; border-radius:5px; }
+.ce-rail button[aria-pressed=true],.ce-rail button:hover { background:var(--mantine-color-blue-light); }
+.ce-rail button:focus-visible { outline:2px solid var(--mantine-color-blue-5); }
+.ce-rail svg { display:block; width:100%; height:36px; border-bottom:2px solid #8596a7; }
+@media(prefers-reduced-motion:no-preference) {
+  .ce-rail svg { animation:ce-load .32s ease-out; }
+  @keyframes ce-load { from { opacity:.4; transform:translateY(-3px); } }
+}
 .ce-head {
   color: #f5fafb;
   background: linear-gradient(118deg, #13293e, #124948);
@@ -12,7 +24,8 @@
 .ce-kpis strong { font-size: 15px; color: #83efd2; }
 .ce-kpis div:nth-child(2) strong { color: #ffad9e; }
 .ce-kpis div:last-child strong { color: white; }
-.ce-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+.ce-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+.ce-nav button { min-width:0; overflow-wrap:anywhere; }
 .ce-nav button {
   display: grid; place-items: center; gap: 4px; background: transparent; padding: 9px 1px;
   border: none; border-radius: 9px; color: var(--mantine-color-dimmed); cursor: pointer;

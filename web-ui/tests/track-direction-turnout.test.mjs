@@ -27,7 +27,7 @@ class Rail {
   getPrevItemXy() { return advance(this.pos, this.rotation + 180); }
   getNeighborPointPairs() { return [[this.getPrevItemXy(), this.getNextItemXy()]]; }
 }
-class DirectionRail extends Rail {}
+class DirectionRail extends Rail { name = "Test track"; }
 class CurveRail extends Rail {
   getPrevItemXy() { return advance(this.pos, this.rotation + 225); }
 }
@@ -60,6 +60,9 @@ function loadResolver() {
   const requireMock = spec => {
     if (spec === "./topology") {
       return { TopologyDirectionElement: DirectionRail, isTopologyTurnoutElement: item => item instanceof RightTurnout };
+    }
+    if (spec.endsWith("TrackTurnoutDoubleSingleElement")) {
+      return { TrackTurnoutDoubleSingleElement: class extends DoubleTurnout {} };
     }
     if (spec.endsWith("TrackTurnoutDoubleElement")) {
       return { __esModule: true, default: DoubleTurnout };

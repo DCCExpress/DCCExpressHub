@@ -1,7 +1,7 @@
 # DCCExpressHub
 
 [![Release](https://img.shields.io/github/v/release/DCCExpress/DCCExpressHub?include_prereleases&label=Release)](https://github.com/DCCExpress/DCCExpressHub/releases)
-[![Last Commit](https://img.shields.io/github/last-commit/DCCExpress/DCCExpressHub/main)](https://github.com/DCCExpress/DCCExpressHub/commits/main)
+[![Last commit on alpha13](https://img.shields.io/github/last-commit/DCCExpress/DCCExpressHub/alpha13)](https://github.com/DCCExpress/DCCExpressHub/commits/alpha13)
 
 ![Windows](https://img.shields.io/badge/Platform-Windows-0078D4?logo=windows)
 ![Linux](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)
@@ -54,7 +54,8 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **Locomotive control** — speed, direction, and functions.
 - **Turnouts and signals** — operate accessories from the control panel or track layout.
 - **Visual layout editor** — create and manage your model railway track plan.
-- **Occupancy and train tracking** — built-in locomotive tracking with continuous occupancy sensors or Alpha10's Reed / Point contacts, including manual driving.
+- **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
+- **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
 - **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts.
 - **Timetables** — schedule automatic operations.
 - **Flows and scripts** — set up event-driven automation; generate a starter script from a saved route graph.
@@ -66,12 +67,26 @@ You can also control your railway from a computer, tablet, or phone on the same 
 
 ## What's new in Alpha13
 
-**City Economy** runs on the .NET Hub. Open the Cities palette and place two cities with different products, or a city and an external terminal. Name the blocks uniquely, select loading and unloading tracks in each city's properties, and save the layout. One track can serve both roles.
+### Driving through a reversing loop
+
+Assign the locomotive to its starting block and select its orientation relative to the block's Forward direction. Save the route graph after changing track directions. If a route enters the next block with the opposite reference direction, the Hub updates the locomotive's orientation on confirmed arrival. The decoder can keep driving in the same direction. Two successive reference changes restore the original orientation.
+
+For manual driving, enable train tracking and check the [detection mode](#occupancy-vs-reed--point). In Reed / Point mode, the destination pulse must identify a unique block and a matching locomotive. Check the starting assignment, direction and turnout positions if tracking cannot identify the train. A repeated pulse at the current block should leave its orientation unchanged.
+
+### Playing City Economy
+
+**City Economy** runs on the .NET Hub. Open the Cities palette and place two cities with different products, or a city and an external terminal. Give each block a unique name, select freight tracks in each city's properties and save the layout. The same tracks serve loading and unloading.
+
+![City Economy in DCCExpressHub Alpha13](doc/images/Screenshot%202026-12-14%20125747.png)
 
 1. Open City Economy and press Start. Default speed is 5×. The server continues while the browser is closed and pauses on restart. Pause or stop preserves progress. Reset clears the shared game.
-2. Stop a locomotive on a loading track. Choose a destination and load up to four wagons by default. Change capacity in Trains. Drive using the regular controls, then open the destination and unload. Partial deliveries count.
-3. Watch the countdowns. Below 30% import stock or at 80% export stock, a city can hire a competitor after three simulated minutes. External trade can be disabled per city. Outside freight counts as missed earnings, without a second debit. Player deliveries to or from the terminal earn 70%.
+2. Stop on a freight track. Choose a destination and tap a crate to fill the first empty wagon. Switch destinations between taps to split a load. Tap a yellow-marked wagon at the origin to return its cargo. Drive to each destination manually and tap a green-marked wagon to deliver. Use Bulk transfer for several wagons. The default train holds four wagons. Adjust capacity in Trains.
+3. Watch the countdowns. When incoming goods fall below 30% of storage capacity or outgoing goods reach 80% or more, the city can hire a competitor after three simulated minutes. You can disable external trade per city. Deliveries to or from the terminal earn 70% of the base rate.
 4. Save changes to the layout before playing. Finish deliveries before removing or replacing cities. The city game uses data/state/city-economy.json separately from legacy industry saves. Old factories remain readable but cannot be placed from the editor.
+
+**Shared stock.** All players see the same warehouse. When two trains request the last crate, the Hub accepts only one transfer. A city showing **3 +1** has three wagonloads in stock and one inbound. The inbound wagon takes up space but becomes available for consumption only after unloading. The smile shows satisfaction. Demand and satisfaction do not change the freight rate.
+
+**Scoring.** Assign players to locomotives to compare deliveries. Freight revenue goes to the player assigned at unloading. The Trains tab keeps each locomotive's total across drivers. Missed earnings from external carriers remain a shared statistic.
 
 ## What's new in Alpha12
 
@@ -123,7 +138,7 @@ The rotary knob increases speed when turned right, decreases it when turned left
 
 ### DCCExpress S88 Adapter for DCC-EX
 
-![DCCExpressHub Gamepad](doc/images/20261030_182549.jpg)
+![DCCExpress S88 Adapter for DCC-EX](doc/images/20261030_182549.jpg)
 
 The [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter) adds **S88 / s88-N occupancy feedback** to a DCC-EX CommandStation-EX setup. An Arduino Uno-based adapter reads S88 feedback modules and makes their states available to DCC-EX through an I2C HAL driver. The command station then reports ordinary DCC-EX sensor events (`<Q>` / `<q>`), which DCCExpressHub can use for occupancy monitoring and automation. Direct USB serial feedback is also supported.
 

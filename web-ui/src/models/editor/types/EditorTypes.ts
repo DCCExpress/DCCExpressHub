@@ -55,6 +55,8 @@ export interface DrawOptions {
   hovered?: boolean;
   ghost?: boolean;
   scale?: number;
+  /** Zoom already applied to the scene, used for detail selection only. */
+  viewportScale?: number;
   offsetX?: number;
   offsetY?: number;
   overrideX?: number;

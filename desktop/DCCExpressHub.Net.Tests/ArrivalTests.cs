@@ -23,6 +23,9 @@ internal static class ArrivalTests
         await Scenario(true, true, true, true, true, "doubleFlip");
         await Scenario(true, true, true, false, false, "before");
         Console.WriteLine("Movement arrival, orientation, STOP and persistence: 70 scenarios PASS");
+        for (int n = 0; n < 16; n++)
+            await Scenario((n & 1) != 0, (n & 2) != 0, (n & 4) != 0, (n & 8) != 0, false, "manual");
+        Console.WriteLine("Manual tracking, reed and occupancy, reference flips: 16 scenarios PASS");
     }
 
     static async Task Scenario(bool reversed, bool forward, bool flip, bool reed, bool via, string stop)
@@ -67,7 +70,7 @@ internal static class ArrivalTests
         var events = new TrainEventRuntime(env, NullLogger<TrainEventRuntime>.Instance);
         var movement = new MovementRuntime(layout, dispatcher, switches, new(env), events, cc, state,
             env, new(), new(), NullLogger<MovementRuntime>.Instance);
-        _ = new TrainTrackingRuntime(env, layout, state, cc, movement, NullLogger<TrainTrackingRuntime>.Instance);
+        var tracking = new TrainTrackingRuntime(env, layout, state, cc, movement, NullLogger<TrainTrackingRuntime>.Instance);
         layout.SetBlock(1, "", 7);
         state.SetLocoOrientationReversed(7, reversed);
         if (!reed)
@@ -78,6 +81,27 @@ internal static class ArrivalTests
         }
 
         string description = $"rev={reversed} fwd={forward} flip={flip} reed={reed} via={via} stop={stop}";
+        if (stop == "manual")
+        {
+            state.Locos[7] = new(7, 25, forward ^ reversed, 0);
+            var initial = tracking.Snapshot();
+            Check(initial.Ready && initial.Locos.Single(l => l.LocoAddress == 7).CurrentBlockId == 1,
+                "tracking start " + description + string.Join(", ", initial.ReadinessIssues));
+            if (!reed) layout.SetSensor(11, false);
+            layout.SetSensor(12, true);
+            void Verify()
+            {
+                var snapshot = tracking.Snapshot();
+                Check(snapshot.Locos.Single(l => l.LocoAddress == 7).CurrentBlockId == 2 &&
+                    layout.BlocksForPersistence().Single(b => b.LocoAddress == 7).Id == 2 &&
+                    state.IsLocoOrientationReversed(7) == (reversed ^ flip),
+                    description + JsonSerializer.Serialize(snapshot));
+            }
+            Verify();
+            layout.SetSensor(12, true);
+            Verify();
+            return;
+        }
         // A stale marker cannot promote or overwrite the active reservation.
         var marker = RuntimeBlock.TargetLocoPrefix + "7:active";
         Check(layout.TryReserveTargetBlock(2, marker, 1, !reversed), "reserve");

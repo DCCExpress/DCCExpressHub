@@ -466,6 +466,7 @@ export interface TrackSignalElementDto extends TrackElementDto {
 }
 
 export interface IndustryElementDto extends BaseElementDto {
+  cityDisplay?: Partial<import("../cityEconomy").CityDisplay>;
   citySize?: string;
   externalTrade?: boolean;
   cityGoodsQuantity?: number;

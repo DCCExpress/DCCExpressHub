@@ -64,6 +64,69 @@ internal static class CityTests
 
         Check(game.Apply(new("load",0,12,11,7,"Goods",2), At(2), _=>true)==null &&
             game.Apply(new("unload",0,11,12,7,"Goods",2), At(1), _=>true)==null, "return on same tracks");
+        var yard = Game();
+        var one = load with {Quantity=1,Wagon=4};
+        Check(yard.Apply(one,At(1),_=>true)==null && yard.Apply(one,At(1),_=>true)=="capacityError" &&
+            yard.Apply(one with {Wagon=2},At(1),_=>true)==null,"pick free numbered wagons only");
+        Check(yard.Apply(new("capacity",0,Loco:7,Quantity:3),[],_=>true)=="capacityError","preserve occupied tail");
+        Check(yard.Apply(unload with {Quantity=1,Wagon=1},At(2),_=>true)=="stale" &&
+            yard.Apply(unload with {Quantity=1,Wagon=2},At(2),_=>true)==null &&
+            yard.Loads.Single().Wagons!.Single()==4 && yard.Revenue==500,"unload only selected wagon");
+        Check(yard.Apply(load with {Quantity=2},At(1),_=>true)==null &&
+            yard.Loads.Single().Wagons!.SequenceEqual(new[]{4,1,2}),"bulk fill skips occupied wagons");
+        var undo = Game();
+        var back = load with {Action="returnCargo",Quantity=1,Wagon=2};
+        Check(undo.Apply(load,At(1),_=>true)==null &&
+            undo.Apply(back,At(2),_=>true)=="wrongBlock" &&
+            undo.Apply(back,At(1),_=>false)=="stopTrain" &&
+            undo.Apply(back with {Target=13},At(1),_=>true)=="stale","return guards");
+        Check(undo.Apply(back,At(1),_=>true)==null &&
+            undo.Loads.Single().Wagons!.SequenceEqual(new[]{1,3}) && undo.Incoming(12,"Food")==2 &&
+            undo.Apply(back,At(1),_=>true)=="stale" && undo.Cities[0].Stock["Food"]==5 &&
+            undo.Delivered==0 && undo.Revenue==0 && undo.Log.Count==0,"undo one wagon without payment");
+        undo.Cities[0].Stock["Food"]=10;
+        Check(undo.Apply(back with {Wagon=3},At(1),_=>true)=="sourceFull" &&
+            undo.Incoming(12,"Food")==2,"no cargo loss when warehouse full");
+        Check(undo.Apply(one with {Site=13},At(3),_=>true)==null &&
+            undo.Apply(back with {Site=13,Wagon=4},At(3),_=>true)==null &&
+            undo.Incoming(12,"Food")==2 && undo.Revenue==0,"terminal return");
+        var mixed = Game();
+        Check(mixed.Apply(load with {Quantity=1},At(1),_=>true)==null &&
+            mixed.Apply(load with {Site=13,Cargo="Fuel",Quantity=2},At(3),_=>true)==null &&
+            mixed.Apply(load with {Target=13,Quantity=1},At(1),_=>true)==null,"mixed train");
+        var all = new CityCommand("unloadAll",0,12,Loco:7,Quantity:3);
+        Check(mixed.Apply(all,At(1),_=>true)=="wrongBlock" &&
+            mixed.Apply(all,At(2),_=>false)=="stopTrain","bulk transfer guards");
+        mixed.Cities[1].Stock["Fuel"]=10;
+        Check(mixed.Apply(all,At(2),_=>true)=="stale" && mixed.Revenue==0 &&
+            mixed.Loads.Count==3 && mixed.Cities[1].Stock["Food"]==4,"atomic rejection");
+        mixed.Cities[1].Stock["Fuel"]=4;
+        Check(mixed.Apply(all,At(2),_=>true)==null && mixed.Revenue==1480 &&
+            mixed.Loads.Single().Target==13 && mixed.Delivered==3 &&
+            mixed.Apply(all,At(2),_=>true)=="stale","only local deliveries paid once");
+        var race = Game();
+        string? Admin(CityCommand cmd) => race.Apply(cmd, [], _=>true);
+        Check(Admin(new("savePlayer",0,Name:" Ervin ",Color:"#0369a1"))==null &&
+            Admin(new("savePlayer",0,Name:"ervin",Color:"#dc2626"))=="duplicatePlayer" &&
+            Admin(new("savePlayer",0,Name:"Péter",Color:"#dc2626"))==null &&
+            Admin(new("assignPlayer",0,Loco:7,Player:99))=="invalid","validate players");
+        Check(Admin(new("assignPlayer",0,Loco:7,Player:1))==null &&
+            Admin(new("assignPlayer",0,Loco:8,Player:1))==null &&
+            race.Apply(load,At(1),_=>true)==null && race.Scores.Count==0 &&
+            Admin(new("assignPlayer",0,Loco:7,Player:2))=="loadedDriver","prevent loaded handover");
+        Check(race.Apply(unload,At(2),_=>true)==null &&
+            race.Apply(back with {Wagon=3},At(1),_=>true)==null &&
+            race.Scores.Single()==new CityGame.Score(1,7,1000,2),"partial payment and free return");
+        Check(Admin(new("assignPlayer",0,Loco:7,Player:2))==null &&
+            race.Apply(load with {Site=13,Quantity=1},At(3),_=>true)==null &&
+            race.Apply(all with {Quantity=1},At(2),_=>true)==null &&
+            race.Scores[1]==new CityGame.Score(2,7,350,1) && race.Log[0].Player==2 &&
+            race.Log[0].Loco==7 && race.Revenue==1350,"new driver keeps separate score");
+        race.Advance(86400);
+        Check(race.Lost>0 && race.Log.Count==80 && race.Scores.Sum(s=>s.Revenue)==1350,
+            "shared losses and log rollover do not change scores");
+        Check(Admin(new("reset",0))==null && race.Scores.Count==0 && race.Players.Count==2 &&
+            race.Assignments[7]==2,"reset keeps roster only");
         var market = Game();
         market.Cities[1].Stock["Food"]=1;
         Check(market.Apply(load, At(1), _=>true)==null, "load before import");
@@ -103,6 +166,7 @@ internal static class CityTests
         // Older saved games hold separate lists of block IDs. The layout is authoritative.
         var savePath = Path.Combine(paths.StateRootPath, "city-economy.json");
         var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(savePath))!;
+        saved["loads"]![0]!.AsObject().Remove("wagons");
         foreach (var city in saved["cities"]!.AsArray())
         {
             var site = city!["site"]!.AsObject();
@@ -113,8 +177,49 @@ internal static class CityTests
         File.WriteAllText(savePath, saved.ToJsonString());
         var migrated = Snapshot(Runtime());
         Check(migrated.GetProperty("loads").GetArrayLength()==1 &&
+            migrated.GetProperty("loads")[0].GetProperty("wagons")[2].GetInt32()==3 &&
             migrated.GetProperty("cities")[0].GetProperty("site").GetProperty("freightTracks")[0].GetInt32()==1,
             "old game keeps cargo and restores freight tracks from layout");
+        var shared=Runtime();
+        long Revision() => Snapshot(shared).GetProperty("revision").GetInt64();
+        Check(shared.Request(new("savePlayer",Revision(),Name:"Ervin",Color:"#1d70ac")).StatusCode==200,
+            "create shared player");
+        var assign=new CityCommand("assignPlayer",Revision(),Loco:7,Player:1);
+        Check(shared.Request(assign).StatusCode==200 && shared.Request(assign).StatusCode==409,"conflicting assignment");
+        layout.SetBlock(1,"",0);
+        layout.SetBlock(2,"",7);
+        Check(shared.Request(new("start",Revision())).StatusCode==200 &&
+            shared.Request(all with {Revision=Revision()}).StatusCode==200,"shared payout");
+        var standings=Snapshot(Runtime());
+        Check(standings.GetProperty("scores")[0].GetProperty("revenue").GetInt64()==1500 &&
+            standings.GetProperty("assignments").GetProperty("7").GetInt32()==1 &&
+            standings.GetProperty("players")[0].GetProperty("name").GetString()=="Ervin","restore standings");
+        // Two trains at different platforms share the last wagon of food.
+        using var station = new TempLayout();
+        var stationPaths = new AppPaths(station.Root);
+        File.WriteAllText(Path.Combine(stationPaths.ConfigRootPath,"layout.json"),
+            layoutJson.Replace("[\"A\",\"A\"]","[\"A\",\"C\"]"));
+        var state = new HubState();
+        var stationLayout = new LayoutRuntime(stationPaths,state);
+        stationLayout.SetBlock(1,"",7);
+        stationLayout.SetBlock(3,"",8);
+        var yardServer = new CityEconomyRuntime(stationPaths,stationLayout,state,null!,NullLogger<CityEconomyRuntime>.Instance);
+        long YardRevision() => Snapshot(yardServer).GetProperty("revision").GetInt64();
+        Check(yardServer.Request(new("start",YardRevision())).StatusCode==200,"station start");
+        foreach (var address in new[]{7,8})
+            Check(yardServer.Request(load with {Revision=YardRevision(),Loco=address,Target=13}).StatusCode==200,
+                "each train takes three wagons from the same stock");
+        var last = load with {Revision=YardRevision(), Quantity=1, Wagon=4};
+        var attempts=Task.WhenAll(new[]{7,8}.Select(a=>Task.Run(()=>yardServer.Request(last with {Loco=a})))).Result;
+        var winner=(JsonElement)attempts.Single(r=>r.StatusCode==200).Body;
+        var loser=JsonSerializer.SerializeToElement(attempts.Single(r=>r.StatusCode==409).Body);
+        Check(loser.GetProperty("error").GetString()=="stale" &&
+            loser.GetProperty("snapshot").GetProperty("game").GetRawText()==winner.GetProperty("game").GetRawText() &&
+            winner.GetProperty("game").GetProperty("cities")[0].GetProperty("stock").GetProperty("Food").GetInt32()==0,
+            "only one train gets the last wagon and both see empty stock");
+        var other = attempts[0].StatusCode==409 ? 7 : 8;
+        Check(yardServer.Request(last with {Revision=YardRevision(), Loco=other}).StatusCode==409,
+            "a fresh request cannot take the missing wagon either");
         Console.WriteLine("City economy: trade, capacity, competition, synchronization and restore PASS");
     }
 }

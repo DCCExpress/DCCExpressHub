@@ -25,4 +25,17 @@ th,td{text-align:left;padding:9px 5px;border-bottom:1px solid var(--line)}th{col
 .bar span{padding:6px 0;background:#9a4329;width:30%}.bar span+span{background:#087264;width:50%}.bar span:last-child{background:#945415;width:20%}
 details{padding:10px 0;border-top:1px solid var(--line)}summary{cursor:pointer;font-weight:650}details p{padding:8px 0}
 footer{text-align:center;padding:0 0 18px}
+.setup figcaption{grid-column:1/-1;font-weight:700;color:var(--accent)}
+aside+h3{margin:20px 0 6px}
+.manifest{grid-template-columns:repeat(3,minmax(0,1fr));font-size:14px}
+.manifest strong{font-size:18px}
+.wagons{display:flex;justify-content:center;gap:4px;margin:12px auto 16px}
+.wagons i{width:21%;max-width:40px;height:20px;border:2px solid var(--ink);border-radius:3px;position:relative}
+.wagons i::after{content:"";position:absolute;inset:auto 0 -7px;height:6px;background:radial-gradient(circle at 20% 50%,var(--ink) 3px,transparent 3px),radial-gradient(circle at 80% 50%,var(--ink) 3px,transparent 3px)}
+.food{background:#e8ad41}.goods{background:#539cd7}.empty{opacity:.5}
+@media(max-width:620px){.manifest{grid-template-columns:1fr;gap:18px}.manifest strong{display:block}}
 @media(max-width:620px){.grid,figure{grid-template-columns:1fr}table{font-size:13px}th,td{padding:7px 3px}body{font-size:15px}.route{border:0}figure{gap:4px}figure strong{display:inline;font-size:18px}}
+
+.city-example{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);align-items:center;gap:18px;margin:12px 0 18px}
+.city-example svg{display:block;width:100%;max-width:320px;justify-self:center;filter:drop-shadow(0 3px 4px #10243433)}
+@media(max-width:720px){.city-example{grid-template-columns:1fr}}

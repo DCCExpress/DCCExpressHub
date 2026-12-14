@@ -1,4 +1,5 @@
-import { profiles, cargos, cargoLabel, cityText, type Town } from "@domain/cityEconomy";
+import { profiles, cargos, cargoLabel, cityText, cityDisplayKeys, type Cargo, type Town } from "@domain/cityEconomy";
+import { drawCity } from "./cityDrawing";
 import i18next from "i18next";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import type { IndustryElementDto } from "@domain/layout/layoutDto";
@@ -47,6 +48,22 @@ export class IndustryElement extends BaseElement {
   citySize = "medium";
   externalTrade = true;
   liveTown: Town | undefined;
+  cityArt = true;
+  cityStocks = true;
+  cityMood = true;
+  cityInbound = true;
+  cityMotion = true;
+  cityZoom = true;
+  liveView = true;
+  gameSeconds = 0;
+  gameRunning = false;
+  inbound: Partial<Record<Cargo,number>> = {};
+  flash = "";
+  flashUntil = 0;
+  get animating() {
+    return this.liveView && this.cityMotion && this.gameRunning && this.visible &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  }
   get profile() { return profiles.find(p => p.id === this.preset); }
   simulationEnabled = true;
   private runtimeInput: number | undefined;
@@ -233,6 +250,12 @@ export class IndustryElement extends BaseElement {
     ctx.fill();
     ctx.stroke();
 
+    if (this.profile && this.liveView) {
+      drawCity(ctx,this,w,h,options?.viewportScale ?? options?.scale ?? 1);
+      this.endDraw(ctx);
+      this.drawSelection(ctx);
+      return;
+    }
     const iconSize = Math.min(compact ? h * 0.44 : h * 0.34, w * 0.22);
     const headerHeight = compact ? h * 0.42 : h * 0.38;
     this.drawIconPath(ctx, INDUSTRY_ICONS[this.profile?.icon ?? this.preset] ?? INDUSTRY_ICONS.generic,
@@ -317,7 +340,8 @@ export class IndustryElement extends BaseElement {
     return {
       ...super.toJSON(), type: ELEMENT_TYPES.INDUSTRY,
       cardSize: this.cardSize,
-      ...(this.profile ? { citySize: this.citySize, externalTrade: this.externalTrade } : {}),
+      ...(this.profile ? { citySize: this.citySize, externalTrade: this.externalTrade,
+        cityDisplay: Object.fromEntries(cityDisplayKeys.map(key=>[key,this[key]])) } : {}),
       cityGoodsQuantity: this.cityGoodsQuantity, cityGoodsCapacity: this.cityGoodsCapacity, cityInitialGoods: this.cityInitialGoods,
       preset: this.preset, simulationEnabled: this.simulationEnabled,
       inputCargo: this.inputCargo, outputCargo: this.outputCargo,
@@ -362,6 +386,7 @@ export class IndustryElement extends BaseElement {
       if (Array.isArray(blocks)) element[key] = [...new Set(blocks.filter((name): name is string => typeof name === "string" && !!name.trim()))];
     }
     if (element.profile) {
+      for (const key of cityDisplayKeys) element[key] = data.cityDisplay?.[key] ?? true;
       const tracks = Array.isArray(data.freightTracks) ? data.freightTracks :
         [...element.loadingBlocks, ...element.unloadingBlocks];
       element.freightTracks = [...new Set(tracks.filter(name => typeof name === "string" && name.trim()))];
@@ -392,6 +417,10 @@ export class IndustryElement extends BaseElement {
         { key: "cardSize", label: tr("cardSize", "Card size"), type: "select", options: [
           { value: "compact", label: "3 × 1" }, { value: "large", label: "3 × 2" }] },
         { key: "bg", label: tr("color", "Card color"), type: "colorpicker" });
+      for (const key of cityDisplayKeys) {
+        if (key==="cityMood" && this.profile.product==="terminal") continue;
+        props.push({key,label:cityText(key),type:"checkbox"});
+      }
       return props;
     }
     return [

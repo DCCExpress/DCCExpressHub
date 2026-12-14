@@ -27,6 +27,7 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
                 var saved = JsonSerializer.Deserialize<CityGame>(File.ReadAllText(savePath), Json);
                 if (saved?.Version != 1) throw new InvalidDataException("Unknown city game format");
                 game = saved;
+                game.RestoreWagons();
                 if (game.Status == "running") game.Status = "paused";
                 game.Revision++;
             }
@@ -81,13 +82,16 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
                         reason = game.Apply(cmd, layout.BlocksForPersistence(), a =>
                             state.Locos.TryGetValue(a, out var loco) ? loco.Speed == 0 : !state.TrackPower);
                     }
-                    if (reason != null) return HubApiResponse.Error(409, new { error = reason });
+                    if (reason != null) return HubApiResponse.Error(409, new { error = reason, snapshot = Snapshot() });
                     game.Revision++;
                     dirty = true;
                     Save();
                 }
                 error = null;
-                return HubApiResponse.Ok(Snapshot());
+                var snapshot = Snapshot();
+                // Publish the exact committed response immediately, without waiting for a clock tick.
+                if (cmd != null) ws?.QueueCityEconomy(snapshot);
+                return HubApiResponse.Ok(snapshot);
             }
             catch (Exception ex)
             {

@@ -39,7 +39,7 @@ function loadIntegrity() {
     "@domain/signalLogic": { validateSignalLogicDocument: () => [] },
     "@domain/layout/elementTypes": { ELEMENT_TYPES },
     "@/models/editor/core/LayoutView": { isTurnoutElement: () => false },
-    "../models/editor/elements/TrackTurnoutDoubleElement": { default: TrackTurnoutDoubleElement },
+    "../models/editor/elements/TrackTurnoutDoubleElement": { __esModule: true, default: TrackTurnoutDoubleElement },
     "../models/editor/elements/TrackTurnoutThreeWayElement": { TrackTurnoutThreeWayElement },
     "../models/editor/elements/TrackSignalElement": { TrackSignalElement },
     "../models/editor/elements/TrackLevelCrossingElement": { TrackLevelCrossingElement },

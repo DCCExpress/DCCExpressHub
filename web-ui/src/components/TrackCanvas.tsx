@@ -656,6 +656,7 @@ export default function TrackCanvas({
         );
 
       const needsBlinkRedraw =
+        elements.some(element => element instanceof IndustryElement && element.animating) ||
         EmergencyButtonElement.emergencyActive && elements.some(element => element instanceof EmergencyButtonElement) ||
         hasMovingMovementBlockRuntime() ||
         hasTrainTrackingPredictions() ||

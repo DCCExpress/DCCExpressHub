@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { ActionIcon, Tooltip, Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import { ActionIcon, Tooltip, Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, Stack, Text } from "@mantine/core";
 import { IconHelpCircle, IconBuildingCommunity, IconPackage, IconTrain, IconChartBar, IconWorld, IconRefresh, IconPlayerPlay, IconPlayerPause, IconPlayerStop, IconArrowRight, IconPlant2, IconGasStation } from "@tabler/icons-react";
-import { cityText as t, cargoLabel, transferSites, chooseTransferSite, type BlockTransfer, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
+import { cityText as t, cargoLabel, groupOffers, transferSites, chooseTransferSite, type BlockTransfer, cargos, incoming, offers, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
 import { wsClient } from "../services/wsClient";
+import { useCommandCenter } from "@/context/CommandCenterContext";
+import { canUnloadLot, latestCitySnapshot } from "@domain/cityEconomy";
 import type { Loco } from "@domain/types";
 import LocoImage from "./loco/LocoImage";
+import FreightDock from "./FreightDock";
+import CityTrain from "./CityTrain";
+import CityRace, { DriverName, TrainScore } from "./CityRace";
+import { IconTrophy } from "@tabler/icons-react";
+import { Switch } from "@mantine/core";
+import { useLocalStorage } from "@mantine/hooks";
 import AppModal from "./common/AppModal";
 import LegacyEconomy from "./EconomyPanel";
 import "./cityPanel.css";
@@ -22,27 +30,7 @@ const money = (n: number) => n.toLocaleString("hu-HU") + " Ft";
 const clock = (n: number) => [Math.floor(n/3600), Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,"0")).join(":");
 const title = (town: Town) => t(profiles.find(p=>p.product===town.site.product)?.id ?? "");
 const used = (g: Game, n: number) => g.loads.reduce((sum,l)=>sum+(l.loco===n ? l.quantity : 0),0);
-const incoming = (g: Game, town: Town, c: Cargo) => g.loads.reduce((sum,l)=>sum+(l.target===town.site.id && l.cargo===c ? l.quantity : 0),0);
-
-export function offers(g: Game) {
-  const rows = [];
-  for (const from of g.cities) for (const to of g.cities) {
-    if (from === to || !from.site.freightTracks.length || !to.site.freightTracks.length || from.site.terminal && to.site.terminal) continue;
-    for (const cargo of cargos) {
-      if (!from.site.terminal && from.site.product !== cargo || to.site.product === cargo) continue;
-      const available = from.site.terminal ? 40 : from.stock[cargo] ?? 0;
-      const room = to.site.terminal ? 40 : to.site.capacity - (to.stock[cargo] ?? to.site.capacity) - incoming(g,to,cargo);
-      const max = Math.min(available, room);
-      if (max < 1) continue;
-      const deadline = Math.min(from.deadlines[cargo] ?? Infinity,to.deadlines[cargo] ?? Infinity);
-      const external = from.site.terminal || to.site.terminal;
-      const price = rate[cargo] * (external ? .7 : 1);
-      const priority = (Number.isFinite(deadline) ? 100 : 0) + room / to.site.capacity - (external ? 10 : 0);
-      rows.push({from,to,cargo,max,price,deadline,priority});
-    }
-  }
-  return rows.sort((a,b)=>a.deadline-b.deadline || b.priority-a.priority);
-}
+export { offers };
 
 function Stock({town,g}: {town:Town;g:Game}) {
   if (town.site.terminal) return <Text size="sm" c="dimmed">{t("terminalHint")}</Text>;
@@ -76,6 +64,9 @@ function Capacity({initial,min,onSave}: {initial:number;min:number;onSave:(n:num
 }
 
 export default function CityPanel(props: Props) {
+  const [liveView,setLiveView]=useLocalStorage({key:"city.liveView",defaultValue:true});
+  const [wagonView,setWagonView]=useLocalStorage({key:"city.wagonView",defaultValue:true});
+  const previousGame=useRef<Game | undefined>(undefined);
   const elements = props.layout.getAllElements().filter((e):e is IndustryElement=>e instanceof IndustryElement);
   const old = elements.some(e=>!e.profile);
   const clicked = elements.find(e=>e.id===props.industryId);
@@ -86,25 +77,46 @@ export default function CityPanel(props: Props) {
   const [classic,setClassic] = useState(false);
   const [selected,select] = useState<number|null>(null);
   const [view,setView] = useState("cities");
+  const trackPower=useCommandCenter().powerInfo?.trackVoltageOn;
+  const [,refreshTrains]=useState(0);
+  useEffect(()=>{
+    if(view!=="trains" || !props.host) return;
+    const update=()=>refreshTrains(n=>n+1);
+    const offSpeed=wsClient.on("locoState",update);
+    const offBlock=wsClient.on("blockStateChanged",update);
+    const offStatus=wsClient.subscribeStatus(update);
+    return ()=>{offSpeed();offBlock();offStatus();};
+  },[view,props.host]);
   const [loco,choose] = useState<string|null>(null);
-  const [quantity,amount] = useState<number|string>(4);
   const [confirm,ask] = useState(false);
   const [snapshot,setSnapshot] = useState<CitySnapshot>();
   const [error,setError] = useState("");
+  const [receipt,setReceipt] = useState("");
   const [busy,setBusy] = useState(false);
   const sending = useRef(false);
+  const lastUpdate=useRef(0);
+  const refreshing=useRef(false);
+  const [delayed,setDelayed]=useState(false);
   const receive = useCallback((next:CitySnapshot)=>{
-    setSnapshot(old=>old && old.instance===next.instance && old.sequence>=next.sequence ? old : next);
+    lastUpdate.current=Date.now();
+    setDelayed(false);
+    setError(e=>e==="offline" ? "" : e);
+    setSnapshot(old=>latestCitySnapshot(old,next));
   },[]);
   const refresh = useCallback(async()=>{
+    if(refreshing.current) return;
+    refreshing.current=true;
+    const started=Date.now();
+    const controller=new AbortController();
+    const timeout=window.setTimeout(()=>controller.abort(),5000);
     try {
-      const r=await fetch("/api/city-economy",{cache:"no-store"});
+      const r=await fetch("/api/city-economy",{cache:"no-store",signal:controller.signal});
       if(!r.ok) throw Error();
       const next = await r.json();
       if (!next?.game) throw Error();
       receive(next);
-      setError(e=>e==="offline" ? "" : e);
-    } catch { setError("offline"); }
+    } catch { if(lastUpdate.current<=started) setError("offline"); }
+    finally {window.clearTimeout(timeout);refreshing.current=false;}
   },[receive]);
   useEffect(()=>{
     void refresh();
@@ -113,13 +125,25 @@ export default function CityPanel(props: Props) {
     return ()=>{off();window.clearInterval(timer);};
   },[refresh,receive]);
   const transfer=props.transfer;
+  const dockOpen=!!transfer || !!clicked?.profile || selected!==null;
+  useEffect(()=>{
+    if(!dockOpen) return;
+    const sync=()=>{
+      const age=Date.now()-lastUpdate.current;
+      setDelayed(age>3500);
+      if(age>1500 || !wsClient.isConnected()) void refresh();
+    };
+    void refresh();
+    const timer=window.setInterval(sync,1000);
+    window.addEventListener("focus",sync);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",sync);};
+  },[dockOpen,refresh]);
   useEffect(()=>{
     if (!transfer) return;
+    setReceipt("");
     select(null);
     setError("");
-    amount(4);
-    void refresh();
-  },[transfer,refresh]);
+  },[transfer]);
   const g=snapshot?.game;
   const sites=transfer && g ? transferSites(g.cities,transfer.blockId) : [];
   const transferTown=transfer && g ? chooseTransferSite(sites,g.loads,transfer.address,selected) : undefined;
@@ -133,20 +157,56 @@ export default function CityPanel(props: Props) {
     let changed=false;
     for(const el of props.layout.getAllElements()) if (el instanceof IndustryElement && el.profile) {
       const town=g.cities.find(c=>c.site.id===el.id);
+      if(el.liveView!==liveView) { el.liveView=liveView; changed=true; }
+      if(previousGame.current!==g || el.liveTown!==town) {
+        const prev=previousGame.current;
+        const old=el.liveTown;
+        el.gameSeconds=g.seconds;
+        el.gameRunning=!!town && g.status==="running";
+        el.inbound={};
+        if(town) for(const cargo of cargos) el.inbound[cargo]=incoming(g,town,cargo);
+        if(prev && town && old && el.animating && g.seconds>=prev.seconds) {
+          const product=town.site.product;
+          const made=product==="terminal" ? 0 : (town.stock[product]??0)-(old.stock[product]??0);
+          const entry=g.log[0];
+          const paid=entry?.kind==="delivery" && entry.city===town.site.name && g.revenue>prev.revenue &&
+            g.cities.filter(c=>c.site.name===entry.city).length===1;
+          if(paid || made>0) {
+            el.flash=paid ? "+"+money(entry.value) : "+"+made+" "+t(product);
+            el.flashUntil=Date.now()+2100;
+          }
+        }
+      }
       if(el.liveTown!==town) { el.liveTown=town; changed=true; }
     }
+    previousGame.current=g;
     if(changed) props.invalidate();
-  },[g,props.layout,props.invalidate]);
+  },[g,props.layout,props.invalidate,liveView]);
   const send = async (command:Command)=>{
-    if(!g || sending.current) return;
+    if(!g || sending.current) return false;
     sending.current=true; setBusy(true); setError("");
     try {
       const r=await fetch("/api/city-economy",{method:"POST",headers:{"Content-Type":"application/json"},
         body: JSON.stringify({...command,revision:g.revision})});
       const data=await r.json();
-      if(r.ok) receive(data);
-      else {setError(data.error ?? "invalid"); void refresh();}
-    } catch {setError("offline");}
+      if(r.ok) {
+        receive(data);
+        if(command.loco && command.quantity && ["load","unload","unloadAll","returnCargo"].includes(command.action)) {
+          const loading=command.action==="load";
+          const destination=g.cities.find(c=>c.site.id===(loading ? command.target : command.site));
+          const free=(data.game.capacities[command.loco]??4)-used(data.game,command.loco);
+          setReceipt([t(command.action), "#"+command.loco, command.quantity+" "+(command.cargo?t(command.cargo):t("wagons"))+" → "+destination?.site.name,
+            ...(!loading && command.action!=="returnCargo" ? ["+"+money(data.game.revenue-g.revenue)] : []), t("available")+" · "+free+" "+t("wagons")].join(" · "));
+        }
+      }
+      else {
+        setReceipt("");
+        if(data.snapshot?.game) receive(data.snapshot);
+        else void refresh();
+        setError(data.error ?? "invalid");
+      }
+      return r.ok;
+    } catch {setReceipt("");setError("offline");return false;}
     finally {sending.current=false;setBusy(false);}
   };
   const host=props.host;
@@ -169,7 +229,7 @@ export default function CityPanel(props: Props) {
     const engine=props.locos.find(l=>l.address===a);
     const block=transfer?.address===a ? platform : blocks.find(b=>b.locoAddress===a);
     return <Group gap="xs" wrap="nowrap">
-      <LocoImage locoId={engine?.id ?? ""} locoAddress={a} image={engine?.image} name={engine?.name} width={76} height={34}/>
+      {!wagonView && <LocoImage locoId={engine?.id ?? ""} locoAddress={a} image={engine?.image} name={engine?.name} width={76} height={34}/>}
       <div style={{flex:1,minWidth:0}}>
         <Text size="sm" fw={700} truncate>{engine?.name || t("loco")} · #{a}</Text>
         <Text size="xs" c="dimmed" truncate>{block?.name || "—"}</Text>
@@ -178,21 +238,21 @@ export default function CityPanel(props: Props) {
     </Group>;
   };
   const latest=g.log[0];
+  const train=(a:number)=>wagonView && <CityTrain key={a} game={g} address={a} engine={props.locos.find(l=>l.address===a)}/>;
   const rail=g.delivered+g.imported+g.exported;
   const share=rail ? Math.round(1000*g.delivered/rail)/10+"%" : "—";
   const running=g.status==="running";
-  const addresses=[...new Set([...blocks.map(b=>b.locoAddress),...g.loads.map(l=>l.loco)])].filter(a=>a>0);
+  const addresses=[...new Set([...blocks.map(b=>b.locoAddress),...g.loads.map(l=>l.loco),
+    ...Object.keys(g.assignments??{}).map(Number),...(g.scores??[]).map(s=>s.loco)])].filter(a=>a>0);
   const at=(ids:number[],n:number)=>transfer
     ? !departed && transfer.address===n && ids.includes(transfer.blockId)
     : blocks.some(b=>ids.includes(b.id)&&b.locoAddress===n);
   const local=town ? addresses.filter(n=>at(town.site.freightTracks,n)) : [];
   const address=transfer ? transfer.address : local.includes(Number(loco)) ? Number(loco) : local[0] ?? 0;
-  const free=(g.capacities[address] ?? 4)-used(g,address);
   const rows=offers(g);
-  const amountFor=(max:number)=>Math.max(0, Math.min(Number(quantity)||0,max));
   const banner=(error || snapshot.error) && <Alert color="red" radius="md" withCloseButton onClose={()=>setError("")}>{t(error || snapshot.error || "")}</Alert>;
-  const open=(id:number)=>{choose(null);select(id);setError("");};
-  const close=()=>{select(null);choose(null);setError("");props.onCloseIndustry();};
+  const open=(id:number)=>{setReceipt("");choose(null);select(id);setError("");};
+  const close=()=>{select(null);choose(null);setError("");setReceipt("");props.onCloseIndustry();};
   const controls=<Group gap={5} wrap="wrap">
     <Button size="compact-sm" color={running?"yellow":"teal"} disabled={busy}
       leftSection={running?<IconPlayerPause size={13}/>:<IconPlayerPlay size={13}/>}
@@ -201,24 +261,37 @@ export default function CityPanel(props: Props) {
     <SegmentedControl size="xs" aria-label={t("speed")} value={String(g.speed)} data={[1,5,15,60].map(n=>({label:n+"×",value:String(n)}))}
       onChange={v=>void send({action:"speed",quantity:Number(v)})}/>
   </Group>;
-  const traffic=(row:typeof rows[number], inDialog=false)=>{
+  const traffic=(row:typeof rows[number])=>{
     const {from,to,cargo,max,price,deadline}=row;
-    const qty=amountFor(Math.min(max,free));
-    const quote=inDialog ? qty*price : max*price;
-    const Icon=icons[cargo];
     return <div className="ce-route" key={from.site.id+"-"+to.site.id+"-"+cargo}>
       <Group gap={6} align="center">
-        <Icon size={17}/><Text size="sm" fw={700}>{!inDialog && <>{from.site.name} </>}→ {to.site.name}</Text>
+        <IconArrowRight size={17}/><Text size="sm" fw={700}>{to.site.name}</Text>
         {Number.isFinite(deadline) && <Badge size="xs" color="red">{clock(deadline-g.seconds)}</Badge>}
       </Group>
       <Group justify="space-between" gap={6}>
-        <Text size="xs" c="dimmed">{cargoLabel(cargo, "out")} · {max} {t("wagons")} · {money(price)}/{t("wagons")}</Text>
-        {inDialog ? <Button size="compact-sm" color="teal" disabled={!running||busy||!qty||!at(from.site.freightTracks,address)}
-          onClick={()=>void send({action:"load",site:from.site.id,loco:address,target:to.site.id,cargo,quantity:qty})}>{t("load")} · {qty} · {money(quote)}</Button>
-        : <Button size="compact-xs" variant="light" onClick={()=>open(from.site.id)}>{t("open")}</Button>}
+        <Text size="xs" c="dimmed">{t("routeLimit")} {max} {t("wagons")} · {money(price)}/{t("wagons")}</Text>
+        <Button size="compact-xs" variant="light" onClick={()=>open(from.site.id)}>{t("open")}</Button>
       </Group>
     </div>;
   };
+  const offerList=(items:typeof rows)=>groupOffers(items).map(group=>{
+    const {from,cargo}=group[0]!;
+    const Icon=icons[cargo];
+    const shared=!from.site.terminal && group.length>1;
+    return <Card key={from.site.id+"-"+cargo} withBorder radius="md" p="sm">
+      <Stack gap={6}>
+        <Text size="sm" fw={700}>{from.site.name}</Text>
+        <Group gap={6}>
+          <Icon size={17}/><Text size="sm" fw={700}>{cargoLabel(cargo,"out")}</Text>
+          {!from.site.terminal && <Text size="sm" fw={700} c={color[cargo]}>
+            {t(shared?"sharedStock":"available")} · {from.stock[cargo]} {t("wagons")}
+          </Text>}
+        </Group>
+        {shared && <Text size="xs">{t("sharedHint")}</Text>}
+        {group.map(traffic)}
+      </Stack>
+    </Card>;
+  });
   const header=(c:Town)=>{
     const Icon=icons[c.site.product];
     return <Group gap="xs" wrap="nowrap">
@@ -227,7 +300,7 @@ export default function CityPanel(props: Props) {
       {!c.site.terminal && <Badge color={c.satisfaction>=60?"teal":"orange"} variant="light" title={t("satisfaction")}>{c.satisfaction}%</Badge>}
     </Group>;
   };
-  const tabs=[["cities",IconBuildingCommunity],["freight",IconPackage],["trains",IconTrain],["stats",IconChartBar]] as const;
+  const tabs=[["cities",IconBuildingCommunity],["freight",IconPackage],["trains",IconTrain],["race",IconTrophy],["stats",IconChartBar]] as const;
   const panel=<Stack className="ce" p="xs" gap="sm">
     <div className="ce-head">
       <Group justify="space-between" gap={4}><Group gap={4} wrap="nowrap">
@@ -244,6 +317,11 @@ export default function CityPanel(props: Props) {
       {controls}
     </div>
     {banner}
+    {view==="trains" && !town && receipt && <Alert color="teal" role="status" p="xs" withCloseButton onClose={()=>setReceipt("")}>{receipt}</Alert>}
+    <Group gap="xs">
+      <Switch size="xs" label={t("cityView")} checked={liveView} onChange={e=>setLiveView(e.currentTarget.checked)}/>
+      <Switch size="xs" label={t("wagonView")} checked={wagonView} onChange={e=>setWagonView(e.currentTarget.checked)}/>
+    </Group>
     <div className="ce-nav">{tabs.map(([key,Icon])=><button type="button" aria-pressed={key===view} key={key} onClick={()=>setView(key)}><Icon size={18}/>{t(key)}</button>)}</div>
     {g.cities.length<2 && <Alert color="blue">{t("setup")}</Alert>}
     {view==="cities" && g.cities.length>1 && <Text size="xs" c="dimmed">{t("carrierTip")}</Text>}
@@ -262,23 +340,36 @@ export default function CityPanel(props: Props) {
         {!c.site.freightTracks.length && <Text size="xs" c="orange">{t("noBlocks")}</Text>}
         <Button size="xs" variant="light" color={color[c.site.product]} rightSection={<IconArrowRight size={14}/>} onClick={()=>open(c.site.id)}>{t("open")}</Button></Stack>
       </Card>)}
-    {view==="freight" && <>{rows.length ? rows.map(row=>traffic(row)) : <Text size="sm">{t("noOffers")}</Text>}<Text size="xs" c="dimmed">{t("rules")}</Text></>}
+    {view==="freight" && <>{rows.length ? offerList(rows) : <Text size="sm">{t("noOffers")}</Text>}<Text size="xs" c="dimmed">{t("rules")}</Text></>}
+    {view==="race" && <CityRace game={g} busy={busy} send={send} locos={props.locos} addresses={addresses}/>}
     {view==="trains" && (addresses.length ? addresses.map(a=>
       <Card withBorder radius="md" p="sm" key={a}><Stack gap={8}>
         {trainHeader(a)}
+        {g.scores && <TrainScore game={g} address={a}/>}
+        {train(a)}
         {!used(g,a) && <Text size="sm" c="dimmed">{t("empty")}</Text>}
         {g.loads.filter(l=>l.loco===a).map((l,i)=>{
           const destination=city(l.target);
           const CargoIcon=icons[l.cargo];
+          const ready=()=>wsClient.isConnected() && !snapshot.error && error!=="offline" &&
+            canUnloadLot(g,l,blocks,wsClient.getLatestLocoState(a)?.speed,trackPower);
           return <div key={i} className="ce-route">
             <Group gap={6} wrap="nowrap">
               <CargoIcon size={16}/>
               <Text size="sm" fw={600}>{l.quantity} × {cargoLabel(l.cargo, "out")} {name(l.target)}</Text>
             </Group>
-            <Text size="xs" c="dimmed">{t("freightTracks")} · {blockNames(destination?.site.freightTracks ?? [])}</Text>
+            <Group gap={6} justify="space-between">
+              <Text size="xs" c="dimmed">{t("freightTracks")} · {blockNames(destination?.site.freightTracks ?? [])}</Text>
+              {ready() && <Button size="compact-sm" color="teal" disabled={busy}
+                onClick={()=>{
+                  if(ready()) void send({action:"unload",site:l.target,target:l.source,loco:a,cargo:l.cargo,quantity:l.quantity});
+                }}>
+                {t("unload")} · +{money(l.quantity*l.rate)}
+              </Button>}
+            </Group>
           </div>;
         })}
-        <Capacity initial={g.capacities[a]??4} min={used(g,a)} onSave={n=>void send({action:"capacity",loco:a,quantity:n})}/>
+        <Capacity initial={g.capacities[a]??4} min={Math.max(used(g,a),...g.loads.filter(l=>l.loco===a).flatMap(l=>l.wagons??[]))} onSave={n=>void send({action:"capacity",loco:a,quantity:n})}/>
       </Stack></Card>) : <Text size="sm">{t("noTrain")}</Text>)}
     {view==="stats" && <>
       <Progress.Root size={10}>{[g.delivered,g.imported,g.exported].map((v,i)=><Progress.Section key={i} value={rail?100*v/rail:0} color={["teal","orange","red"][i]!}/>)}</Progress.Root>
@@ -288,19 +379,24 @@ export default function CityPanel(props: Props) {
       <Text fw={700} size="sm">{t("log")}</Text>
       {!g.log.length && <Text c="dimmed" size="sm">{t("noData")}</Text>}
       {g.log.map((e,i)=><div className="ce-route" key={i}>
+        {!!e.loco && <Group gap={6}><Text size="xs">#{e.loco}</Text><DriverName player={g.players?.find(p=>p.id===e.player)}/></Group>}
         <Group gap={5} justify="space-between"><Text fw={700} size="sm">{e.city}</Text><Text size="xs" c={e.kind==="delivery"?"teal":"red"}>{e.kind==="delivery"?"+":"−"}{money(e.value)}</Text></Group>
         <Text c="dimmed" size="xs">{clock(e.time)} · {t(e.kind)} · {e.quantity} × {cargoLabel(e.cargo, e.kind === "export" ? "out" : "in")}</Text></div>)}
     </>}
     <Group justify="space-between" gap={4}><Button size="compact-xs" variant="subtle" leftSection={<IconRefresh size={13}/>} onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button>
       <Button size="compact-xs" color="red" variant="subtle" onClick={()=>ask(true)}>{t("reset")}</Button>{legacySwitch}</Group>
   </Stack>;
-  const unloadable=g.loads.filter(l=>l.loco===address && l.target===town?.site.id);
-  const localRows=rows.filter(r=>r.from===town);
   return <>
     {legacy}
     {host && createPortal(legacyView ? legacySwitch : panel,host)}
-    <AppModal opened={!!transfer || !!town || !!clicked?.profile} onClose={close} title={t(transfer ? "transfer" : "economy")} size="lg" draggable>
-      {transfer && trainHeader(transfer.address)}
+    <AppModal opened={!!transfer || !!town || !!clicked?.profile} onClose={close} title={t("transfer")} size="min(980px, 96vw)" draggable
+      yOffset="3dvh" centered={false}
+      styles={{
+        inner:{overflow:"hidden",willChange:"auto"},
+        content:{display:"flex",flexDirection:"column",overflow:"hidden",maxHeight:"94dvh"},
+        header:{flexShrink:0},
+        body:{minHeight:0,overflowY:"auto",scrollbarGutter:"stable",overscrollBehavior:"contain"}
+      }}>
       {transfer && sites.length>1 && !departed && <Select my="sm" label={t("transferSite")} allowDeselect={false}
         value={String(town?.site.id)} data={sites.map(c=>({value:String(c.site.id),label:c.site.name}))}
         onChange={v=>{select(Number(v));setError("");}}/>}
@@ -310,46 +406,25 @@ export default function CityPanel(props: Props) {
        !town ? <Alert>{t(clicked?.simulationEnabled === false ? "cityDisabled" : snapshot.error || "saveLayout")}<Button ml="xs" size="xs" onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button></Alert> :
         <Stack className="ce" gap="md">
           {header(town)}
+          <Group gap={6}>
+            <Badge color={delayed || error==="offline" || snapshot.error?"orange":"teal"} variant="light">
+              {t(error==="offline"?"offline":snapshot.error || (delayed?"syncStock":"liveStock"))}
+            </Badge>
+            <Text size="xs" role="status" c={receipt?"teal":"dimmed"} style={{flex:"1 1 240px",minWidth:0}}>
+              {receipt || t("sharedYard")}
+            </Text>
+          </Group>
+          {!!address && !!g.players?.length && <DriverName player={g.players.find(p=>p.id===g.assignments?.[address])}/>}
           {!transfer && Object.keys(town.deadlines).length>0 && <Alert color="orange" variant="light" radius="md">{t("carrierTip")}</Alert>}
           {banner}
-          {!transfer && <SimpleGrid cols={{base:1,sm:2}} spacing="sm">
-            <Card radius="md" p="sm" withBorder><Stock town={town} g={g}/></Card>
-            <Card radius="md" p="sm" withBorder>
-              <Text c="dimmed" size="xs">{t("freightTracks")}</Text><Text size="sm" fw={700}>{blockNames(town.site.freightTracks)}</Text>
-            </Card>
-          </SimpleGrid>}
           {!running && controls}
-          <Text size="xs" c="dimmed">{t("routeTip")}</Text>
-          {!address ? <Alert color="blue">{t("noTrain")}</Alert> :
-            <div className="ce-train">
-              <Group grow align="end">
-                {!transfer && <Select label={t("loco")} value={String(address)} onChange={choose} allowDeselect={false}
-                  data={local.map(a=>({value:String(a),label:"#"+a+" · "+(blocks.find(b=>b.locoAddress===a)?.name??"")}))}/>}
-                <NumberInput label={t("amount")} min={1} max={40} allowDecimal={false} value={quantity} onChange={amount}/>
-              </Group>
-              <Group mt="xs" gap="xs">
-                {!transfer && <><IconTrain size={18}/><Text size="sm" fw={700}>{used(g,address)} / {g.capacities[address]??4}</Text></>}
-                {g.loads.filter(l=>l.loco===address).map((l,i)=><Badge key={i} variant="light" color={color[l.cargo]}>{l.quantity} × {l.target === town.site.id ? <>{cargoLabel(l.cargo, "in")} {name(l.source)}</> : <>{cargoLabel(l.cargo, "out")} {name(l.target)}</>}</Badge>)}
-              </Group>
-            </div>}
-          {!!address && <Stack gap={6}>
-            <Text size="sm" fw={800}>{t("unload")}</Text>
-            {!unloadable.length && <Text size="sm" c="dimmed">{t("noCargo")}</Text>}
-            {unloadable.map((l,i)=>{
-              const qty=amountFor(l.quantity);
-              return <Group key={i} className="ce-route" justify="space-between">
-                <Text fw={700} size="sm">{cargoLabel(l.cargo, "in")} {name(l.source)}</Text>
-                <Button color="teal" size="xs" disabled={busy||!running||!qty||!at(town.site.freightTracks,address)}
-                  onClick={()=>void send({action:"unload",site:town.site.id,loco:address,target:l.source,cargo:l.cargo,quantity:qty})}>
-                  {t("unload")} · {qty} · +{money(qty*l.rate)}
-                </Button>
-              </Group>;
-            })}
-          </Stack>}
-          <Stack gap={6}>
-            <Text size="sm" fw={800}>{unloadable.length?t("return"):t("load")}</Text>
-            {localRows.length ? localRows.map(row=>traffic(row,true)) : <Text size="sm" c="dimmed">{t("noOffers")}</Text>}
-          </Stack>
+          {!address && <Alert color="blue">{t("noTrain")}</Alert>}
+          {!transfer && local.length>1 && <Select label={t("loco")} value={String(address)} onChange={choose} allowDeselect={false}
+            data={local.map(a=>({value:String(a),label:"#"+a+" · "+(blocks.find(b=>b.locoAddress===a)?.name??"")}))}/>}
+          <FreightDock key={snapshot.instance+"-"+town.site.id+"-"+address} game={g} town={town}
+            engine={props.locos.find(l=>l.address===address)} address={address} tracks={blockNames}
+            block={(transfer?platform:blocks.find(b=>b.locoAddress===address))?.name??"—"}
+            showTrain={wagonView} busy={busy || delayed || error==="offline" || !!snapshot.error} send={send}/>
         </Stack>}
     </AppModal>
     <AppModal opened={helpOpen} onClose={()=>setHelpOpen(false)} size="min(1100px, 96vw)"

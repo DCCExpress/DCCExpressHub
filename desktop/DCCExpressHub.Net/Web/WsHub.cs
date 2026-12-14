@@ -544,6 +544,9 @@ public sealed class WsHub
         }, resyncOnDrop: false);
     }
 
+    internal void QueueCityEconomy(JsonElement snapshot) =>
+        QueueStateBroadcast("cityEconomy", snapshot, resyncOnDrop: false);
+
     private void QueueStateBroadcast(
         string type,
         object data,

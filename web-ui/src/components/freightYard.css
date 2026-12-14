@@ -1,0 +1,24 @@
+.yard-mode{display:flex;gap:4px;padding:4px;background:var(--edge);border-radius:11px;width:fit-content;margin-bottom:10px}
+.yard-mode button,.yard button[data-yard],.yard select{color:inherit;background:transparent;font:600 13px system-ui;border:0;border-radius:8px;cursor:pointer;padding:7px 12px}
+.yard-mode button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 5px #0001}
+.yard select{background:var(--paper);border:1px solid var(--edge);max-width:100%;min-width:0}
+.yard .yard-bay{padding:12px 16px;margin:0 0 10px;background:linear-gradient(115deg, var(--wash), var(--paper))}
+.yard .yard-bay h3{margin:0}
+.yard-row{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;margin:10px 0;gap:6px}
+.yard-boxes{display:flex;flex-wrap:wrap;gap:6px}
+.yard button[data-yard],.yard-empty,.yard-stored{width:44px;height:44px;padding:0;display:grid;place-items:center;background:var(--paper);border:1.5px dashed #829aa8;color:#8195a2;font-size:19px}
+.yard-stored{opacity:.63;border-radius:8px;border:1px solid var(--edge)}
+.yard-crate{display:grid;place-items:center;width:34px;height:32px;box-sizing:border-box;border:2px solid #14273855;border-radius:5px;color:white;box-shadow:inset 0 4px #ffffff42,inset 0 -4px #12243536,0 2px 3px #001c3222}
+.yc-Goods{background:#386fc1}.yc-Fuel{background:#c4691f}.yc-Food{background:#13846b}
+.yard button,.yard select{touch-action:manipulation;min-height:44px}
+.yard-empty{border-radius:8px}
+.yard button.yard-source{border-bottom:3px solid #5ae1c2}
+.yard button.yard-return{border-bottom:3px solid #e6a544}
+.yard .yard-return-tip{display:block;color:var(--mantine-color-yellow-text)}
+.yard button:enabled:active{background:#3bc5ac44}
+.yard button:disabled{cursor:default}
+@media(max-width:620px){.yard-row{grid-template-columns:1fr}.yard-row>div:first-child{display:flex;gap:8px}.yard .yard-bay{padding:10px}.yard-boxes{gap:4px}.yard button[data-yard],.yard-empty,.yard-stored{width:44px}}
+.yard-demand{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.yard-demand b[data-demand=urgent]{color:var(--mantine-color-red-text)}
+.yard-demand b[data-demand=highDemand]{color:var(--mantine-color-orange-text)}
+.yard-demand strong{color:var(--sea)}

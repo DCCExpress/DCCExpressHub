@@ -234,6 +234,7 @@ export function drawScene(
   }
 
   const options: DrawOptions = {
+    viewportScale: view.scale,
     showOccupancySensorAddress: settings.showOccupacySensorAddress,
     showSensorAddress: settings.showSensorAddress,
     showTurnoutAddress: settings.showTurnoutAddress,
