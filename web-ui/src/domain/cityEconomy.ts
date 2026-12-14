@@ -20,6 +20,12 @@ export type CitySite = {
 };
 export type Town = { site: CitySite; stock: Partial<Record<Cargo, number>>;
   deadlines: Partial<Record<Cargo, number>>; satisfaction: number };
+export type BlockTransfer = { blockId: number; address: number };
+
+export function transferSites(cities: Town[], blockId: number) {
+  return cities.filter(({site}) => site.loading.includes(blockId) || site.unloading.includes(blockId));
+}
+
 export type Lot = { loco: number; source: number; target: number; cargo: Cargo; quantity: number; rate: number };
 export type Game = {
   revision: number; status: "running" | "stopped" | "paused"; seconds: number; speed: number;
@@ -60,6 +66,10 @@ const labels: Record<string, [string,string,string]> = {
   clock: ["Játékidő","Game time","Spielzeit"], speed: ["Játéksebesség","Game speed","Spieltempo"],
   empty: ["Üres szerelvény","Empty train","Leerzug"], noCargo: ["Nincs ide címzett rakomány.","No freight for this stop.","Keine Fracht für dieses Ziel."],
   noOffers: ["Most nincs szabad fuvar.","No freight available now.","Zurzeit keine Fracht verfügbar."],
+  transfer: ["Rakodás", "Load / unload", "Be- und Entladen"],
+  noSite: ["Ehhez a blokkhoz nincs rakodóhely rendelve. A város tulajdonságainál válaszd ki a blokkot, majd mentsd a pályát.", "No transfer site here. Assign this block in city properties and save the layout.", "Kein Ladeort. Block in den Stadteigenschaften zuweisen und Plan speichern."],
+  departed: ["A mozdony már nincs ebben a blokkban.", "The locomotive is no longer in this block.", "Die Lok ist nicht mehr in diesem Block."],
+  transferSite: ["Rakodóhely", "Transfer site", "Ladeort"],
   noTrain: ["Állj meg a kijelölt rakodóvágányon.","Stop on a designated transfer track.","Am vorgesehenen Ladegleis anhalten."],
   saveLayout: ["Ez a város még nincs a szerver mentett pályáján. Mentsd a pályát, majd frissíts.","This city is missing from the saved server layout. Save the layout and refresh.","Diese Stadt fehlt im gespeicherten Gleisplan. Plan speichern und aktualisieren."],
   cityDisabled: ["Kapcsold be a szimulációt a város tulajdonságainál, majd mentsd a pályát.","Enable simulation in city properties and save the layout.","Simulation in den Stadteigenschaften aktivieren und Plan speichern."],

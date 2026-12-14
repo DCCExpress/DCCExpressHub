@@ -95,6 +95,7 @@ import {
 export default function TrackCanvas({
   editMode = false,
   onIndustryClick,
+  onTransfer,
   onBlockSelectionChange,
   cancelBlockSelectionCounter = 0,
   emergencyStopActive = false,
@@ -1695,6 +1696,7 @@ export default function TrackCanvas({
       />
 
       <TrackCanvasBlockLocoPicker
+        onTransfer={onTransfer}
         opened={locoPickerOpen}
         locos={locos}
         selectedBlock={selectedBlock}

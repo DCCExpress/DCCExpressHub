@@ -2,16 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Alert, Badge, Button, Card, Group, NumberInput, Progress, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconBuildingCommunity, IconPackage, IconTrain, IconChartBar, IconWorld, IconRefresh, IconPlayerPlay, IconPlayerPause, IconPlayerStop, IconArrowRight, IconPlant2, IconGasStation } from "@tabler/icons-react";
-import { cityText as t, cargoLabel, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
+import { cityText as t, cargoLabel, transferSites, type BlockTransfer, cargos, rate, profiles, type Cargo, type CitySnapshot, type Town, type Game } from "@domain/cityEconomy";
 import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
 import { wsClient } from "../services/wsClient";
+import type { Loco } from "@domain/types";
+import LocoImage from "./loco/LocoImage";
 import AppModal from "./common/AppModal";
 import LegacyEconomy from "./EconomyPanel";
 import "./cityPanel.css";
 
-type Props = { layout: LayoutView; invalidate: () => void; host: HTMLDivElement | null; industryId: number | null; onCloseIndustry: () => void };
+type Props = { transfer: BlockTransfer | null; locos: Loco[]; layout: LayoutView; invalidate: () => void; host: HTMLDivElement | null; industryId: number | null; onCloseIndustry: () => void };
 type Command = { action: string; site?: number; target?: number; loco?: number; cargo?: Cargo; quantity?: number };
 const color = { Food: "teal", Goods: "blue", Fuel: "orange", terminal: "violet" };
 const icons = { Food: IconPlant2, Goods: IconPackage, Fuel: IconGasStation, terminal: IconWorld };
@@ -105,6 +107,14 @@ export default function CityPanel(props: Props) {
     const timer=window.setInterval(()=>void refresh(),10000);
     return ()=>{off();window.clearInterval(timer);};
   },[refresh,receive]);
+  const transfer=props.transfer;
+  useEffect(()=>{
+    if (!transfer) return;
+    select(null);
+    setError("");
+    amount(4);
+    void refresh();
+  },[transfer,refresh]);
   const g=snapshot?.game;
   useEffect(()=>{
     if (!g) return;
@@ -131,20 +141,41 @@ export default function CityPanel(props: Props) {
   const legacyView=old && classic;
   const legacySwitch=old && <Button size="compact-xs" variant="subtle" onClick={()=>setClassic(!classic)}>{t(classic ? "economy" : "legacy")}</Button>;
   const legacy=old && <LegacyEconomy {...props} industryId={clicked && !clicked.profile ? clicked.id : null} host={legacyView ? host : null}/>;
-  if(!g) return <>{legacy}{host && createPortal(<Stack p="sm"><Text size="sm">{error ? t(error) : "…"}</Text><Button onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button>{legacySwitch}</Stack>,host)}</>;
+  if(!g) return <>{legacy}
+    <AppModal opened={!!transfer} onClose={props.onCloseIndustry} title={t("transfer")} size="sm">
+      <Text>{error ? t(error) : "…"}</Text>
+      <Button mt="sm" onClick={()=>void refresh()}>{t("refresh")}</Button>
+    </AppModal>{host && createPortal(<Stack p="sm"><Text size="sm">{error ? t(error) : "…"}</Text><Button onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button>{legacySwitch}</Stack>,host)}</>;
   const blocks=props.layout.getAllElements().filter((e):e is BlockElement=>e instanceof BlockElement);
   const blockNames=(ids:number[])=>ids.map(id=>blocks.find(b=>b.id===id)?.name ?? "#"+id).join(", ") || "—";
   const city=(id:number)=>g.cities.find(c=>c.site.id===id);
   const name=(id:number)=>city(id)?.site.name ?? "#"+id;
-  const town=city(clicked?.profile ? clicked.id : selected ?? -1);
+  const platform=blocks.find(b=>b.id===transfer?.blockId);
+  const departed=transfer && platform?.locoAddress!==transfer.address;
+  const sites=transfer ? transferSites(g.cities,transfer.blockId) : [];
+  const town=transfer ? sites.find(c=>c.site.id===selected) ?? sites[0] : city(clicked?.profile ? clicked.id : selected ?? -1);
+  const trainHeader=(a:number)=>{
+    const engine=props.locos.find(l=>l.address===a);
+    const block=transfer?.address===a ? platform : blocks.find(b=>b.locoAddress===a);
+    return <Group gap="xs" wrap="nowrap">
+      <LocoImage locoId={engine?.id ?? ""} locoAddress={a} image={engine?.image} name={engine?.name} width={76} height={34}/>
+      <div style={{flex:1,minWidth:0}}>
+        <Text size="sm" fw={700} truncate>{engine?.name || t("loco")} · #{a}</Text>
+        <Text size="xs" c="dimmed" truncate>{block?.name || "—"}</Text>
+      </div>
+      <Badge size="sm">{used(g,a)} / {g.capacities[a]??4}</Badge>
+    </Group>;
+  };
   const latest=g.log[0];
   const rail=g.delivered+g.imported+g.exported;
   const share=rail ? Math.round(1000*g.delivered/rail)/10+"%" : "—";
   const running=g.status==="running";
   const addresses=[...new Set([...blocks.map(b=>b.locoAddress),...g.loads.map(l=>l.loco)])].filter(a=>a>0);
-  const at=(ids:number[],n:number)=>blocks.some(b=>ids.includes(b.id)&&b.locoAddress===n);
+  const at=(ids:number[],n:number)=>transfer
+    ? !departed && transfer.address===n && ids.includes(transfer.blockId)
+    : blocks.some(b=>ids.includes(b.id)&&b.locoAddress===n);
   const local=town ? addresses.filter(n=>at([...town.site.loading,...town.site.unloading],n)) : [];
-  const address=local.includes(Number(loco)) ? Number(loco) : local[0] ?? 0;
+  const address=transfer ? transfer.address : local.includes(Number(loco)) ? Number(loco) : local[0] ?? 0;
   const free=(g.capacities[address] ?? 4)-used(g,address);
   const rows=offers(g);
   const amountFor=(max:number)=>Math.max(0, Math.min(Number(quantity)||0,max));
@@ -216,9 +247,19 @@ export default function CityPanel(props: Props) {
     {view==="freight" && <>{rows.length ? rows.map(row=>traffic(row)) : <Text size="sm">{t("noOffers")}</Text>}<Text size="xs" c="dimmed">{t("rules")}</Text></>}
     {view==="trains" && (addresses.length ? addresses.map(a=>
       <Card withBorder radius="md" p="sm" key={a}><Stack gap={8}>
-        <Group justify="space-between"><Text fw={700}>#{a} · {blocks.find(b=>b.locoAddress===a)?.name ?? "—"}</Text><Badge>{used(g,a)} / {g.capacities[a]??4}</Badge></Group>
+        {trainHeader(a)}
         {!used(g,a) && <Text size="sm" c="dimmed">{t("empty")}</Text>}
-        {g.loads.filter(l=>l.loco===a).map((l,i)=><Text size="sm" key={i}>{l.quantity} × {cargoLabel(l.cargo, "out")} {name(l.target)}</Text>)}
+        {g.loads.filter(l=>l.loco===a).map((l,i)=>{
+          const destination=city(l.target);
+          const CargoIcon=icons[l.cargo];
+          return <div key={i} className="ce-route">
+            <Group gap={6} wrap="nowrap">
+              <CargoIcon size={16}/>
+              <Text size="sm" fw={600}>{l.quantity} × {cargoLabel(l.cargo, "out")} {name(l.target)}</Text>
+            </Group>
+            <Text size="xs" c="dimmed">{t("unloadBlocks")} · {blockNames(destination?.site.unloading ?? [])}</Text>
+          </div>;
+        })}
         <Capacity initial={g.capacities[a]??4} min={used(g,a)} onSave={n=>void send({action:"capacity",loco:a,quantity:n})}/>
       </Stack></Card>) : <Text size="sm">{t("noTrain")}</Text>)}
     {view==="stats" && <>
@@ -236,38 +277,47 @@ export default function CityPanel(props: Props) {
       <Button size="compact-xs" color="red" variant="subtle" onClick={()=>ask(true)}>{t("reset")}</Button>{legacySwitch}</Group>
   </Stack>;
   const unloadable=g.loads.filter(l=>l.loco===address && l.target===town?.site.id);
+  const canLoad=!transfer || town?.site.loading.includes(transfer.blockId);
+  const canUnload=!transfer || town?.site.unloading.includes(transfer.blockId);
   const localRows=rows.filter(r=>r.from===town);
   return <>
     {legacy}
     {host && createPortal(legacyView ? legacySwitch : panel,host)}
-    <AppModal opened={!!town || !!clicked?.profile} onClose={close} title={t("economy")} size="lg" draggable>
-      {!town ? <Alert>{t(clicked?.simulationEnabled === false ? "cityDisabled" : snapshot.error || "saveLayout")}<Button ml="xs" size="xs" onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button></Alert> :
+    <AppModal opened={!!transfer || !!town || !!clicked?.profile} onClose={close} title={t(transfer ? "transfer" : "economy")} size="lg" draggable>
+      {transfer && trainHeader(transfer.address)}
+      {transfer && sites.length>1 && !departed && <Select my="sm" label={t("transferSite")} allowDeselect={false}
+        value={String(town?.site.id)} data={sites.map(c=>({value:String(c.site.id),label:c.site.name}))}
+        onChange={v=>{select(Number(v));setError("");}}/>}
+      {departed ? <Alert color="orange">{t("departed")}</Alert> :
+       transfer && !town ? <Alert mt="sm">{t(error || snapshot.error || "noSite")}
+         <Button ml="xs" size="xs" onClick={()=>void refresh()}>{t("refresh")}</Button></Alert> :
+       !town ? <Alert>{t(clicked?.simulationEnabled === false ? "cityDisabled" : snapshot.error || "saveLayout")}<Button ml="xs" size="xs" onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button></Alert> :
         <Stack className="ce" gap="md">
           {header(town)}
-          {Object.keys(town.deadlines).length>0 && <Alert color="orange" variant="light" radius="md">{t("carrierTip")}</Alert>}
+          {!transfer && Object.keys(town.deadlines).length>0 && <Alert color="orange" variant="light" radius="md">{t("carrierTip")}</Alert>}
           {banner}
-          <SimpleGrid cols={{base:1,sm:2}} spacing="sm">
+          {!transfer && <SimpleGrid cols={{base:1,sm:2}} spacing="sm">
             <Card radius="md" p="sm" withBorder><Stock town={town} g={g}/></Card>
             <Card radius="md" p="sm" withBorder>
               <Text c="dimmed" size="xs">{t("loadBlocks")}</Text><Text size="sm" fw={700}>{blockNames(town.site.loading)}</Text>
               <Text c="dimmed" mt={6} size="xs">{t("unloadBlocks")}</Text><Text size="sm" fw={700}>{blockNames(town.site.unloading)}</Text>
             </Card>
-          </SimpleGrid>
+          </SimpleGrid>}
           {!running && controls}
           <Text size="xs" c="dimmed">{t("routeTip")}</Text>
           {!address ? <Alert color="blue">{t("noTrain")}</Alert> :
             <div className="ce-train">
               <Group grow align="end">
-                <Select label={t("loco")} value={String(address)} onChange={choose} allowDeselect={false}
-                  data={local.map(a=>({value:String(a),label:"#"+a+" · "+(blocks.find(b=>b.locoAddress===a)?.name??"")}))}/>
+                {!transfer && <Select label={t("loco")} value={String(address)} onChange={choose} allowDeselect={false}
+                  data={local.map(a=>({value:String(a),label:"#"+a+" · "+(blocks.find(b=>b.locoAddress===a)?.name??"")}))}/>}
                 <NumberInput label={t("amount")} min={1} max={40} allowDecimal={false} value={quantity} onChange={amount}/>
               </Group>
               <Group mt="xs" gap="xs">
-                <IconTrain size={18}/><Text size="sm" fw={700}>{used(g,address)} / {g.capacities[address]??4}</Text>
+                {!transfer && <><IconTrain size={18}/><Text size="sm" fw={700}>{used(g,address)} / {g.capacities[address]??4}</Text></>}
                 {g.loads.filter(l=>l.loco===address).map((l,i)=><Badge key={i} variant="light" color={color[l.cargo]}>{l.quantity} × {l.target === town.site.id ? <>{cargoLabel(l.cargo, "in")} {name(l.source)}</> : <>{cargoLabel(l.cargo, "out")} {name(l.target)}</>}</Badge>)}
               </Group>
             </div>}
-          {!!address && <Stack gap={6}>
+          {!!address && canUnload && <Stack gap={6}>
             <Text size="sm" fw={800}>{t("unload")}</Text>
             {!unloadable.length && <Text size="sm" c="dimmed">{t("noCargo")}</Text>}
             {unloadable.map((l,i)=>{
@@ -281,10 +331,10 @@ export default function CityPanel(props: Props) {
               </Group>;
             })}
           </Stack>}
-          <Stack gap={6}>
-            <Text size="sm" fw={800}>{unloadable.length?t("return"):t("load")}</Text>
+          {canLoad && <Stack gap={6}>
+            <Text size="sm" fw={800}>{canUnload && unloadable.length?t("return"):t("load")}</Text>
             {localRows.length ? localRows.map(row=>traffic(row,true)) : <Text size="sm" c="dimmed">{t("noOffers")}</Text>}
-          </Stack>
+          </Stack>}
         </Stack>}
     </AppModal>
     <AppModal opened={confirm} onClose={()=>ask(false)} title={t("reset")} size="sm">

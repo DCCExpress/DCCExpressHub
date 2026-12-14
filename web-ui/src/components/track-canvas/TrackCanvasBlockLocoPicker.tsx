@@ -3,7 +3,8 @@ import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 import { Box, Button, Group, Modal, Popover, SegmentedControl, Stack, Text, Tooltip, useMantineColorScheme } from "@mantine/core";
-import { IconRoute, IconTrash, IconTrain } from "@tabler/icons-react";
+import { cityText } from "@domain/cityEconomy";
+import { IconPackage, IconRoute, IconTrash, IconTrain } from "@tabler/icons-react";
 
 import type { Loco } from "@domain/types";
 import type { BlockElement } from "../../models/editor/elements/BlockElement";
@@ -20,6 +21,7 @@ export type TrackCanvasBlockLocoPickerProps = {
   opened: boolean;
   locos: Loco[];
   selectedBlock: BlockElement | null;
+  onTransfer?: ((blockId: number, address: number) => void) | undefined;
   onClose: () => void;
   onBeginBlockSelection?: (loco: Loco) => void;
   blockSelectionActive?: boolean;
@@ -42,6 +44,7 @@ export function TrackCanvasBlockLocoPicker({
   locos,
   selectedBlock,
   onClose,
+  onTransfer,
   onBeginBlockSelection,
   blockSelectionActive = false,
   popupX = 0,
@@ -130,13 +133,19 @@ export function TrackCanvasBlockLocoPicker({
             { key: "select", label: "Select locomotive", disabled: false, icon: <IconTrain size={28} />, action: () => setPickerOpen(true) },
             { key: "route", label: "Drive to Block", disabled: !routeLoco || !onBeginBlockSelection, icon: <IconRoute size={28} />,
               action: () => { if (routeLoco && onBeginBlockSelection) { onBeginBlockSelection(routeLoco); onClose(); } } },
+            { key: "cargo", label: cityText("transfer"), disabled: !onTransfer || !selectedBlock || selectedBlock.locoAddress <= 0,
+              icon: <IconPackage size={28} />, action: () => {
+                if (!selectedBlock || selectedBlock.locoAddress <= 0 || !onTransfer) return;
+                onTransfer(selectedBlock.id, selectedBlock.locoAddress);
+                onClose();
+              } },
           ] as const).map(button => (
             <Tooltip key={button.key} label={button.label}>
               <Box component="button" type="button" className="signal-aspect-button"
                 aria-label={button.label} disabled={button.disabled}
                 onPointerDown={event => event.stopPropagation()}
                 onClick={button.action}
-                style={{ width: 76, height: 76, padding: 0, boxSizing: "border-box",
+                style={{ width: "min(76px, 22vw)", height: "min(76px, 22vw)", padding: 0, boxSizing: "border-box",
                   border: `1px solid ${colorScheme === "dark" ? "#666" : "black"}`, borderRadius: 4,
                   display: "grid", placeItems: "center", color: "var(--mantine-color-text)",
                   background: colorScheme === "dark" ? "var(--mantine-color-dark-7)" : "var(--mantine-color-gray-4)",

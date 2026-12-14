@@ -120,7 +120,7 @@ import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurno
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
 import EconomyPanel from "@/components/CityPanel";
-import { cityText, profiles, cargos, cargoLabel } from "@domain/cityEconomy";
+import { cityText, profiles, cargos, cargoLabel, type BlockTransfer } from "@domain/cityEconomy";
 import { IndustryElement } from "./models/editor/elements/IndustryElement";
 import { IconPlant2, IconGasStation, IconPackage, IconWorld } from "@tabler/icons-react";
 import { TreeElement } from "./models/editor/elements/TreeElement";
@@ -1227,6 +1227,7 @@ export default function LiteLayoutPage({
   ] = useState(0);
   const [tool, setTool] = useState<EditorTool>({ mode: "cursor", elementType: "general" });
   const [editMode, setEditMode] = useState(false);
+  const [transfer, setTransfer] = useState<BlockTransfer | null>(null);
   const [industryDialogId, setIndustryDialogId] = useState<number | null>(null);
   const [economyHost, setEconomyHost] = useState<HTMLDivElement | null>(null);
   const [blockSelectionActive, setBlockSelectionActive] = useState(false);
@@ -2483,11 +2484,12 @@ export default function LiteLayoutPage({
           </button>
         </div>
 
-        <EconomyPanel layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => setIndustryDialogId(null)} />
+        <EconomyPanel transfer={transfer} locos={locos} layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => { setIndustryDialogId(null); setTransfer(null); }} />
         <Card withBorder p={4} className="lite-track-card">
           <TrackCanvas
             editMode={editMode}
             onIndustryClick={setIndustryDialogId}
+            onTransfer={(blockId, address) => setTransfer({blockId, address})}
             onBlockSelectionChange={setBlockSelectionActive}
             cancelBlockSelectionCounter={cancelBlockSelectionCounter}
             emergencyStopActive={commandCenter.powerInfo?.emergencyStop === true}

@@ -5,7 +5,18 @@ import { load, recordingCanvas } from "./editor-test-runtime.mjs";
 const { IndustryElement, INDUSTRY_PRESETS } = await load("models/editor/elements/IndustryElement");
 const { ElementFactory } = await load("models/editor/core/ElementFactory");
 const { createCursorElement } = await load("components/track-canvas/createCursorElement");
-const { profiles, cargoLabel, cargos, cityText } = await load("domain/cityEconomy");
+const { transferSites, profiles, cargoLabel, cargos, cityText } = await load("domain/cityEconomy");
+
+test("block transfers include shared and one-way sites exactly once", () => {
+  const town = (loading, unloading) => ({site: {loading, unloading}});
+  const sender = town([7], []);
+  const receiver = town([], [7]);
+  const both = town([7], [7, 8]);
+  const cities = [sender, receiver, both, town([9], [10])];
+  assert.deepEqual(transferSites(cities, 7), [sender, receiver, both]);
+  assert.deepEqual(transferSites(cities, 8), [both]);
+  assert.deepEqual(transferSites(cities, 11), []);
+});
 
 test("cargo labels put the direction after each translated name", () => {
   for (const cargo of cargos) {
