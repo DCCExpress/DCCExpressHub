@@ -28,6 +28,20 @@ internal static class CityTests
         using var doc = JsonDocument.Parse(layoutJson);
         var sites = CityGame.ReadSites(doc.RootElement);
         Check(sites.Length == 3 && sites[0].Loading.Single() == 1, "saved sites and legacy filtering");
+        string? Start(params CitySite[] stops)
+        {
+            var trial = new CityGame();
+            trial.Configure(stops);
+            return trial.Apply(new("start",0), [], _ => true);
+        }
+        var receiver = sites[0] with { Loading = [] };
+        var sender = sites[2] with { Unloading = [] };
+        Check(Start(receiver, sender) == null, "terminal to import-only city");
+        Check(Start(receiver) == "needSites", "missing second site");
+        Check(Start(receiver, sites[1] with { Product = receiver.Product }) == "needProfiles", "same product");
+        Check(Start(receiver, sites[1] with { Loading = [] }) == "needLoading", "missing loading");
+        Check(Start(sender, sites[1] with { Unloading = [] }) == "needUnloading", "missing unloading");
+        Check(Start(sites[0], sites[1] with { Loading = [], Unloading = [] }) == "needRoute", "disconnected");
         CityGame Game()
         {
             var g = new CityGame();

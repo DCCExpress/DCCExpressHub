@@ -131,7 +131,7 @@ export default function CityPanel(props: Props) {
   const legacyView=old && classic;
   const legacySwitch=old && <Button size="compact-xs" variant="subtle" onClick={()=>setClassic(!classic)}>{t(classic ? "economy" : "legacy")}</Button>;
   const legacy=old && <LegacyEconomy {...props} industryId={clicked && !clicked.profile ? clicked.id : null} host={legacyView ? host : null}/>;
-  if(!g) return <>{legacy}{host && createPortal(<Stack p="sm"><Text size="sm">{error ? t(error) : "…"}</Text><Button onClick={()=>void refresh()}>{t("refresh")}</Button>{legacySwitch}</Stack>,host)}</>;
+  if(!g) return <>{legacy}{host && createPortal(<Stack p="sm"><Text size="sm">{error ? t(error) : "…"}</Text><Button onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button>{legacySwitch}</Stack>,host)}</>;
   const blocks=props.layout.getAllElements().filter((e):e is BlockElement=>e instanceof BlockElement);
   const blockNames=(ids:number[])=>ids.map(id=>blocks.find(b=>b.id===id)?.name ?? "#"+id).join(", ") || "—";
   const city=(id:number)=>g.cities.find(c=>c.site.id===id);
@@ -232,7 +232,7 @@ export default function CityPanel(props: Props) {
         <Group gap={5} justify="space-between"><Text fw={700} size="sm">{e.city}</Text><Text size="xs" c={e.kind==="delivery"?"teal":"red"}>{e.kind==="delivery"?"+":"−"}{money(e.value)}</Text></Group>
         <Text c="dimmed" size="xs">{clock(e.time)} · {t(e.kind)} · {e.quantity} × {t(e.cargo)}</Text></div>)}
     </>}
-    <Group justify="space-between" gap={4}><Button size="compact-xs" variant="subtle" leftSection={<IconRefresh size={13}/>} onClick={()=>void refresh()}>{t("refresh")}</Button>
+    <Group justify="space-between" gap={4}><Button size="compact-xs" variant="subtle" leftSection={<IconRefresh size={13}/>} onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button>
       <Button size="compact-xs" color="red" variant="subtle" onClick={()=>ask(true)}>{t("reset")}</Button>{legacySwitch}</Group>
   </Stack>;
   const unloadable=g.loads.filter(l=>l.loco===address && l.target===town?.site.id);
@@ -241,7 +241,7 @@ export default function CityPanel(props: Props) {
     {legacy}
     {host && createPortal(legacyView ? legacySwitch : panel,host)}
     <AppModal opened={!!town || !!clicked?.profile} onClose={close} title={t("economy")} size="lg" draggable>
-      {!town ? <Alert>{t("saveLayout")}<Button ml="xs" size="xs" onClick={()=>void refresh()}>{t("refresh")}</Button></Alert> :
+      {!town ? <Alert>{t(clicked?.simulationEnabled === false ? "cityDisabled" : snapshot.error || "saveLayout")}<Button ml="xs" size="xs" onClick={()=>{setError(""); void refresh();}}>{t("refresh")}</Button></Alert> :
         <Stack className="ce" gap="md">
           {header(town)}
           {Object.keys(town.deadlines).length>0 && <Alert color="orange" variant="light" radius="md">{t("carrierTip")}</Alert>}

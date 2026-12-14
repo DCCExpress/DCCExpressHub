@@ -183,10 +183,13 @@ public sealed class CityGame
         switch (cmd.Action)
         {
             case "start":
-                if (!Cities.Any(c => !c.Site.Terminal && c.Site.Loading.Length > 0) ||
-                    !Cities.Any(c => c.Site.Unloading.Length > 0 && Cities.Any(s =>
+                if (Cities.Count < 2) return "needSites";
+                if (Cities.All(c => c.Site.Product == Cities[0].Site.Product)) return "needProfiles";
+                if (Cities.All(c => c.Site.Loading.Length == 0)) return "needLoading";
+                if (Cities.All(c => c.Site.Unloading.Length == 0)) return "needUnloading";
+                if (!Cities.Any(c => c.Site.Unloading.Length > 0 && Cities.Any(s =>
                         s.Site.Loading.Length > 0 && s.Site.Product != c.Site.Product)))
-                    return "saveLayout";
+                    return "needRoute";
                 Status = "running"; return null;
             case "pause": Status = "paused"; return null;
             case "stop": Status = "stopped"; return null;
