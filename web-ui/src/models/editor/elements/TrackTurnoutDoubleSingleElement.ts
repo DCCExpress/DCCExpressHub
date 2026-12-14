@@ -75,14 +75,17 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
       ctx.bezierCurveTo(first.x + d0.x*span, first.y + d0.y*span,
         last.x - d1.x*span, last.y - d1.y*span, last.x, last.y);
     };
-    ctx.beginPath(); ctx.strokeStyle=this.TrackPrimaryColor; ctx.lineWidth=this.TrackWidth7;
+    ctx.beginPath();
+    ctx.strokeStyle=this.TrackPrimaryColor;
+    ctx.lineWidth= this.TrackWidth7;
     line(c.aStraight,c.bStraight); line(c.aDiv,c.bDiv);
     ctx.stroke();
     if (!closed) {
       ctx.beginPath();
       ctx.lineWidth = (this.TrackWidth7 + this.TrackWidth3) / 2;
       // A flatter black curve gives the inner rail a larger apparent radius.
-      curve(c.aStraight,c.bDiv,0,0.30); curve(c.aDiv,c.bStraight,0,0.30);
+      curve(c.aStraight,c.bDiv,0,0.34);
+      curve(c.aDiv,c.bStraight,0,0.34);
       ctx.stroke();
     }
     ctx.lineWidth = this.TrackWidth3;
