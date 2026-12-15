@@ -83,6 +83,8 @@ namespace DCCExpressHub.Desktop
 
         public MainWindow()
         {
+            // Set the native surface colour before WebView2 creates its first window.
+            Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF111827");
             InitializeComponent();
 
             SourceInitialized += (_, _) =>
@@ -1657,23 +1659,7 @@ namespace DCCExpressHub.Desktop
                 StartupText.Text =
                     L("loadingWebUi");
 
-                await Browser
-                    .EnsureCoreWebView2Async();
-
-                var coreWebView =
-                    Browser.CoreWebView2
-                    ?? throw new InvalidOperationException(
-                        L("webView2InitializationFailed"));
-
-                coreWebView.Settings
-                    .AreDevToolsEnabled = true;
-
-                coreWebView.Settings
-                    .AreDefaultContextMenusEnabled = true;
-
-                Browser.Source =
-                    new Uri(
-                        HubUrl + "/");
+                await LoadHomeAsync();
 
                 RestartBackendButton.Visibility =
                     Visibility.Collapsed;
@@ -1707,6 +1693,68 @@ namespace DCCExpressHub.Desktop
             finally
             {
                 SetSetupBusy(false);
+            }
+        }
+
+        private async Task LoadHomeAsync()
+        {
+            // A WPF WebView2 owns a native child window. A sibling overlay alone
+            // cannot cover it. Hidden keeps the final layout size while loading.
+            Browser.Visibility = Visibility.Hidden;
+            await Browser.EnsureCoreWebView2Async();
+            var core = Browser.CoreWebView2
+                ?? throw new InvalidOperationException(L("webView2InitializationFailed"));
+            core.Settings.AreDevToolsEnabled = true;
+            core.Settings.AreDefaultContextMenusEnabled = true;
+
+            var home = HubUrl + "/";
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ulong? navigation = null;
+            void Starting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+            {
+                if (e.Uri == home) navigation = e.NavigationId;
+            }
+            void Completed(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+            {
+                if (navigation != e.NavigationId) return;
+                if (e.IsSuccess) loaded.TrySetResult();
+                else loaded.TrySetException(new InvalidOperationException(
+                    L("homeLoadFailed") + " " + e.WebErrorStatus));
+            }
+
+            core.NavigationStarting += Starting;
+            core.NavigationCompleted += Completed;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            try
+            {
+                // Navigate also reloads the same URL after a backend restart.
+                core.Navigate(home);
+                await loaded.Task.WaitAsync(timeout.Token);
+                // Hidden WebViews can suspend requestAnimationFrame. Check the
+                // committed React layout without waiting on a paint callback.
+                const string ready = """
+                    (() => {
+                      const home = document.querySelector('[data-hub-home="ready"]');
+                      return !!home && home.getBoundingClientRect().height > 0 &&
+                        document.fonts.status === 'loaded';
+                    })()
+                    """;
+                while (!_isClosing)
+                {
+                    if (await core.ExecuteScriptAsync(ready).WaitAsync(timeout.Token) == "true")
+                        return;
+                    await Task.Delay(50, timeout.Token);
+                }
+                throw new OperationCanceledException();
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                throw new TimeoutException(L("homeLoadFailed"));
+            }
+            finally
+            {
+                core.NavigationStarting -= Starting;
+                core.NavigationCompleted -= Completed;
             }
         }
 
@@ -2331,15 +2379,8 @@ namespace DCCExpressHub.Desktop
                 await WaitForBackendAsync(
                     TimeSpan.FromSeconds(20));
 
-                if (Browser.CoreWebView2 is null)
-                    await Browser.EnsureCoreWebView2Async();
-
-                var coreWebView = Browser.CoreWebView2
-                    ?? throw new InvalidOperationException(L("webView2InitializationFailed"));
-
-                coreWebView.Settings.AreDevToolsEnabled = true;
-                coreWebView.Settings.AreDefaultContextMenusEnabled = true;
-                Browser.Source = new Uri(HubUrl + "/");
+                StartupText.Text = L("loadingWebUi");
+                await LoadHomeAsync();
 
                 if (restartButton is not null)
                     restartButton.Visibility = Visibility.Collapsed;

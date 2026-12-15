@@ -1,3 +1,4 @@
+import GameLocoSelect from "./loco/GameLocoSelect";
 import { createPortal } from "react-dom";
 import AppModal from "./common/AppModal";
 import { useEffect, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import type { LayoutView } from "../models/editor/core/LayoutView";
 import { BlockElement } from "../models/editor/elements/BlockElement";
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
 
-type Props = { layout: LayoutView; invalidate: () => void; host: HTMLDivElement | null; industryId: number | null; onCloseIndustry: () => void };
+type Props = { locos: import("@domain/types").Loco[]; layout: LayoutView; invalidate: () => void; host: HTMLDivElement | null; industryId: number | null; onCloseIndustry: () => void };
 type Order = { id: number; source: number; target: number; cargo: string; quantity: number; loco: number; stage: "pending" | "assigned" | "loaded" | "delivered"; loadingBlock: string; unloadingBlock: string; };
 type CargoLot = { cargo: string; quantity: number; orderId?: number };
 const cargoKey = (value: string) => value.trim().toLowerCase();
@@ -45,7 +46,7 @@ export default function EconomyPanel(props: Props) {
   return <EconomySessionPanel key={key} {...props} />;
 }
 
-function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndustry }: Props) {
+function EconomySessionPanel({ locos, layout, invalidate, host, industryId, onCloseIndustry }: Props) {
   const session = getSession(layout);
   const [ready, setReady] = useState(session.hydrated);
   const [saveMessage, setSaveMessage] = useState("");
@@ -313,7 +314,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
   }
   const trainContent = <Stack gap="xs">
       {status !== "running" && <Text size="xs" c="dimmed">Start the simulation to load or unload cargo.</Text>}
-      <Select label="Locomotive" data={(dialogIndustry ? dialogChoices : trainChoices).map(a => ({ value: String(a), label: "#" + a }))} searchable clearable value={dialogIndustry ? selectedDialogTrain : train} onChange={dialogIndustry ? setDialogTrain : setTrain} />
+      <GameLocoSelect locos={locos} addresses={dialogIndustry ? dialogChoices : trainChoices} clearable value={dialogIndustry ? selectedDialogTrain : train} onChange={dialogIndustry ? setDialogTrain : setTrain} />
       {address > 0 && <>
         <Card withBorder p="xs">
           <Text fw={600}>Cargo inventory · #{address}</Text>
@@ -383,7 +384,7 @@ function EconomySessionPanel({ layout, invalidate, host, industryId, onCloseIndu
         return <Card key={order.id} withBorder p="xs">
           <Group justify="space-between"><Text fw={600} size="sm">#{order.id} · {order.cargo} · {order.quantity} t</Text><Badge>{order.stage}</Badge></Group>
           <Text size="xs">{source?.name ?? "Missing industry"} ({source?.loadingBlocks.join(", ") || order.loadingBlock}) → {target?.name ?? "Missing industry"} ({target?.unloadingBlocks.join(", ") || order.unloadingBlock})</Text>
-          {(order.stage === "pending" || order.stage === "assigned") && <Select disabled={status !== "running"} label="Locomotive" value={order.loco ? String(order.loco) : null} clearable data={[...new Set([...occupiedLocos, ...(order.loco ? [order.loco] : [])])].map(a => ({ value: String(a), label: "#" + a }))} onChange={v => assign(order, Number(v ?? 0))} />}
+          {(order.stage === "pending" || order.stage === "assigned") && <GameLocoSelect locos={locos} disabled={status !== "running"} value={order.loco ? String(order.loco) : null} clearable addresses={[...occupiedLocos, ...(order.loco ? [order.loco] : [])]} onChange={v => assign(order, Number(v ?? 0))} />}
           {order.stage === "assigned" && <Button mt="xs" size="xs" disabled={status !== "running" || !source || !atBlock(source.loadingBlocks, order.loco) || source.currentOutputStock < order.quantity} onClick={() => load(order)}>Confirm loading</Button>}
           {order.stage === "loaded" && <><Text size="xs">On locomotive #{order.loco}</Text><Button mt="xs" size="xs" disabled={status !== "running" || !target || !atBlock(target.unloadingBlocks, order.loco) || target.inputCapacityFor(order.cargo) - target.inputStockFor(order.cargo) < order.quantity} onClick={() => unload(order)}>Confirm unloading</Button></>}
           {(order.stage === "pending" || order.stage === "assigned") && <Button mt="xs" size="xs" variant="subtle" color="red" onClick={() => setOrders(old => old.filter(o => o.id !== order.id))}>Cancel</Button>}

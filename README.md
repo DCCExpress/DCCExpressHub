@@ -21,7 +21,7 @@
 
 **Version: 0.1.0-alpha.13**
 
-🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
+🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
 **DCCExpressHub** is a model railway control and automation application supporting the **DCC-EX**, **Z21 + R-BUS**, and **LocoNet** protocols.
 
@@ -58,6 +58,7 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **Visual layout editor** — create and manage your model railway track plan.
 - **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
 - **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
+- **[Shunting puzzle](#playing-the-shunting-puzzle)** — rearrange real wagons to match a target order and track your time, pulls and coupling operations.
 - **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts.
 - **Timetables** — schedule automatic operations.
 - **Flows and scripts** — set up event-driven automation; generate a starter script from a saved route graph.
@@ -68,6 +69,27 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
 
 ## What's new in Alpha13
+
+### Choosing a game
+
+Open the **gamepad** in the layout toolbar and select **City Economy**, **Shunting puzzle** or **Timetable**. The Games tab in the side panel shows the selected controls. Use **Choose game** to switch. The browser remembers your selection locally. Switching panels does not stop a running timetable.
+
+### Playing the shunting puzzle
+
+1. Select the locomotive by picture and name. In settings, match the headshunt and sidings to the real layout. Enter the wagons in their current order, set their colours and save. Letters distinguish wagons of the same colour.
+2. Start a new target. The puzzle picks a reachable order from your current arrangement. With three to five wagons you use all of them. With more, the target contains five.
+3. Drive the locomotive yourself and confirm each coupling or release in the panel. Each confirmation counts as one operation. Each tracked return from a siding to the headshunt counts as one pull, even with no wagons.
+4. Put the wagons in the requested order on the target track and leave the locomotive uncoupled. The stopwatch stops automatically. **End game** stops the counters early. Stop the locomotive separately. Start the next round from the positions you just reached.
+
+### Running a timetable
+
+In **Games → Timetable**, use **Edit timetable** on a PC to schedule a script or Movement. For a test, jump to just before the first departure, start the timetable and check that FastClock is advancing. A departure at `08:15` follows FastClock. A delay of `+00:02:00` fires two real minutes after starting the timetable, even if FastClock is paused.
+
+**Finish** stops new scheduled departures for all clients. Check running scripts, movements and the clock separately.
+
+### Using a tablet as a browser client
+
+On the same local network, open the Hub's server address including its port in a browser such as Fully Kiosk Browser. Use the Hub computer's LAN address instead of localhost. Drag with one finger to pan and pinch with two to zoom. The track canvas keeps its native resolution throughout the gesture and saves the view when you release. In City Economy, tap crates and wagons to transfer cargo.
 
 ### Driving through a reversing loop
 
@@ -336,7 +358,7 @@ Log out and back in for the group change to take effect.
 ## Links
 
 - [Download releases](https://github.com/DCCExpress/DCCExpressHub/releases)
-- [Project website](https://dccexpress.github.io/DCCExpressHubWeb/)
+- [Project website](https://dccexpress.github.io/DCCExpressHubWeb/?lang=en)
 - [DCC-EX](https://dcc-ex.com/)
 - [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter)
 

@@ -2,7 +2,7 @@ import { wsApi } from "../services/wsApi";
 import { Alert, Button, Group, Stack, Text, useMantineColorScheme } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import AppModal from "./common/AppModal";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
@@ -129,7 +129,7 @@ export default function TrackCanvas({
   const [mouseGrid, setMouseGrid] = useState({ x: 0, y: 0 });
   const [hoverGrid, setHoverGrid] = useState<{ x: number; y: number } | null>(null);
   const [currentCursor, setCurrentCursor] = useState<BaseElement | null>(null);
-  const [drawVersion, setDrawVersion] = useState(0);
+  const paintRef = useRef<() => void>(() => {});
   const [canvasSize, setCanvasSize] = useState<CanvasSize>({ width: 0, height: 0 });
   const [locoPickerOpen, setLocoPickerOpen] = useState(false);
   const [driveToBlockError, setDriveToBlockError] = useState<{ title: string; reason: string; action: string } | null>(null);
@@ -302,6 +302,7 @@ export default function TrackCanvas({
       turnout: null,
     });
 
+  const touchMoving = useRef(false);
   const drawRafRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const turnoutSelectionModeRef = useRef(false);
@@ -383,7 +384,7 @@ export default function TrackCanvas({
         return;
       }
 
-      setDrawVersion(prev => prev + 1);
+      paintRef.current();
     });
   }, []);
 
@@ -463,7 +464,7 @@ export default function TrackCanvas({
     );
   };
 
-  const setRouteTurnoutsMarked = (rb: RouteButtonElement) => {
+  const setRouteTurnoutsMarked = (rb: RouteButtonElement, redraw = true) => {
     const elems = layoutRef.current.getAllElements();
     for (const elem of elems) {
       const isRouteTurnout =
@@ -477,7 +478,7 @@ export default function TrackCanvas({
       }
     }
 
-    invalidate();
+    if (redraw) invalidate();
   };
 
   useEffect(() => {
@@ -623,6 +624,7 @@ export default function TrackCanvas({
   // event (for example sensorSnapshot) happens.
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       const elements =
         layoutRef.current
           .getAllElements();
@@ -661,6 +663,7 @@ export default function TrackCanvas({
         hasMovingMovementBlockRuntime() ||
         hasTrainTrackingPredictions() ||
         liveLocoMoving ||
+        elements.some(e => e.locked && (isTurnoutElement(e) || e instanceof TrackTurnoutDoubleElement || e instanceof TrackTurnoutThreeWayElement)) ||
         elements.some(
           element =>
             element instanceof TrackLevelCrossingElement &&
@@ -678,9 +681,6 @@ export default function TrackCanvas({
     };
   }, [requestDraw]);
 
-  useEffect(() => {
-    invalidate();
-  }, [invalidateCounter, invalidate]);
 
   useEffect(() => {
     layoutRef.current = layout;
@@ -803,9 +803,6 @@ export default function TrackCanvas({
     setCurrentCursor(cursor);
   }, [tool]);
 
-  useEffect(() => {
-    invalidate();
-  }, [layout, colorScheme, tool, mouseGrid, hoverGrid, editMode, currentCursor, invalidate]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -817,10 +814,8 @@ export default function TrackCanvas({
     if (!parent) return;
 
     const updateSize = () => {
-      setCanvasSize({
-        width: parent.clientWidth,
-        height: parent.clientHeight,
-      });
+      const width = parent.clientWidth, height = parent.clientHeight;
+      setCanvasSize(old => old.width === width && old.height === height ? old : {width, height});
     };
 
     updateSize();
@@ -868,26 +863,29 @@ export default function TrackCanvas({
     }
   }, [turnoutSelectionMode]);
 
-  useEffect(() => {
+  const paint = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (canvasSize.width <= 0 || canvasSize.height <= 0) return;
 
     const dpr = window.devicePixelRatio || 1;
 
-    canvas.width = Math.floor(canvasSize.width * dpr);
-    canvas.height = Math.floor(canvasSize.height * dpr);
-    canvas.style.width = `${canvasSize.width}px`;
-    canvas.style.height = `${canvasSize.height}px`;
+    // Assigning either dimension resets the bitmap even when its size is unchanged.
+    const width = Math.floor(canvasSize.width * dpr);
+    const height = Math.floor(canvasSize.height * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    if (canvas.style.width !== canvasSize.width + "px") canvas.style.width = canvasSize.width + "px";
+    if (canvas.style.height !== canvasSize.height + "px") canvas.style.height = canvasSize.height + "px";
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.scale(dpr, dpr);
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (selectedElementRef.current instanceof RouteButtonElement) {
-      setRouteTurnoutsMarked(selectedElementRef.current);
+      setRouteTurnoutsMarked(selectedElementRef.current, false);
     }
 
     syncClockElementsWithFastClock(layout);
@@ -932,6 +930,14 @@ export default function TrackCanvas({
       }
       ctx.restore();
     }
+    ctx.restore();
+  };
+
+  // Paint directly from the latest committed props. Pan, zoom and live updates
+  // share a single pending frame without re-rendering the React control tree.
+  useLayoutEffect(() => { paintRef.current = paint; });
+  useLayoutEffect(() => {
+    requestDraw();
   }, [
     canvasSize,
     editMode,
@@ -939,7 +945,9 @@ export default function TrackCanvas({
     tool,
     currentCursor,
     layout,
-    drawVersion,
+    requestDraw,
+    mouseGrid,
+    hoverGrid,
     invalidateCounter,
     selectedElement,
     settings,
@@ -1356,19 +1364,21 @@ export default function TrackCanvas({
         return;
       }
 
-      const currentLayout = layoutRef.current;
-      const grid = screenToGrid(
-        mouseX,
-        mouseY,
-        viewRef.current,
-        currentLayout.gridSize
-      );
+      if (editModeRef.current) {
+        const currentLayout = layoutRef.current;
+        const grid = screenToGrid(
+          mouseX,
+          mouseY,
+          viewRef.current,
+          currentLayout.gridSize
+        );
 
-      setMouseGrid(prev =>
-        prev.x === grid.x && prev.y === grid.y
-          ? prev
-          : { x: grid.x, y: grid.y }
-      );
+        setMouseGrid(prev =>
+          prev.x === grid.x && prev.y === grid.y
+            ? prev
+            : { x: grid.x, y: grid.y }
+        );
+      }
 
       if (pinchRef.current.isPinching) {
         const id1 = pinchRef.current.pointer1Id;
@@ -1394,7 +1404,7 @@ export default function TrackCanvas({
           viewRef.current.offsetY =
             midpoint.y - pinchRef.current.worldCenterY * newScale;
 
-          persistView();
+          touchMoving.current = true;
           invalidate();
         }
 
@@ -1409,17 +1419,25 @@ export default function TrackCanvas({
       const dx = ev.clientX - panRef.current.lastX;
       const dy = ev.clientY - panRef.current.lastY;
 
+      if (!dx && !dy) return;
       panRef.current.lastX = ev.clientX;
       panRef.current.lastY = ev.clientY;
       viewRef.current.offsetX += dx;
       viewRef.current.offsetY += dy;
 
-      persistView();
+      touchMoving.current = true;
       invalidate();
+    };
+
+    const finishTouchView = () => {
+      if (!touchMoving.current) return;
+      touchMoving.current = false;
+      persistView();
     };
 
     const handlePointerUp = (ev: PointerEvent) => {
       if (ev.pointerType !== "touch") return;
+      finishTouchView();
 
       ev.preventDefault();
       ev.stopPropagation();
@@ -1577,6 +1595,7 @@ export default function TrackCanvas({
 
     const handlePointerCancel = (ev: PointerEvent) => {
       if (ev.pointerType !== "touch") return;
+      finishTouchView();
 
       suppressMouseUntilRef.current = Date.now() + 1000;
 

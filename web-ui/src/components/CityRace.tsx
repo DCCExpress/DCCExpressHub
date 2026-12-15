@@ -1,3 +1,4 @@
+import {GameLoco} from "./loco/GameLocoSelect";
 import { useState } from "react";
 import { IconPencil, IconTrophy, IconUserPlus } from "@tabler/icons-react";
 import { cityText as t, standings, scoreTotal, type Game, type Player, type PlayerCommand } from "@domain/cityEconomy";
@@ -80,7 +81,7 @@ export default function CityRace({game,busy,send,locos,addresses}:Actions & {loc
         const current=game.assignments?.[a]??0;
         const locked=!!current && game.loads.some(l=>l.loco===a);
         return <label className="cr-assignment" key={a}>
-          <span>{name(a)}</span>
+          <GameLoco locos={locos} address={a}/>
           <select value={current} disabled={busy||locked} onChange={e=>void send({action:"assignPlayer",loco:a,player:Number(e.target.value)})}>
             <option value="0">{t("unassigned")}</option>
             {players.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}

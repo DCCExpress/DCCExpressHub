@@ -1,3 +1,4 @@
+import GameLocoSelect from "./loco/GameLocoSelect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -419,8 +420,8 @@ export default function CityPanel(props: Props) {
           {banner}
           {!running && controls}
           {!address && <Alert color="blue">{t("noTrain")}</Alert>}
-          {!transfer && local.length>1 && <Select label={t("loco")} value={String(address)} onChange={choose} allowDeselect={false}
-            data={local.map(a=>({value:String(a),label:"#"+a+" · "+(blocks.find(b=>b.locoAddress===a)?.name??"")}))}/>}
+          {!transfer && local.length>1 && <GameLocoSelect locos={props.locos} addresses={local} value={String(address)} onChange={choose}
+            block={a=>blocks.find(b=>b.locoAddress===a)?.name??""}/>}
           <FreightDock key={snapshot.instance+"-"+town.site.id+"-"+address} game={g} town={town}
             engine={props.locos.find(l=>l.address===address)} address={address} tracks={blockNames}
             block={(transfer?platform:blocks.find(b=>b.locoAddress===address))?.name??"—"}

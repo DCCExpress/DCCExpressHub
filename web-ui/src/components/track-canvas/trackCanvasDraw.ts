@@ -313,19 +313,17 @@ export function drawGrid(
   const startY = Math.floor(worldTop / gridSize) * gridSize;
   const endY = Math.ceil(worldBottom / gridSize) * gridSize;
 
+  ctx.beginPath();
   for (let x = startX; x <= endX; x += gridSize) {
-    ctx.beginPath();
     ctx.moveTo(x, worldTop);
     ctx.lineTo(x, worldBottom);
-    ctx.stroke();
   }
 
   for (let y = startY; y <= endY; y += gridSize) {
-    ctx.beginPath();
     ctx.moveTo(worldLeft, y);
     ctx.lineTo(worldRight, y);
-    ctx.stroke();
   }
+  ctx.stroke();
 }
 
 export function drawInfo(
