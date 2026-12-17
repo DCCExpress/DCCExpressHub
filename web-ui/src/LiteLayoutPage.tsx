@@ -9,6 +9,7 @@ import {
   Badge,
   Button,
   Card,
+  Switch,
   Divider,
   Group,
   Modal,
@@ -77,6 +78,7 @@ import IndustryBlockSelectPropertyEditor from "@/layout/property-panel/IndustryB
 import BasicPropertyEditor from "@/layout/property-panel/BasicPropertyEditor";
 import BlockTypeSelectPropertyEditor from "@/layout/property-panel/BlockTypeSelectPropertyEditor";
 import StationSelectPropertyEditor from "@/layout/property-panel/StationSelectPropertyEditor";
+import PrecisionStopEditor from "@/layout/property-panel/PrecisionStopEditor";
 import BlockEventConfigPropertyEditor from "@/layout/property-panel/BlockEventConfigPropertyEditor";
 import SignalAspectPropertyEditor from "@/layout/property-panel/SignalAspectPropertyEditor";
 import TurnoutBitPropertyEditor from "@/layout/property-panel/TurnoutBitPropertyEditor";
@@ -569,6 +571,7 @@ function updateProperty(element: BaseElement, property: IEditableProperty, rawVa
 }
 
 function LitePropertyPanel({
+  locos, precision,
   selectedElement,
   layout,
   setLayout,
@@ -581,6 +584,8 @@ function LitePropertyPanel({
   selectionRevision,
 }: {
   selectedElement: BaseElement | null;
+  locos: Loco[];
+  precision: boolean;
   layout: LayoutView;
   setLayout: React.Dispatch<React.SetStateAction<LayoutView>>;
   onBeforeLayoutChange: () => void;
@@ -591,7 +596,7 @@ function LitePropertyPanel({
   invalidate: () => void;
   selectionRevision: number;
 }) {
-  useTranslation();
+  const { t } = useTranslation();
 
   const [
     routeSelectOpened,
@@ -938,12 +943,20 @@ function LitePropertyPanel({
         ))}
 
         {selectedElement instanceof BlockElement && (
-          <Card withBorder p="xs">
-            <BlockEventConfigPropertyEditor
-              block={selectedElement}
-              layout={layout}
-              onChange={invalidate}
-            />
+          <Card key={`block-settings-${selectedElement.id}`} withBorder p="xs">
+            {precision && <PrecisionStopEditor block={selectedElement} locos={locos}
+              layout={layout} before={onBeforeLayoutChange} changed={() => { invalidate(); onLayoutEdited(); }} />}
+            {precision ? (
+              <details>
+                <summary style={{ cursor: "pointer", fontSize: "var(--mantine-font-size-sm)" }}>
+                  {t("stopPoint.advanced")}
+                </summary>
+                <Text size="xs" my="xs">{t("stopPoint.occupancyOnly")}</Text>
+                <BlockEventConfigPropertyEditor precision block={selectedElement} layout={layout} onChange={invalidate} />
+              </details>
+            ) : (
+              <BlockEventConfigPropertyEditor block={selectedElement} layout={layout} onChange={invalidate} />
+            )}
           </Card>
         )}
       </Stack>
@@ -951,7 +964,10 @@ function LitePropertyPanel({
   );
 }
 
-function SensorSettingsCard() {
+function SensorSettingsCard({ onPrecision }: { onPrecision: (enabled: boolean) => void }) {
+  const { t } = useTranslation();
+  const [precision, setPrecision] = useState(false);
+  const [modeLoaded, setModeLoaded] = useState(false);
   const [detectionMode, setDetectionMode] = useState<"occupancy" | "reed">("occupancy");
   const [detectionSaving, setDetectionSaving] = useState(false);
   const [detectionError, setDetectionError] = useState<string | null>(null);
@@ -963,21 +979,24 @@ function SensorSettingsCard() {
         return response.json();
       })
       .then(data => {
-        if (active) { const mode = data.detectionMode === "reed" ? "reed" : "occupancy"; BlockElement.reedDetectionMode = mode === "reed"; setDetectionMode(mode); }
+        if (active) { const mode = data.detectionMode === "reed" ? "reed" : "occupancy"; BlockElement.reedDetectionMode = mode === "reed"; setDetectionMode(mode); setPrecision(data.usePrecisionBraking === true); onPrecision(data.usePrecisionBraking === true && mode === "occupancy"); setModeLoaded(true); }
       })
       .catch(error => { if (active) setDetectionError(String(error)); });
     return () => { active = false; };
   }, []);
-  const saveDetectionMode = async (mode: "occupancy" | "reed") => {
+  const saveDetectionMode = async (mode: "occupancy" | "reed", enabled = precision) => {
+    if (!modeLoaded || detectionSaving) return;
     setDetectionSaving(true);
     setDetectionError(null);
     try {
       const response = await fetch("/api/settings/automation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ detectionMode: mode }),
+        body: JSON.stringify({ detectionMode: mode, usePrecisionBraking: enabled }),
       });
-      if (!response.ok) throw new Error("Could not save automation detection mode");
+      if (!response.ok) throw new Error((await response.json()).message ?? "Could not save automation detection mode");
+      setPrecision(enabled);
+      onPrecision(enabled);
       BlockElement.reedDetectionMode = mode === "reed";
       setDetectionMode(mode);
       showNotification({ message: "Automation detection mode saved", color: "green" });
@@ -1026,9 +1045,12 @@ function SensorSettingsCard() {
         <Text fw={600} size="sm">Automation detection mode</Text>
         <Text size="xs" c="dimmed">Occupancy uses continuous feedback. Reed uses assigned locomotives and logical block reservations.</Text>
         <Group gap="xs">
-          <Button size="xs" disabled={detectionSaving} variant={detectionMode === "occupancy" ? "filled" : "outline"} onClick={() => void saveDetectionMode("occupancy")}>Occupancy</Button>
-          <Button size="xs" disabled={detectionSaving} variant={detectionMode === "reed" ? "filled" : "outline"} onClick={() => void saveDetectionMode("reed")}>Reed / Point</Button>
+          <Button size="xs" disabled={!modeLoaded || detectionSaving} variant={detectionMode === "occupancy" ? "filled" : "outline"} onClick={() => void saveDetectionMode("occupancy")}>Occupancy</Button>
+          <Button size="xs" disabled={!modeLoaded || detectionSaving || precision} variant={detectionMode === "reed" ? "filled" : "outline"} onClick={() => void saveDetectionMode("reed")}>Reed / Point</Button>
         </Group>
+        <Switch label={t("precisionAuto.title")} description={[t("precisionAuto.help"), t("brakeLog.approach"), t("brakeLog.coast")].join(" ")}
+          disabled={!modeLoaded || detectionSaving || detectionMode === "reed"} checked={precision}
+          onChange={event => void saveDetectionMode(detectionMode, event.currentTarget.checked)} />
         {detectionError && <Text c="red" size="xs">{detectionError}</Text>}
         <NumberInput
           label="Sensor OFF delay (ms)"
@@ -1086,12 +1108,16 @@ export default function LiteLayoutPage({
   onOpenLocoEditor,
   tabletMode = false,
 }: LiteLayoutPageProps) {
+  const [precisionMode, setPrecisionMode] = useState(false);
   useTranslation();
   useEffect(() => {
     let active = true;
     void fetch("/api/settings/automation", { cache: "no-store" })
       .then(response => response.ok ? response.json() : null)
-      .then(data => { if (active && data) BlockElement.reedDetectionMode = data.detectionMode === "reed"; })
+      .then(data => { if (active && data) {
+        BlockElement.reedDetectionMode = data.detectionMode === "reed";
+        setPrecisionMode(data.usePrecisionBraking === true && !BlockElement.reedDetectionMode);
+      } })
       .catch(() => { /* Retain occupancy default if settings are unavailable. */ });
     return () => { active = false; };
   }, []);
@@ -2533,6 +2559,7 @@ export default function LiteLayoutPage({
                     }
                   </Title>
                   <LitePropertyPanel
+                    locos={locos} precision={precisionMode}
                     selectedElement={selectedElement}
                     layout={layout}
                     setLayout={onCanvasLayoutChange}
@@ -2572,7 +2599,7 @@ export default function LiteLayoutPage({
                       <Tabs.Tab value="automation" aria-label={i18next.t("ui.automation2")}><IconRoute size={20} aria-hidden="true" /></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label={gamesTitle()} withArrow>
-                      <Tabs.Tab value="economy" aria-label={gamesTitle()} onClick={()=>{if(!activeGame) setGamePicker(true);}}><IconDeviceGamepad2 size={21} aria-hidden="true"/></Tabs.Tab>
+                      <Tabs.Tab value="economy" aria-label={gamesTitle()}><IconDeviceGamepad2 size={21} aria-hidden="true"/></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label={i18next.t("ui.settings")} withArrow>
                       <Tabs.Tab value="settings" aria-label={i18next.t("ui.settings")}><IconSettings size={20} aria-hidden="true" /></Tabs.Tab>
@@ -2663,7 +2690,7 @@ export default function LiteLayoutPage({
                   <Tabs.Panel value="settings" className="lite-info-tab-panel">
                     <ScrollArea h="100%" type="auto" scrollbarSize={9} className="lite-info-scroll">
                       <Stack gap="sm">
-                        <SensorSettingsCard />
+                        <SensorSettingsCard onPrecision={setPrecisionMode} />
                         <SystemInfoPanel
                           status={dccExStatus}
                           wsStatus={wsStatus}

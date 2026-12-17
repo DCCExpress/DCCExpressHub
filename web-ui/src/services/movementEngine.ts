@@ -82,7 +82,7 @@ export function subscribeMovementStartRejections(
   return () => { movementStartRejectionListeners.delete(listener); };
 }
 
-function publishMovementStartRejection(page: MovementPage, message: string): void {
+export function publishMovementStartRejection(page: { name: string }, message: string): void {
   for (const listener of movementStartRejectionListeners) {
     listener({ movementName: page.name, message });
   }

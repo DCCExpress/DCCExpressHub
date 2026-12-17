@@ -1,3 +1,4 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import {
   ActionIcon,
   Alert,
@@ -701,7 +702,7 @@ export default function TimetableDialog({
           .find(
             action =>
               action.targetType === "fromto"
-                ? !action.routeRef || !action.speed || action.speed < 1 || action.speed > 126
+                ? !action.routeRef
                 : action.targetType ===
                 "sequential"
                 ? !movementDocument.sequences.some(sequence => sequence.id === action.targetId)
@@ -1322,7 +1323,10 @@ export default function TimetableDialog({
 
                                               {action.targetType === "fromto" ? (
                                                 <Group gap={4} wrap="nowrap">
-                                                  <Text size="xs" w={225} truncate>{action.targetId ? `${action.targetId} · Speed ${action.speed ?? 20}` : "Select exact route"}</Text>
+                                                  <Stack gap={3} w={225} align="flex-start">
+                                                    <Text size="xs" maw="100%" truncate>{action.targetId || "Select exact route"}</Text>
+                                                    {action.targetId && <CruisingSpeedInfo compact />}
+                                                  </Stack>
                                                   <Button size="compact-xs" variant="light" onClick={() => setRoutePicker({ rowId: row.id, actionId: action.id })}>...</Button>
                                                 </Group>
                                               ) : <Select

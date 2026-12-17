@@ -200,7 +200,7 @@ public sealed class SequentialMovementRuntime
             steps[0] is null || steps[^1] is null || steps[0].BlockId != steps[^1].BlockId))
             return "sequence_repeat_requires_matching_endpoints";
         if (string.IsNullOrWhiteSpace(definition.Id) || steps.Length is < 2 or > 64 ||
-            segments.Length is < 1 or > 63 || definition.Speed is < 1 or > 126)
+            segments.Length is < 1 or > 63)
             return "invalid_sequence";
         if (steps.Any(s => s is null || s.BlockId is < 1 or > 65535 ||
             s.Direction is not ("forward" or "reverse") ||
@@ -506,7 +506,14 @@ public sealed class SequentialMovementRuntime
 
         run.ChildId = run.Prefix + (approachRoute is null ? "-" + segmentIndex : "-approach");
         var firstPage = approachRoute is null ? ChildPage(run, segmentIndex) : ApproachPage(run);
-        var first = _movement.StartTransient(firstPage, calibrationBypass: false);
+        // Validate the approach and every remaining segment before moving at all.
+        // Each child still performs live sensor and route checks at departure.
+        var remaining = Enumerable.Range(segmentIndex, definition.Segments.Length - segmentIndex)
+            .Select(i => ChildPage(run, i));
+        var error = _movement.CheckPrecisionRoute(approachRoute == null ? remaining : remaining.Prepend(firstPage), locoAddress);
+        (bool Ok, string? Error) first = error == null
+            ? _movement.StartTransient(firstPage, calibrationBypass: false)
+            : (false, error);
         if (!first.Ok)
         {
             _movement.ReleaseSequentialLocomotive(locoAddress, run.Prefix);

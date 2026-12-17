@@ -440,6 +440,7 @@ export type FlowCommandPayload = {
     FlowCommandAction;
   pageId?: string;
   inputNodeId?: string;
+  draft?: import("./automationFlow").AutomationFlowDocument;
   payload?: unknown;
   mode?: string;
 };

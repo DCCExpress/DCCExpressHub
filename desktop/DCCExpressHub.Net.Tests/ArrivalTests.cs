@@ -13,6 +13,22 @@ internal static class ArrivalTests
 
     public static async Task Run()
     {
+        using (var temp = new TempLayout())
+        {
+            var env = new AppPaths(temp.Root);
+            Directory.CreateDirectory(env.ConfigRootPath);
+            File.WriteAllText(Path.Combine(env.ConfigRootPath,"locos.json"),
+                JsonSerializer.Serialize(new[]{ new { address=7, maxSpeed=30 } }));
+            var center = new ConfiguredCommandCenter(DispatchProxy.Create<ICommandCenter,TestStation>(),
+                env, NullLogger<ConfiguredCommandCenter>.Instance);
+            Check(center.ReloadLocomotiveConfiguration(), "load loco speed limits");
+            Check(center.LimitSpeed(7,66)==30 && center.LimitSpeed(7,0)==0, "manual speed limit");
+            Check(!await center.SetLocoAsync(7,31,true) && await center.SetLocoAsync(7,30,true)
+                && await center.SetLocoAsync(7,0,true), "command center limit or stop");
+            Check(!center.AllowsThrottle("<t 7 31 1>") && !center.AllowsThrottle("<t 1 7 31 1>") &&
+                !center.AllowsThrottle("<t 7 12 1>", _=>true) && center.AllowsThrottle("<t 7 0 1>", _=>true),
+                "raw throttle limit or stop");
+        }
         await Parallel.ForEachAsync(Enumerable.Range(0, 64),
             new ParallelOptions { MaxDegreeOfParallelism = 4 },
             async (n, _) => await Scenario((n & 1) != 0, (n & 2) != 0, (n & 4) != 0,
@@ -23,6 +39,11 @@ internal static class ArrivalTests
         await Scenario(true, true, true, true, true, "doubleFlip");
         await Scenario(true, true, true, false, false, "before");
         Console.WriteLine("Movement arrival, orientation, STOP and persistence: 70 scenarios PASS");
+        foreach (var reverse in new[] { false, true })
+            await Scenario(reverse, true, false, false, false, "precision");
+        await Scenario(false, true, false, false, true, "precision");
+        await Scenario(false, true, false, false, false, "lostSensor");
+        Console.WriteLine("Precision braking movement: direction, geometry, approval, S88 timing PASS");
         for (int n = 0; n < 16; n++)
             await Scenario((n & 1) != 0, (n & 2) != 0, (n & 4) != 0, (n & 8) != 0, false, "manual");
         Console.WriteLine("Manual tracking, reed and occupancy, reference flips: 16 scenarios PASS");
@@ -35,12 +56,17 @@ internal static class ArrivalTests
         var direction = forward ? "forward" : "reverse";
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
         var doubleFlip = stop == "doubleFlip";
-        var complete = stop == "" || doubleFlip;
+        var precision = stop is "precision" or "lostSensor";
+        var complete = stop == "" || doubleFlip || precision;
         var count = via ? 3 : 2;
         var nodes = new[] { "A", "B", "C" }.Take(count).ToArray();
         var blocks = nodes.Select((name, i) => new { id = i + 1, name, nodeIndex = i }).ToArray();
+        // A stale event rule must not replace the real occupancy edge in precision mode.
+        var stale = new[] { new { sensor = 999, state = true } };
+        var legacy = new { arrival = stale, arrived = stale, leave = stale };
         var elements = blocks.SelectMany(b => new object[] {
-            new { b.id, type = "trackblock", text = b.name, sensorAddress = b.id + 10 },
+            new { b.id, b.name, type = "trackblock", text = b.name, sensorAddress = b.id + 10, length = b.id == 1 ? 400 : 600,
+                eventConfig = precision ? new { forward = legacy, reverse = legacy } : null },
             new { id = b.id + 10, type = "tracksensor", address = b.id + 10 }
         });
         var edges = new List<object>();
@@ -121,6 +147,67 @@ internal static class ArrivalTests
         }
         state.LocoOrientationChanged += _ => { changes++; Observe(); };
         layout.Changed += (type, _) => { if (type == "blockStateChanged") Observe(); };
+        long entered = 0, zero = 0;
+        File.WriteAllText(Path.Combine(env.ConfigRootPath,"locos.json"),
+            JsonSerializer.Serialize(new[]{ new { address=7, cruisingSpeed=24, maxSpeed=30 } }));
+        var commanded = 0;
+        movement.LocoChanged += loco => { if (loco.Speed > 0) commanded = loco.Speed; };
+        if (precision)
+        {
+            Check(!layout.PrecisionEnabled && !layout.SaveDetectionMode("reed", true), "reed must reject precision");
+            Check(movement.SaveAutomationSettings("occupancy", true) && new LayoutRuntime(env).PrecisionEnabled, "settings persistence");
+            void Save(int length, bool validated, int cruisingSpeed = 20)
+            {
+                var sample = new PrecisionBrakingProfile.Trial(20, reversed ? "reverse" : "forward",
+                    500,380,380,DateTimeOffset.UtcNow,0);
+                File.WriteAllText(Path.Combine(env.ConfigRootPath,"locos.json"),
+                    JsonSerializer.Serialize(new[]{ new { address=7, name="Test", cruisingSpeed, locomotiveLengthMm=length,
+                        wagonsLengthMm=160, trainClearanceMarginMm=40,
+                        precisionBraking = new { validated, trials=new[]{sample} } } },
+                        new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            }
+            bool Reject(int speed) => !movement.StartTransient(new() { Id="bad", Name="bad", Speed=speed,
+                RouteRef=new(){FromBlockId=1,ToBlockId=count,Direction=direction} },false).Ok;
+            Save(200,false);
+            Check(Reject(20),"unapproved profile accepted");
+            Save(201,true);
+            var shortSource = movement.StartTransient(new() { Id="bad", Name="bad", Speed=20,
+                RouteRef=new(){FromBlockId=1,ToBlockId=count,Direction=direction} },false);
+            Check(!shortSource.Ok && shortSource.Error?.Contains(" / A / ") == true &&
+                shortSource.Error.Contains("[source]: too_short"), "wrong source: " + shortSource.Error);
+            Save(200,true);
+            Save(200,true,21);
+            Check(Reject(20),"mismatched cruising speed accepted");
+            Check(new PrecisionStopPlanner(env).Check(new HashSet<int> { 7 }).All(row => row.Step == 21 && row.Error == "direction_speed"),"wrong CHECK step");
+            Save(200,true);
+            var rows = new PrecisionStopPlanner(env).Check(new HashSet<int> { 7 }).ToArray();
+            Check(!new PrecisionStopPlanner(env).Check(new HashSet<int> { 8 }).Any(), "unplaced locomotive checked");
+            Check(rows.Length == count*2 && rows.Count(x=>x.Error=="direction_speed")==count &&
+                rows.Any(x=>x.Block=="B" && x.HoldSeconds==0.4) &&
+                rows.Any(x=>x.Block=="A" && x.HoldSeconds==0), "CHECK vs 400/600 geometry");
+            var layoutFile = Path.Combine(env.ConfigRootPath,"layout.json");
+            var original = File.ReadAllText(layoutFile);
+            var custom = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+            var dest = custom["layers"]![0]!["elements"]!.AsArray().First(x=>x?["sensorAddress"]?.ToString()=="12")!;
+            var srcBlock = new MovementPlanResourceModel { BlockId=1, SensorAddress=11 };
+            var dstBlock = new MovementPlanResourceModel { BlockId=2, SensorAddress=12 };
+            var testPlan = new MovementPlanModel { Direction="forward", Blocks=[srcBlock,dstBlock],
+                Legs=[new(){Index=0,From=srcBlock,To=dstBlock}] };
+            foreach (var (reference,anchor,offsetMm,expectedHold) in new[]{
+                ("forward","front",60,0.32), ("reverse","rear",40,0.04),
+                ("forward","center",0,0.2), ("reverse","rear",5,-1.0) })
+            {
+                testPlan.Legs[0].ArrivalReferenceDirection = reference;
+                dest["precisionStops"] = new System.Text.Json.Nodes.JsonObject {
+                    [reference] = JsonSerializer.SerializeToNode(new { anchor,offsetMm }) };
+                File.WriteAllText(layoutFile,custom.ToJsonString());
+                var prediction = new PrecisionStopPlanner(env).Plan(testPlan,7,!reversed,20);
+                Check(expectedHold < 0 ? prediction.Error?.Contains("stop_position")==true :
+                    prediction.Holds?[0].HoldSeconds==expectedHold, $"stop {reference} {anchor}: {prediction.Error} {prediction.Holds?[0].HoldSeconds}");
+            }
+            File.WriteAllText(layoutFile,original);
+            movement.LocoChanged += loco => { if (entered>0 && loco.Speed==0 && zero==0) zero=Environment.TickCount64; };
+        }
         var stopped = false;
         void Stop() => stopped = movement.Stop("test");
         events.Changed += e =>
@@ -129,6 +216,15 @@ internal static class ArrivalTests
         };
         movement.MotionStarted += (_, _) =>
         {
+            if (precision)
+            {
+                if (entered != 0) return;
+                entered = Environment.TickCount64;
+                layout.SetSensor(12,true);
+                layout.SetSensor(11,false);
+                if (stop == "lostSensor") layout.SetSensor(12,false);
+                return;
+            }
             if (stop == "before") { Stop(); return; }
             layout.SetSensor(12, true);
             if (stop == "reedPulse") Stop();
@@ -146,7 +242,15 @@ internal static class ArrivalTests
                 if (!reed) layout.SetSensor(12, false);
             }
         };
-        var result = movement.StartTransient(new() { Id = "test", Name = "test",
+        if (precision)
+        {
+            var page = new MovementPageModel { Id="preflight", Name="preflight",
+                RouteRef=new(){FromBlockId=1,ToBlockId=count,Direction=direction} };
+            Check(movement.CheckPrecisionRoute([page],7)==null,"valid sequence rejected");
+            var bad = new MovementPageModel { Id="bad", Name="bad", RouteRef=page.RouteRef, Speed=21 };
+            Check(movement.CheckPrecisionRoute([page,bad],7)==null,"legacy route speed used in CHECK");
+        }
+        var result = movement.StartTransient(new() { Id = "test", Name = "test", Speed = 43,
             RouteRef = new() { FromBlockId = 1, ToBlockId = count, Direction = direction } });
         Check(result.Ok, description + " " + result.Error);
         var timeout = Environment.TickCount64 + 6000;
@@ -154,6 +258,26 @@ internal static class ArrivalTests
             await Task.Delay(10);
         var final = movement.GetState("test");
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
+        var history = movement.BrakeHistory();
+        if (!precision) Check(history.Length == 0, "unexpected precision trace");
+        if (precision && stop != "lostSensor")
+        {
+            var trace = history.Last();
+            Check(history.Length == count - 1 && trace.Outcome == "sent" && trace.Address == 7 &&
+                trace.Sensor == 12 && trace.Plan.Block == "B" && trace.Plan.TargetMm == 580 &&
+                trace.Plan.Step == 20 && trace.Plan.SpeedMmS == 500 && trace.Plan.BaseStopMm == 380 &&
+                trace.Plan.HoldSeconds == 0.4 && trace.RequestedMs >= 400 && trace.CompletedMs >= trace.RequestedMs,
+                $"brake history mismatch: {trace}");
+        }
+        if (stop == "lostSensor")
+        {
+            Check(final.Error != null && zero >= entered && state.Locos[7].Speed == 0,
+                "lost occupancy did not interrupt precision braking: " + final);
+            return;
+        }
+        if (precision) Check(entered > 0 && zero - entered >= 380 && zero - entered < 1200,
+            $"precision stop at {zero-entered} ms: {final.Error}");
+        if (complete) Check(commanded == (precision ? 20 : 24), $"wrong cruising speed {commanded}");
         var expected = complete ? count : stop == "before" ? 1 : 2;
         var expectedChanges = doubleFlip ? 2 : flip && expected > 1 ? 1 : 0;
         Check(final.Error == null && (complete || stopped) && final.CurrentBlockId == expected &&
@@ -185,7 +309,7 @@ public class TestStation : DispatchProxy
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
         "SetLocoAsync" => Task.FromResult(true),
-        "add_LocoFeedbackChanged" => null,
+        string name when name.StartsWith("add_", StringComparison.Ordinal) => null,
         _ => throw new NotSupportedException(method?.Name)
     };
 }

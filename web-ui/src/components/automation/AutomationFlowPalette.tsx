@@ -1,3 +1,4 @@
+import { defaultFlowRule } from "../../domain/automationFlow";
 import {
   useState,
   type ReactNode,
@@ -39,9 +40,8 @@ import CollapsiblePanelCard from "../common/CollapsiblePanelCard";
 type PaletteGroup =
   | "trigger"
   | "output"
-  | "railway"
+  | "timing"
   | "locoBlocks"
-  | "sensors"
   | "utility"
   | "logic";
 
@@ -63,8 +63,8 @@ const GROUPS: Array<{
 }> = [
   {
     id: "trigger",
-    labelKey: "ui.flowGroupTrigger",
-    fallback: "Trigger",
+    labelKey: "ui.flowGroupInputs",
+    fallback: "Inputs",
     color: "green",
   },
   {
@@ -74,22 +74,13 @@ const GROUPS: Array<{
     color: "orange",
   },
   {
-    id: "railway",
-    labelKey: "ui.flowGroupRailway",
-    fallback: "Railway / Movement",
-    color: "violet",
+    id: "timing", labelKey: "ui.flowGroupTiming", fallback: "Timing", color: "yellow",
   },
   {
     id: "locoBlocks",
     labelKey: "ui.flowGroupLocoBlocks",
     fallback: "Locomotive / Blocks",
     color: "blue",
-  },
-  {
-    id: "sensors",
-    labelKey: "ui.flowGroupSensors",
-    fallback: "Sensors",
-    color: "teal",
   },
   {
     id: "logic",
@@ -99,8 +90,8 @@ const GROUPS: Array<{
   },
   {
     id: "utility",
-    labelKey: "ui.flowGroupUtility",
-    fallback: "Utility",
+    labelKey: "ui.flowGroupMedia",
+    fallback: "Media & diagnostics",
     color: "gray",
     defaultCollapsed: true,
   },
@@ -179,52 +170,12 @@ const ITEMS: PaletteItem[] = [
     color: "violet",
   },
   {
-    kind: "setSpeed",
-    group: "railway",
-    icon: <IconBolt size={16} />,
-    labelKey: "ui.flowNodeSetSpeed",
-    fallback: "Set speed",
-    color: "blue",
-  },
-  {
-    kind: "waitForBlock",
-    group: "railway",
-    icon: <IconGitBranch size={16} />,
-    labelKey: "ui.flowNodeWaitBlock",
-    fallback: "Wait block",
-    color: "cyan",
-  },
-  {
-    kind: "setLoco",
-    group: "output",
-    icon: <IconBolt size={16} />,
-    labelKey: "ui.flowNodeSetLoco",
-    fallback: "Loco output",
-    color: "blue",
-  },
-  {
     kind: "getBlock",
     group: "locoBlocks",
     icon: <IconGitBranch size={16} />,
     labelKey: "ui.flowNodeGetBlock",
     fallback: "Get Block",
     color: "cyan",
-  },
-  {
-    kind: "setBlock",
-    group: "output",
-    icon: <IconGitBranch size={16} />,
-    labelKey: "ui.flowNodeSetBlock",
-    fallback: "Block output",
-    color: "cyan",
-  },
-  {
-    kind: "clearBlock",
-    group: "locoBlocks",
-    icon: <IconGitBranch size={16} />,
-    labelKey: "ui.flowNodeClearBlock",
-    fallback: "Clear Block",
-    color: "gray",
   },
   {
     kind: "getBlockTargetLoco",
@@ -235,22 +186,6 @@ const ITEMS: PaletteItem[] = [
     color: "indigo",
   },
   {
-    kind: "setBlockTargetLoco",
-    group: "locoBlocks",
-    icon: <IconRoute size={16} />,
-    labelKey: "ui.flowNodeSetTarget",
-    fallback: "Set Target",
-    color: "indigo",
-  },
-  {
-    kind: "clearBlockTargetLoco",
-    group: "locoBlocks",
-    icon: <IconRoute size={16} />,
-    labelKey: "ui.flowNodeClearTarget",
-    fallback: "Clear Target",
-    color: "gray",
-  },
-  {
     kind: "locoFunction",
     group: "locoBlocks",
     icon: <IconVolume size={16} />,
@@ -259,27 +194,11 @@ const ITEMS: PaletteItem[] = [
     color: "pink",
   },
   {
-    kind: "horn",
-    group: "railway",
-    icon: <IconVolume size={16} />,
-    labelKey: "ui.flowNodeHorn",
-    fallback: "Horn",
-    color: "orange",
-  },
-  {
     kind: "waitForSensor",
-    group: "sensors",
+    group: "timing",
     icon: <IconAntenna size={16} />,
     labelKey: "ui.flowNodeWaitSensor",
     fallback: "Wait sensor",
-    color: "teal",
-  },
-  {
-    kind: "setSensor",
-    group: "output",
-    icon: <IconAntenna size={16} />,
-    labelKey: "ui.flowNodeSetSensor",
-    fallback: "Sensor output",
     color: "teal",
   },
   {
@@ -315,22 +234,6 @@ const ITEMS: PaletteItem[] = [
     color: "orange",
   },
   {
-    kind: "movementHold",
-    group: "railway",
-    icon: <IconRoute size={16} />,
-    labelKey: "ui.flowNodeMovementHold",
-    fallback: "Movement Hold",
-    color: "red",
-  },
-  {
-    kind: "movementRelease",
-    group: "railway",
-    icon: <IconRoute size={16} />,
-    labelKey: "ui.flowNodeMovementRelease",
-    fallback: "Movement Release",
-    color: "green",
-  },
-  {
     kind: "function",
     group: "logic",
     icon: <IconBolt size={16} />,
@@ -348,7 +251,7 @@ const ITEMS: PaletteItem[] = [
   },
   {
     kind: "delay",
-    group: "utility",
+    group: "timing",
     icon: <IconClock size={16} />,
     labelKey: "ui.flowNodeDelay",
     fallback: "Delay",
@@ -378,7 +281,57 @@ const ITEMS: PaletteItem[] = [
     fallback: "Log",
     color: "lime",
   },
+  {
+    kind: "vpinInput", group: "trigger", icon: <IconBolt size={16} />,
+    labelKey: "ui.flow_vpinInput", fallback: "VPIN input", color: "teal",
+  },
+  {
+    kind: "powerInput", group: "trigger", icon: <IconBolt size={16} />,
+    labelKey: "ui.flow_powerInput", fallback: "Track power", color: "green",
+  },
+  {
+    kind: "condition", group: "logic", icon: <IconGitBranch size={16} />,
+    labelKey: "ui.flow_condition", fallback: "Condition", color: "indigo",
+  },
+  {
+    kind: "getState", group: "logic", icon: <IconNote size={16} />,
+    labelKey: "ui.flow_getState", fallback: "Get state", color: "blue",
+  },
+  {
+    kind: "parallel", group: "logic", icon: <IconGitBranch size={16} />,
+    labelKey: "ui.flow_parallel", fallback: "Parallel", color: "grape",
+  },
+  {
+    kind: "waitForCondition", group: "timing", icon: <IconClock size={16} />,
+    labelKey: "ui.flow_waitForCondition", fallback: "Wait for condition", color: "yellow",
+  },
+  {
+    kind: "debounce", group: "timing", icon: <IconClock size={16} />,
+    labelKey: "ui.flow_debounce", fallback: "Debounce", color: "yellow",
+  },
+  {
+    kind: "cooldown", group: "timing", icon: <IconClock size={16} />,
+    labelKey: "ui.flow_cooldown", fallback: "Cooldown", color: "yellow",
+  },
+  {
+    kind: "setSignal", group: "output", icon: <IconBolt size={16} />,
+    labelKey: "ui.flow_setSignal", fallback: "Set signal", color: "orange",
+  },
+  {
+    kind: "getLoco", group: "locoBlocks", icon: <IconRoute size={16} />,
+    labelKey: "ui.flow_getLoco", fallback: "Get locomotive", color: "blue",
+  },
+  {
+    kind: "audioPlaylist", group: "utility", icon: <IconVolume size={16} />,
+    labelKey: "ui.flow_audioPlaylist", fallback: "Audio playlist", color: "grape",
+  },
 ];
+
+export const flowDragType = "application/x-dccexpress-flow-node";
+
+export function paletteItem(kind: string) {
+  return ITEMS.find(item => item.kind === kind);
+}
 
 function t(
   key: string,
@@ -416,6 +369,17 @@ export function createDefaultAutomationNodeData(
   };
 
   switch (kind) {
+    case "vpinInput": return { ...base, accessoryAddress: 1, accessoryActive: true };
+    case "powerInput": return { ...base, accessoryActive: true };
+    case "condition":
+    case "waitForCondition":
+    case "getState": return { ...base, rules: [{ ...defaultFlowRule }], timeoutMs: 30000 };
+    case "getLoco": return { ...base, locoSource: "event" };
+    case "setSignal": return { ...base, accessoryAddress: 0 };
+    case "audioPlaylist": return { ...base, playlist: [{ name: "", gapMs: 0 }], audioWaitForEnd: true };
+    case "cooldown": return { ...base, delayMs: 60000 };
+    case "debounce": return { ...base, delayMs: 200 };
+    case "waitForSensor": return { ...base, sensorAddress: 1, sensorState: true, timeoutMs: 30000 };
     case "function":
       return { ...base, functionCode: "return payload;" };
     case "switch":
@@ -431,18 +395,6 @@ export function createDefaultAutomationNodeData(
           "json",
         triggerPayloadValue:
           '{\n  "locoAddress": 18\n}',
-      };
-
-    case "setSpeed":
-      return {
-        ...base,
-        speed: 20,
-      };
-
-    case "waitForBlock":
-      return {
-        ...base,
-        blockName: "B1",
       };
 
     case "sensorInput":
@@ -503,14 +455,6 @@ export function createDefaultAutomationNodeData(
         trainLocoAddressFilters: [],
       };
 
-    case "waitForSensor":
-    case "setSensor":
-      return {
-        ...base,
-        sensorAddress: 1,
-        sensorState: true,
-      };
-
     case "setTurnout":
       return {
         ...base,
@@ -544,20 +488,8 @@ export function createDefaultAutomationNodeData(
         accessoryAspect: 0,
       };
 
-    case "setLoco":
-      return {
-        ...base,
-        speed: 20,
-        locoDirection:
-          "forward",
-      };
-
     case "getBlock":
-    case "setBlock":
-    case "clearBlock":
     case "getBlockTargetLoco":
-    case "setBlockTargetLoco":
-    case "clearBlockTargetLoco":
       return {
         ...base,
         blockElementId: 0,
@@ -566,13 +498,6 @@ export function createDefaultAutomationNodeData(
       };
 
     case "locoFunction":
-      return {
-        ...base,
-        functionNumber: 2,
-        pulseMs: 700,
-      };
-
-    case "horn":
       return {
         ...base,
         functionNumber: 2,
@@ -850,6 +775,11 @@ export default function AutomationFlowPalette({
                             item.icon
                           }
                           className="automation-flow-palette-button"
+                          draggable
+                          onDragStart={event => {
+                            event.dataTransfer.effectAllowed = "copy";
+                            event.dataTransfer.setData(flowDragType, item.kind);
+                          }}
                           onClick={
                             () =>
                               onAdd(

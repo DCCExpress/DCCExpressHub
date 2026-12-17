@@ -2,6 +2,14 @@
 
 Ez az útmutató a DCCExpressHub **Precision Braking** méréséhez készült. A mérés előtt a felhasználó feladata a pálya fizikai elkülönítése, a rendelkezésre álló megállási hely és a vészleállítás biztosítása. A Hub nem tudja garantálni, hogy a vonat a kijelölt szakaszon belül áll meg.
 
+## Megközelítés és megállás
+
+A vonat még a célblokk foglaltságjelének bekapcsolása előtt érje el a betanított utazósebességet. Mindkét irányban próbáld ki a legrövidebb megközelítést, álló helyzetből is. Ha a vonat belépéskor még gyorsul, a megállási pont eltérhet a tervtől. Ilyenkor adj több helyet a gyorsításhoz, vagy válassz kisebb utazósebességet, és azon is tanítsd be a fékezést.
+
+A DCC 0 parancs után a szerelvény a dekóder beállításaitól függően tovább gurulhat. Az **ARRIVED** esemény nem igazolja a fizikai megállást. Irányváltásnál és automatikus továbbindulásnál a kifutáshoz szükséges idővel is számolj.
+
+A **Task Manager → Féknapló** a Hub által érzékelt foglaltságjelhez viszonyítja az időzítést. A becsült többletút a betanított sebesség és a tervezett időn felüli másodpercek szorzata. A visszajelző késése, a dekóder reakciója és a tényleges megállási hiba ebből nem mérhető.
+
 ## Miért számít a CV4?
 
 A dekóder is végezhet késleltetett fékezést a DCC sebességparancsok után. Ha a Hub saját fékezési rámpát küld, a két hatás összeadódhat. A legegyszerűbb kiindulási teszt: azonos sebességnél **egyetlen 0-s sebességparanccsal** mérjük meg a dekóder tényleges megállási távolságát.

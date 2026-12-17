@@ -1,3 +1,4 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActionIcon, Alert, Badge, Button, Collapse, Group, Menu, ScrollArea, Select,
@@ -17,6 +18,7 @@ import type {
   SequentialMovementSegment,
 } from "@/domain/movement";
 import type { SequentialMovementStatePayload } from "@/domain/wsTypes";
+import { publishMovementStartRejection } from "@/services/movementEngine";
 import AppModal from "@/components/common/AppModal";
 import SequentialMovementEditorDialog from "@/components/routes/SequentialMovementEditorDialog";
 import { normalizeReversals, reachableNextBlocks } from "@/components/routes/sequentialMovementBlockFilter";
@@ -370,8 +372,12 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
       const extra = response.extra as unknown as { state?: SequentialMovementStatePayload } | undefined;
       if (extra?.state) setStates(current => ({ ...current, [sequenceId]: extra.state! }));
       if (action === "sequenceStart") setStartDialog(null);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (action === "sequenceStart") {
+        publishMovementStartRejection({ name: movements.sequences.find(item => item.id === sequenceId)?.name ?? "" }, message);
+      } else setError(message);
+    } finally { setBusy(false); }
   };
 
   const stepsText = (sequence: SequentialMovementDefinition) =>
@@ -516,7 +522,7 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
                   <Stack gap="xs" pt="xs">
                     <Group gap="xs">
 
-                      <Badge variant="outline" size="xs">{mt("movementCruiseSpeed")}: {sequence.speed}</Badge>
+                      <CruisingSpeedInfo />
                       <Badge variant="outline" size="xs">{sequence.steps.length} blocks</Badge>
                       {runtime && active(sequence.id) &&
                         <Badge variant="light" size="xs" color="blue">{runtime.stepIndex} / {runtime.stepCount}</Badge>}
@@ -563,7 +569,7 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
           {movements.sequences.map(sequence => <Table.Tr key={sequence.id}>
             <Table.Td><Text fw={600} size="sm">{sequence.name}</Text></Table.Td>
             <Table.Td><Text size="xs">{stepsText(sequence)}</Text></Table.Td>
-            <Table.Td>{sequence.speed}</Table.Td>
+            <Table.Td><CruisingSpeedInfo compact /></Table.Td>
             <Table.Td><Badge variant="light" color={status(sequence.id)?.status === "waiting" ? "orange" :
               status(sequence.id)?.status === "finishing" ? "teal" :
               active(sequence.id) ? "green" : status(sequence.id)?.status === "error" ? "red" : "gray"}>

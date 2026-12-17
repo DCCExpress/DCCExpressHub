@@ -1,4 +1,6 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import { Alert, Button, Group, NumberInput, Select, Stack, Text } from "@mantine/core";
+import { publishMovementStartRejection } from "@/services/movementEngine";
 import AppModal from "@/components/common/AppModal";
 import { useEffect, useMemo, useState } from "react";
 import type { Loco } from "@/domain/domainTypes";
@@ -62,7 +64,6 @@ export default function StationRouteStartDialog({ opened, onClose, layout, locom
   const [source, setSource] = useState<string | null>(null);
   const [destination, setDestination] = useState<string | null>("auto");
   const [reverse, setReverse] = useState(false);
-  const [speed, setSpeed] = useState<number | string>(20);
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,8 +156,7 @@ export default function StationRouteStartDialog({ opened, onClose, layout, locom
       const name = blocks.find(block => block.id === id)?.name || `Block #${id}`;
       return `${name}: ${destinationIssue(id)}`;
     });
-  const canStart = !loading && !starting && !!route?.enabled && !!selectedLoco && !!selectedCandidate &&
-    Number.isInteger(Number(speed)) && Number(speed) >= 1 && Number(speed) <= 126;
+  const canStart = !loading && !starting && !!route?.enabled && !!selectedLoco && !!selectedCandidate;
   const start = async () => {
     if (!canStart || !selectedCandidate || !selectedLoco || !route) return;
     setStarting(true);
@@ -183,7 +183,6 @@ export default function StationRouteStartDialog({ opened, onClose, layout, locom
         const page = applyMovementRouteCandidate(createMovementPage(), candidate);
         page.id = movementId;
         page.name = `Station Route · ${route.name} · #${selectedLoco.locoAddress}`;
-        page.speed = Number(speed);
         page.expectedLocoAddress = selectedLoco.locoAddress;
         return page;
       });
@@ -204,8 +203,9 @@ export default function StationRouteStartDialog({ opened, onClose, layout, locom
       );
       if (!result.ok) throw new Error(result.error || "Train Driver could not start.");
       onClose();
-    } catch(e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setStarting(false); }
+    } catch(e) {
+      publishMovementStartRejection({ name: route?.name ?? "" }, e instanceof Error ? e.message : String(e));
+    } finally { setStarting(false); }
   };
   return <AppModal opened={opened} onClose={() => { if (!starting) onClose(); }} centered draggable size="lg" title={route ? `Start Station Route · ${route.name}` : "Start Station Route"}>
     <Stack gap="sm">
@@ -268,7 +268,7 @@ export default function StationRouteStartDialog({ opened, onClose, layout, locom
           </Group>;
         }}
         value={destination} onChange={setDestination}/>
-      <NumberInput label={mt("movementCruiseSpeed")} min={1} max={126} allowDecimal={false} value={speed} onChange={setSpeed}/>
+      <CruisingSpeedInfo />
       {loading && <Text size="sm" c="dimmed">Loading route topology…</Text>}
       {selectedLoco && selectedCandidate && <Text size="sm">Planned: {selectedCandidate.blockPath.map(b => b.name).join(" → ")}</Text>}
       {!loading && source && !selectedCandidate && <Alert color="orange">

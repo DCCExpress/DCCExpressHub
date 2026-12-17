@@ -1,6 +1,17 @@
 export const AUTOMATION_FLOW_VERSION = 1 as const;
 
 export type AutomationFlowNodeKind =
+  | "vpinInput"
+  | "powerInput"
+  | "condition"
+  | "getState"
+  | "parallel"
+  | "waitForCondition"
+  | "debounce"
+  | "cooldown"
+  | "setSignal"
+  | "getLoco"
+  | "audioPlaylist"
   | "trigger"
   | "sensorInput"
   | "blockInput"
@@ -56,6 +67,20 @@ export type AutomationFlowPage = {
   viewportZoom?: number;
 };
 
+export const retiredFlowKinds = new Set<AutomationFlowNodeKind>(["setSpeed","waitForBlock","horn","setLoco","setBlock","clearBlock","setBlockTargetLoco","clearBlockTargetLoco","setSensor","movementHold","movementRelease"]);
+
+export type FlowRule = {
+  source: string;
+  address: number;
+  field: string;
+  operator: string;
+  value: string;
+};
+
+export const defaultFlowRule: FlowRule = {
+  source: "sensor", address: 1, field: "", operator: "eq", value: "true",
+};
+
 export type AutomationFlowNodeData = Record<string, unknown> & {
   kind: AutomationFlowNodeKind;
   label: string;
@@ -106,6 +131,16 @@ export type AutomationFlowNodeData = Record<string, unknown> & {
   functionMode?: "momentary" | "on" | "off";
   pulseMs?: number;
   functionCode?: string;
+  rules?: FlowRule[];
+  matchAny?: boolean;
+  switchField?: string;
+  signalState?: string;
+  outputMode?: "set" | "toggle" | "pulse";
+  locoSource?: "event" | "fixed" | "block" | "target";
+  waitMode?: "current" | "next";
+  timeoutMs?: number;
+  stableMs?: number;
+  playlist?: {name: string; gapMs: number}[];
   switchRules?: Array<{ id: string; value: string }>;
   delayMs?: number;
   audioName?: string;
@@ -158,6 +193,17 @@ export type AutomationFlowDocument = {
 
 const NODE_KINDS =
   new Set<AutomationFlowNodeKind>([
+    "vpinInput",
+    "powerInput",
+    "condition",
+    "getState",
+    "parallel",
+    "waitForCondition",
+    "debounce",
+    "cooldown",
+    "setSignal",
+    "getLoco",
+    "audioPlaylist",
     "trigger",
     "sensorInput",
     "blockInput",
@@ -197,7 +243,7 @@ export function isAutomationFlowInputNodeKind(
   kind: AutomationFlowNodeKind
 ): boolean {
   return (
-    kind === "trigger" ||
+    kind === "powerInput" || kind === "vpinInput" || kind === "trigger" ||
     kind === "sensorInput" ||
     kind === "blockInput" ||
     kind === "turnoutInput" ||
@@ -212,7 +258,7 @@ export function isAutomationFlowOutputNodeKind(
   kind: AutomationFlowNodeKind
 ): boolean {
   return (
-    kind === "setLoco" ||
+    kind === "setSignal" || kind === "setLoco" ||
     kind === "setBlock" ||
     kind === "setSensor" ||
     kind === "setTurnout" ||
@@ -710,7 +756,7 @@ function normalizeNodeData(
       Math.max(
         0,
         Math.min(
-          2048,
+          kind === "setVpin" || kind === "vpinInput" || kind === "setSignal" ? 32767 : 2048,
           Math.round(
             finiteNumber(
               candidate.accessoryAddress,
@@ -739,7 +785,7 @@ function normalizeNodeData(
       Math.max(
         0,
         Math.min(
-          28,
+          68,
           Math.round(
             finiteNumber(
               candidate.functionNumber,
@@ -764,6 +810,21 @@ function normalizeNodeData(
         : null,
     functionMode: candidate.functionMode === "on" || candidate.functionMode === "off" ? candidate.functionMode : "momentary",
     functionCode: typeof candidate.functionCode === "string" ? candidate.functionCode : "return payload;",
+    rules: Array.isArray(candidate.rules) ? candidate.rules.filter(r => r && typeof r.source === "string").map(r => ({
+      source: r.source, address: Math.round(finiteNumber(r.address, 0)),
+      field: String(r.field ?? ""), operator: String(r.operator ?? "eq"), value: String(r.value ?? ""),
+    })) : [],
+    matchAny: candidate.matchAny === true,
+    switchField: String(candidate.switchField ?? ""),
+    signalState: String(candidate.signalState ?? ""),
+    outputMode: candidate.outputMode === "pulse" || candidate.outputMode === "toggle" ? candidate.outputMode : "set",
+    locoSource: candidate.locoSource === "block" || candidate.locoSource === "target" || candidate.locoSource === "fixed" ? candidate.locoSource : "event",
+    waitMode: candidate.waitMode === "next" ? "next" : "current",
+    timeoutMs: Math.max(0, Math.min(86400000, Math.round(finiteNumber(candidate.timeoutMs, 0)))),
+    stableMs: Math.max(0, Math.min(600000, Math.round(finiteNumber(candidate.stableMs, 0)))),
+    playlist: Array.isArray(candidate.playlist) ? candidate.playlist.filter(item => item && typeof item.name === "string").map(item => ({
+      name: item.name, gapMs: Math.max(0, Math.min(600000, Math.round(finiteNumber(item.gapMs, 0)))),
+    })) : [],
     switchRules: Array.isArray(candidate.switchRules)
       ? candidate.switchRules.filter((r) => r && typeof r.id === "string" && typeof r.value === "string")
       : [{ id: "case-1", value: "OK" }, { id: "case-2", value: "NOK" }],
@@ -1152,6 +1213,7 @@ export function normalizeAutomationFlowDocument(
       id,
       source,
       target,
+      ...(sourceNode.data.kind === "waitForSensor" && !edge.sourceHandle ? {sourceHandle: "success"} : {}),
       ...(
         typeof edge.sourceHandle ===
         "string"
@@ -1176,27 +1238,6 @@ export function normalizeAutomationFlowDocument(
       type:
         "bezier",
     });
-  }
-
-  const incomingNodeIds =
-    new Set(
-      edges.map(
-        edge =>
-          edge.target
-      )
-    );
-
-  for (const node of nodes) {
-    if (
-      node.data.kind ===
-        "waitForSensor" &&
-      !incomingNodeIds.has(
-        node.id
-      )
-    ) {
-      node.data.kind =
-        "sensorInput";
-    }
   }
 
   const requestedActive =

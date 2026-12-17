@@ -110,6 +110,20 @@ public sealed class LayoutRuntime
     // or treat an ON input left over from a previous route as a new arrival.
     readonly Dictionary<ushort, long> _sensorOnGenerations = new();
     long _sensorOnSequence;
+    readonly Dictionary<ushort, TaskCompletionSource<long>> _brakeEdges = new();
+
+    internal bool ArmBrake(ushort address, TaskCompletionSource<long> edge)
+    {
+        lock (_gate)
+            return _sensorStates.TryGetValue(address, out var occupied) && !occupied &&
+                _brakeEdges.TryAdd(address, edge);
+    }
+
+    internal void DisarmBrake(ushort address, TaskCompletionSource<long> edge)
+    {
+        lock (_gate)
+            if (_brakeEdges.GetValueOrDefault(address) == edge) _brakeEdges.Remove(address);
+    }
 
     public long SensorOnGeneration(ushort address)
     {
@@ -233,15 +247,26 @@ public sealed class LayoutRuntime
         }
     }
 
-    public bool SaveDetectionMode(string mode)
+    public bool PrecisionEnabled
     {
-        if (mode is not ("occupancy" or "reed")) return false;
+        get
+        {
+            var path = Path.Combine(_env.ConfigRootPath, "automation-detection.json");
+            if (!File.Exists(path)) return false;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.TryGetProperty("usePrecisionBraking", out var flag) && flag.GetBoolean();
+        }
+    }
+
+    public bool SaveDetectionMode(string mode, bool usePrecisionBraking = false)
+    {
+        if (mode is not ("occupancy" or "reed") || (usePrecisionBraking && mode != "occupancy")) return false;
         try
         {
             var path = Path.Combine(_env.ConfigRootPath, "automation-detection.json");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(new { detectionMode = mode }));
+            File.WriteAllText(temp, JsonSerializer.Serialize(new { detectionMode = mode, usePrecisionBraking }));
             File.Move(temp, path, true);
             return true;
         }
@@ -1329,6 +1354,7 @@ public sealed class LayoutRuntime
 
     public bool SetSensor(ushort address, bool on)
     {
+        var received = System.Diagnostics.Stopwatch.GetTimestamp();
         bool changed = false;
         CancellationTokenSource? pendingOff = null;
         var reedMode = ReedDetectionMode;
@@ -1362,6 +1388,8 @@ public sealed class LayoutRuntime
 
             if (on)
             {
+                if (changed && !reedMode && _brakeEdges.TryGetValue(address, out var brake))
+                    brake.TrySetResult(received);
                 // A repeated ON report is still a valid reed contact report.
                 // Record every ON in reed mode, even if the input was already
                 // ON (for example, a simulator toggle or repeated feedback).

@@ -1,3 +1,4 @@
+import CreditsFooter from "./components/CreditsFooter";
 import i18next from "i18next";
 import {
   ActionIcon,
@@ -431,6 +432,7 @@ function HomePage({
           </Text>
         </Card>
       </SimpleGrid>
+      <CreditsFooter version={version} />
     </Stack>
   );
 }

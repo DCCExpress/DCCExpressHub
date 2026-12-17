@@ -56,7 +56,7 @@ public sealed class WsHub
     private readonly Dictionary<string, PendingAudioAck> _pendingAudioAcks =
         new(StringComparer.Ordinal);
     private PendingProgramming? _pendingProgramming;
-    private sealed record PendingProgramming(string RequestId, string Action, int ExpectedCv, long Token);
+    private sealed record PendingProgramming(string RequestId, string Action, int ExpectedCv, int ExpectedAddress, long Token);
 
     private sealed class PendingAudioAck
     {
@@ -311,9 +311,6 @@ public sealed class WsHub
             LocoCounters.SetTrackPower(
                 HubState.TrackPower);
 
-            if (wasMainOn != HubState.TrackPower)
-                Scripts.NotifyTrackPowerChanged(HubState.TrackPower);
-
             if (wasMainOn && !HubState.TrackPower)
             {
                 /*
@@ -330,6 +327,8 @@ public sealed class WsHub
                 _ = LocoCounters.SaveAsync();
             }
 
+            if (wasMainOn != HubState.TrackPower)
+                Scripts.NotifyTrackPowerChanged(HubState.TrackPower);
             QueuePowerBroadcast();
         };
 
@@ -412,6 +411,9 @@ public sealed class WsHub
     {
         if (address is < 1 or > 10239 || speed is < 0 or > 126 || !CommandCenter.Connected)
             return false;
+        if (speed > 0 && Movement.IsLocoManaged(address)) return false;
+        if (CommandCenter is DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter configured)
+            speed = configured.LimitSpeed(address, speed);
         var ok = await CommandCenter.SetLocoAsync(address, speed, forward, ct);
         if (ok)
         {
@@ -486,7 +488,6 @@ public sealed class WsHub
             if (wasOn != on)
             {
                 LocoCounters.SetTrackPower(on);
-                Scripts.NotifyTrackPowerChanged(on);
                 if (!on)
                 {
                     ClearRailComPresence();
@@ -495,6 +496,7 @@ public sealed class WsHub
                     Scripts.AbortManualOnPowerOff();
                     Timetable.StopScheduler();
                 }
+                Scripts.NotifyTrackPowerChanged(on);
             }
             await BroadcastPower();
             if (!on) await RuntimeStateStore.SaveAsync();
@@ -1199,7 +1201,9 @@ public sealed class WsHub
                 case "writeDccExDirectCommand":
                     {
                         var command = S(data, "command");
-                        ok = await CommandCenter.SendRawAsync(command, true, ct);
+                        ok = (CommandCenter is not DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter rawCenter ||
+                              rawCenter.AllowsThrottle(command, Movement.IsLocoManaged)) &&
+                            await CommandCenter.SendRawAsync(command, true, ct);
                         if (ok)
                         {
                             var normalized = command.Trim().ToUpperInvariant();
@@ -1224,7 +1228,9 @@ public sealed class WsHub
                     {
                         int a = I(data, "locoAddress"), s = Math.Clamp(I(data, "speed"), 0, 126);
                         bool f = S(data, "direction") != "reverse";
-                        ok = await CommandCenter.SetLocoAsync(a, s, f, ct);
+                        if (CommandCenter is DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter configured)
+                            s = configured.LimitSpeed(a, s);
+                        ok = (s == 0 || !Movement.IsLocoManaged(a)) && await CommandCenter.SetLocoAsync(a, s, f, ct);
                         if (ok)
                         {
                             var old = HubState.Locos.GetValueOrDefault(a, new(a, 0, true, 0));
@@ -1857,7 +1863,9 @@ public sealed class WsHub
                             string.IsNullOrWhiteSpace(
                                 mode)
                                 ? "run"
-                                : mode);
+                                : mode,
+                            data.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.Object
+                                ? draft : null);
 
                     await Reply(
                         result.Ok,
@@ -3440,10 +3448,7 @@ public sealed class WsHub
             return;
         }
 
-        lock (_programmingGate)
-            if (_pendingProgramming != null) { _ = Fail("Another decoder programming request is already running."); return; }
-
-        string cmd; int expectedCv = -1; bool wait = true;
+        string cmd; int expectedCv = -1, expectedAddress = -1; bool wait = true;
         if (action == "readAddress") cmd = "<R LOCOID>";
         else if (action == "writeAddress")
         {
@@ -3461,6 +3466,17 @@ public sealed class WsHub
             if (cv <= 0 || cv > 1024 || value < 0 || value > 255) { await Fail("Invalid CV number or value."); return; }
             expectedCv = cv; cmd = $"<W {cv} {value}>";
         }
+        else if (action == "pomReadCv")
+        {
+            expectedAddress = I(d, "address");
+            expectedCv = I(d, "cv");
+            if (expectedAddress is < 1 or > 10239 || expectedCv is < 1 or > 1024)
+            {
+                await Fail("Invalid POM address or CV.");
+                return;
+            }
+            cmd = $"<r {expectedAddress} {expectedCv}>";
+        }
         else if (action == "pomWriteCv")
         {
             int address = I(d, "address"), cv = I(d, "cv"), value = IOr(d, "value", -1);
@@ -3473,18 +3489,29 @@ public sealed class WsHub
             return;
         }
 
-        long token = 0;
-        if (wait)
+        long token;
+        lock (_programmingGate)
         {
-            if (HubState.ProgrammingJoined) { HubState.ProgrammingJoined = false; await BroadcastPower(); }
-            lock (_programmingGate)
-            {
-                token = ++_programmingToken;
-                _pendingProgramming = new(id, action, expectedCv, token);
-            }
+            if (_pendingProgramming != null) { _ = Fail("Another decoder programming request is already running."); return; }
+            token = ++_programmingToken;
+            if (wait) _pendingProgramming = new(id, action, expectedCv, expectedAddress, token);
         }
 
-        bool ok = await CommandCenter.SendRawAsync(cmd, true, ct);
+        bool ok;
+        try
+        {
+            if (wait && action != "pomReadCv" && HubState.ProgrammingJoined)
+            {
+                HubState.ProgrammingJoined = false;
+                await BroadcastPower();
+            }
+            ok = await CommandCenter.SendRawAsync(cmd, true, ct);
+        }
+        catch
+        {
+            ClearPendingProgramming(token);
+            throw;
+        }
         if (!ok)
         {
             if (wait) ClearPendingProgramming(token);
@@ -3515,7 +3542,9 @@ public sealed class WsHub
         }
 
         if (p != null)
-            await SendProgrammingResponse(p.RequestId, p.Action, false, "Programming command timed out.");
+            await SendProgrammingResponse(p.RequestId, p.Action, false,
+                p.Action == "pomReadCv" ? "POM read timed out. Check RailCom feedback or read the CV on the programming track."
+                                       : "Programming command timed out.");
     }
 
     private void ClearPendingProgramming(long token)
@@ -3523,6 +3552,18 @@ public sealed class WsHub
         lock (_programmingGate)
             if (_pendingProgramming?.Token == token)
                 _pendingProgramming = null;
+    }
+
+    // MAIN <r cab cv value> shares its opcode with PROG writes and LOCOID.
+    public static bool TryParsePomRead(string raw, int address, int cv, out int value)
+    {
+        value = -1;
+        if (!raw.StartsWith("<r ", StringComparison.Ordinal) || !raw.EndsWith('>')) return false;
+        var parts = raw[3..^1].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 3 &&
+               int.TryParse(parts[0], out var cab) && cab == address &&
+               int.TryParse(parts[1], out var number) && number == cv &&
+               int.TryParse(parts[2], out value);
     }
 
     private void HandleProgrammingRawResponse(string raw)
@@ -3538,6 +3579,21 @@ public sealed class WsHub
         bool isR = raw.StartsWith("<r ", StringComparison.Ordinal);
         bool isV = raw.StartsWith("<v ", StringComparison.Ordinal);
         bool isW = raw.StartsWith("<w ", StringComparison.Ordinal);
+        if (p.Action == "pomReadCv")
+        {
+            if (!TryParsePomRead(raw, p.ExpectedAddress, p.ExpectedCv, out var result)) return;
+            lock (_programmingGate)
+            {
+                if (_pendingProgramming?.Token != p.Token) return;
+                _pendingProgramming = null;
+            }
+            bool ok = result is >= 0 and <= 255;
+            _ = SendProgrammingResponse(p.RequestId, p.Action, ok,
+                ok ? "POM CV read completed." : "POM read failed. Check RailCom feedback.",
+                ok ? result : -1, raw);
+            return;
+        }
+
         if (p.Action == "readAddress")
         {
             if (!isR) return;

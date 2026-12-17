@@ -1,3 +1,4 @@
+import { BrakingInfo } from "../movement/BrakeDiagnostics";
 import locoI18n from "i18next";
 import { Alert, Badge, Button, Card, Checkbox, Group, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
@@ -139,7 +140,7 @@ export default function PrecisionBrakingPanel({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState<BrakingRouteSelection | null>(null);
-  const [speedStep, setSpeedStep] = useState<number | string>(20);
+  const speedStep = loco.cruisingSpeed ?? Math.min(20, loco.maxSpeed || 126);
   const [scale, setScale] = useState<"H0" | "TT" | "N">("H0");
   const scaleRatio = { H0: 87, TT: 120, N: 160 }[scale];
   const realSpeedKmh = (mmPerSecond: number) => mmPerSecond * scaleRatio * 0.0036;
@@ -150,7 +151,7 @@ export default function PrecisionBrakingPanel({
   // Braking trial UI preferences are local to this browser and locomotive.
   // They do not change decoder CVs, speed calibration or saved trial data.
   const prefsKey = `dcc-express-hub:precision-braking:${loco.id}`;
-  const savePreference = (key: "speedStep" | "distance" | "scale", value: number | string) => {
+  const savePreference = (key: "distance" | "scale", value: number | string) => {
     try {
       const previous = JSON.parse(window.localStorage.getItem(prefsKey) ?? "{}") as Record<string, unknown>;
       window.localStorage.setItem(prefsKey, JSON.stringify({ ...previous, [key]: value }));
@@ -160,14 +161,10 @@ export default function PrecisionBrakingPanel({
     try {
       const prefs = JSON.parse(window.localStorage.getItem(prefsKey) ?? "{}") as Record<string, unknown>;
       setScale(prefs.scale === "TT" || prefs.scale === "N" ? prefs.scale : "H0");
-      if (typeof prefs.speedStep === "number" && prefs.speedStep >= 1 && prefs.speedStep <= 126)
-        setSpeedStep(prefs.speedStep);
-      else setSpeedStep(20);
       if (typeof prefs.distance === "number" && prefs.distance >= 10 && prefs.distance <= 10000)
         setDistance(prefs.distance);
       else setDistance(200);
     } catch {
-      setSpeedStep(20);
       setDistance(200);
     }
   }, [prefsKey]);
@@ -185,7 +182,7 @@ export default function PrecisionBrakingPanel({
     try {
       setState(await request(path, data));
       if (path === "/measure" || path === "/start") setMeasuredOverlap("");
-      // New training invalidates the approved profile; OK persists it.
+      // Training retires the current step only. Approval persists the new trials.
       // Refresh from the disk-backed endpoint after either transition.
       if (path === "/start" || path === "/abort" || path === "/approve" ||
           (path === "/measure" && !!(data as { approve?: boolean } | undefined)?.approve)) {
@@ -272,6 +269,7 @@ export default function PrecisionBrakingPanel({
         target="_blank" rel="noopener noreferrer">
         {locoI18n.t("locoEditor.f_kez_si_cv_be_ll_t")} </Button>
     </Group>
+    <BrakingInfo />
     <Alert color="orange" title={locoI18n.t("locoEditor.isolated_test_track_only")}>
       {locoI18n.t("locoEditor.trials_issue_physical_locomotive_speed_commands_directly")}</Alert>
     <Card withBorder p="md">
@@ -335,9 +333,7 @@ export default function PrecisionBrakingPanel({
             });
           }}
         />}
-        <NumberInput label={t("ui.movementCruiseSpeed")} value={speedStep}
-          onChange={v => { setSpeedStep(v); savePreference("speedStep", v); }}
-          min={1} max={126} disabled={!!active} />
+        <Text size="sm">{t("locodialog.loco_cruising_speed")} · DCC {speedStep}</Text>
         <Text size="xs">{locoI18n.t("locoEditor.a_block")} {sourceBlockLength || "—"} {locoI18n.t("locoEditor.mm_c_block")} {blockLength || "—"} {locoI18n.t("locoEditor.mm_train")} {trainLength} mm</Text>
         <NumberInput label={locoI18n.t("locoEditor.desired_front_clearance_to_block_end_mm")} value={distance}
           onChange={v => { setDistance(v); savePreference("distance", v); }}
@@ -414,7 +410,7 @@ export default function PrecisionBrakingPanel({
         <Text fw={700}>{locoI18n.t("locoEditor.adaptive_stopping_profile")}</Text>
         {showingTraining
           ? <Badge color="orange">{locoI18n.t("locoEditor.training_not_approved")}</Badge>
-          : savedProfile?.validated
+          : savedProfile?.validated && savedProfile.profile.some(p => p.dccStep === speedStep)
             ? <Badge color="green">{locoI18n.t("locoEditor.validated")} {savedProfile.samples} {locoI18n.t("locoEditor.trials")}</Badge>
             : savedProfile && savedProfile.samples > 0
               ? <Badge color="orange">{locoI18n.t("locoEditor.stored_measurements_not_validated")}</Badge>

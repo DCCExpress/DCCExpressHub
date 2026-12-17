@@ -1,3 +1,5 @@
+import AutomationFlowEventEditor from "./AutomationFlowEventEditor";
+import { retiredFlowKinds } from "../../domain/automationFlow";
 import {
   useEffect,
   useMemo,
@@ -724,6 +726,8 @@ export default function AutomationFlowPropertiesPanel({
         }
       />
 
+      {retiredFlowKinds.has(data.kind) && <Alert color="red">{t("ui.flow_legacy", "Retired node. Replace this node before running the branch.")}</Alert>}
+      <AutomationFlowEventEditor data={data} onChange={onChange} blocks={trainBlocks}/>
       {data.kind ===
         "trigger" && (
         <>
@@ -1430,6 +1434,7 @@ export default function AutomationFlowPropertiesPanel({
           />
 
           <Select
+            disabled={data.outputMode === "toggle"}
             label={
               data.kind === "setVpin" ? "VPIN state" : t("ui.flowAccessoryState", "Accessory state")
             }
@@ -1695,18 +1700,6 @@ export default function AutomationFlowPropertiesPanel({
       {data.kind ===
         "locoFunction" && (
         <>
-          <Alert
-            color="blue"
-            py="xs"
-          >
-            {
-              t(
-                "ui.flowLocoFunctionPayloadHint",
-                "Uses payload.locoAddress as the locomotive address and passes payload on unchanged."
-              )
-            }
-          </Alert>
-
           <Select
             label={
               t(
@@ -1744,9 +1737,9 @@ export default function AutomationFlowPropertiesPanel({
           />
 
           <Select
-            label="Function mode"
+            label={t("ui.flow_operation","Operation")}
             data={[
-              { value: "momentary", label: "Momentary (pulse)" },
+              { value: "momentary", label: t("ui.flow_pulse","Pulse") },
               { value: "on", label: "ON" },
               { value: "off", label: "OFF" },
             ]}
@@ -2009,10 +2002,10 @@ export default function AutomationFlowPropertiesPanel({
 
       {data.kind === "switch" && (
         <Stack gap="xs">
-          <Text size="sm" c="dimmed">Strict equality: payload === case value. First match wins; otherwise is used if no rule matches.</Text>
+
           {(data.switchRules ?? []).map((rule, index) => (
             <Group key={rule.id} gap="xs" wrap="nowrap">
-              <Text size="xs" w={48}>Case {index + 1}</Text>
+              <Text size="xs" w={48}>{t("ui.flow_case","Case")} {index + 1}</Text>
               <TextInput
                 style={{ flex: 1 }}
                 value={rule.value}
@@ -2024,7 +2017,7 @@ export default function AutomationFlowPropertiesPanel({
               />
               <Button size="xs" variant="light" color="red"
                 onClick={() => onChange({ switchRules: (data.switchRules ?? []).filter(item => item.id !== rule.id) })}>
-                Remove
+                {t("ui.flow_remove","Remove")}
               </Button>
             </Group>
           ))}
@@ -2033,8 +2026,7 @@ export default function AutomationFlowPropertiesPanel({
               id: `case-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
               value: "",
             }],
-          })}>Add case</Button>
-          <Text size="xs">The Otherwise output is always available.</Text>
+          })}>{t("ui.flow_addCase","Add case")}</Button>
         </Stack>
       )}
 

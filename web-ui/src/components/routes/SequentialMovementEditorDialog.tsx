@@ -1,3 +1,4 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import { ActionIcon, Alert, Button, Group, NumberInput, ScrollArea, Select,
   Stack, Switch, Table, Text, TextInput } from "@mantine/core";
 import { IconAlertTriangle, IconPlus, IconTrash, IconRepeat } from "@tabler/icons-react";
@@ -51,9 +52,9 @@ export default function SequentialMovementEditorDialog({
       {draft && <Stack gap="sm" style={{ flex: 1, minHeight: 0, width: "100%" }}>
         <Group grow>
           <TextInput label="Name" value={draft.name} onChange={e => onModify({ name: e.currentTarget.value })}/>
-          <NumberInput label={mt("movementCruiseSpeed")} min={1} max={126} value={draft.speed} onChange={v => onModify({ speed: Math.max(1, Math.min(126, Number(v) || 20)) })}/>
           <Switch label="Enabled" checked={draft.enabled} onChange={e => onModify({ enabled: e.currentTarget.checked })}/>
         </Group>
+        <CruisingSpeedInfo />
         <Text size="xs" c="dimmed">Direction = departure from this block. The next block list comes from the saved route graph. The final block always stops.</Text>
         {validationIssue && <Alert color="orange" variant="light" title="Sequence needs attention" icon={<IconAlertTriangle size={17}/>}>
           <Text size="sm">{validationIssue}</Text>

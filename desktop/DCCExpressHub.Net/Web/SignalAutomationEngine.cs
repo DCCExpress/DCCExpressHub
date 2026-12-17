@@ -49,6 +49,10 @@ public sealed class SignalAutomationEngine
             "signal-logic.ndjson");
 
     public bool Enabled => _enabled;
+    public bool Controls(ushort address, bool extended, bool vpin) =>
+        _enabled && _signals.Any(s => s.Extended == extended && s.VPin == vpin &&
+            address >= s.Address && address < s.Address + s.Outputs);
+
     public int SignalCount => _signals.Count;
 
     public SignalAutomationEngine(

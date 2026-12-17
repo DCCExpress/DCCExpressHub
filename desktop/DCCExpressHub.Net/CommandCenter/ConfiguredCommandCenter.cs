@@ -13,12 +13,17 @@ public sealed class ConfiguredCommandCenter : ICommandCenter
     private readonly ILogger<ConfiguredCommandCenter> _log;
     private readonly object _gate=new();
     private HashSet<int> _inverted=[];
+    private Dictionary<int,int> _maxima = new();
+    public int LimitSpeed(int address, int speed)
+    {
+        lock (_gate) return Math.Clamp(speed, 0, _maxima.GetValueOrDefault(address,126));
+    }
     private string _locosPath="";
 
     public ConfiguredCommandCenter(ICommandCenter inner,AppPaths env,ILogger<ConfiguredCommandCenter> log)
     {
         _inner=inner;_log=log;
-        _locosPath=Path.Combine(env.ContentRootPath,"data","config","locos.json");
+        _locosPath=Path.Combine(env.ConfigRootPath,"locos.json");
 
         _inner.RawInfo+=x=>RawInfo?.Invoke(x);
         _inner.StationInfoChanged+=x=>StationInfoChanged?.Invoke(x);
@@ -54,7 +59,7 @@ public sealed class ConfiguredCommandCenter : ICommandCenter
     {
         if(!File.Exists(_locosPath))
         {
-            lock(_gate)_inverted=[];
+            lock(_gate){ _inverted=[]; _maxima=[]; }
             _log.LogInformation("Locomotive direction config: no locos.json; inversion disabled");
             return true;
         }
@@ -63,14 +68,17 @@ public sealed class ConfiguredCommandCenter : ICommandCenter
             using var doc=JsonDocument.Parse(File.ReadAllText(_locosPath));
             if(doc.RootElement.ValueKind!=JsonValueKind.Array)return false;
             var next=new HashSet<int>();
+            var maxima=new Dictionary<int,int>();
             foreach(var item in doc.RootElement.EnumerateArray())
             {
                 if(item.ValueKind!=JsonValueKind.Object)continue;
                 int address=item.TryGetProperty("address",out var a)&&a.TryGetInt32(out var av)?av:0;
+                if(address>0 && item.TryGetProperty("maxSpeed", out var limit) && limit.ValueKind != JsonValueKind.Null)
+                    maxima[address] = limit.ValueKind == JsonValueKind.Number && limit.TryGetInt32(out var max) ? Math.Clamp(max,0,126) : 0;
                 bool invert=item.TryGetProperty("invert",out var i)&&i.ValueKind==JsonValueKind.True;
                 if(address>0&&address<=10239&&invert)next.Add(address);
             }
-            lock(_gate)_inverted=next;
+            lock(_gate){ _inverted=next; _maxima=maxima; }
             _log.LogInformation("Locomotive direction config reloaded: {Count} inverted locomotive(s)",next.Count);
             return true;
         }
@@ -159,7 +167,25 @@ public sealed class ConfiguredCommandCenter : ICommandCenter
     public event Action<int, bool>? AccessoryFeedbackChanged;
     public event Action<bool>? ConnectionChanged;
 
-    public Task<bool> SendRawAsync(string command,bool log=true,CancellationToken ct=default)=>_inner.SendRawAsync(command,log,ct);
+    public Task<bool> SendRawAsync(string command,bool log=true,CancellationToken ct=default)
+    {
+        if (!AllowsThrottle(command)) return Task.FromResult(false);
+        return _inner.SendRawAsync(command,log,ct);
+    }
+
+    // DCC-EX throttle frames: t [register] cab speed direction. Leave
+    // queries, emergency stops and unrelated raw commands untouched.
+    public bool AllowsThrottle(string command, Func<int,bool>? managed = null)
+    {
+        foreach (var frame in command.Split(['<','>','\r','\n'],StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = frame.Trim().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length is not (4 or 5) || fields[0] != "t") continue;
+            if (!int.TryParse(fields[^3],out var address) || !int.TryParse(fields[^2],out var speed)) return false;
+            if (speed > 0 && (speed > LimitSpeed(address,speed) || managed?.Invoke(address) == true)) return false;
+        }
+        return true;
+    }
     public Task<bool> SetTrackPowerAsync(bool on,bool includeProgramming=true,CancellationToken ct=default)=>_inner.SetTrackPowerAsync(on,includeProgramming,ct);
     public Task<bool> SetProgrammingPowerAsync(bool on,CancellationToken ct=default)=>_inner.SetProgrammingPowerAsync(on,ct);
     public Task<bool> EmergencyStopAsync(CancellationToken ct=default)=>_inner.EmergencyStopAsync(ct);
@@ -169,9 +195,8 @@ public sealed class ConfiguredCommandCenter : ICommandCenter
         bool forward,
         CancellationToken ct = default)
     {
-        var inverted =
-            LocomotiveDirectionInverted(
-                address);
+        if (speed > LimitSpeed(address, speed)) return Task.FromResult(false);
+        var inverted = LocomotiveDirectionInverted(address);
 
         var physicalForward =
             MapDirection(

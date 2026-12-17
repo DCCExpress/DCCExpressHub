@@ -1,3 +1,4 @@
+import { BitEditor, CvValueFormats } from "./components/programming/CvByteEditor";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import {
@@ -6,7 +7,6 @@ import {
   Box,
   Button,
   Card,
-  Checkbox,
   Divider,
   Group,
   Loader,
@@ -70,71 +70,6 @@ function numberValue(value: NumberValue): number {
   return typeof value === "number"
     ? value
     : Number.parseInt(value, 10);
-}
-
-function BitEditor({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <Group
-      gap="xs"
-      wrap="wrap"
-      align="stretch"
-    >
-      {Array.from({ length: 8 }, (_, index) => 7 - index).map(bit => (
-        <Card
-          key={bit}
-          withBorder
-          radius="sm"
-          p="xs"
-          style={{
-            minWidth: 68,
-          }}
-        >
-          <Checkbox
-            label={`b${bit}`}
-            checked={(value & (1 << bit)) !== 0}
-            onChange={event =>
-              onChange(
-                event.currentTarget.checked
-                  ? value | (1 << bit)
-                  : value & ~(1 << bit),
-              )
-            }
-          />
-        </Card>
-      ))}
-    </Group>
-  );
-}
-
-function CvValueFormats({ value }: { value: number }) {
-  const normalized = Number.isFinite(value)
-    ? Math.max(0, Math.min(255, Math.trunc(value)))
-    : 0;
-
-  const hex = `0x${normalized
-    .toString(16)
-    .toUpperCase()
-    .padStart(2, "0")}`;
-
-  const binary = normalized
-    .toString(2)
-    .padStart(8, "0");
-
-  return (
-    <Group gap="xs" wrap="wrap">
-      <Badge variant="outline">DEC {normalized}</Badge>
-      <Badge variant="outline">HEX {hex}</Badge>
-      <Badge variant="outline" ff="monospace">
-        BIN {binary}
-      </Badge>
-    </Group>
-  );
 }
 
 function ProgrammingResult({
@@ -216,7 +151,8 @@ function ProgrammingUnsupported({
 function DccExProgrammingPage({
   onBack,
   status,
-}: Props) {
+  pomRead,
+}: Props & { pomRead: boolean }) {
   useTranslation();
   const [busy, setBusy] = useState(false);
   const [result, setResult] =
@@ -279,7 +215,7 @@ function DccExProgrammingPage({
 
     const readTarget = action === "readAddress"
       ? "address"
-      : action === "readCv" ? valueTarget : undefined;
+      : action === "readCv" || action === "pomReadCv" ? valueTarget : undefined;
     if (readTarget) {
       setDccReadStatus(current => ({ ...current, [readTarget]: "reading" }));
       if (readTarget === "address") {
@@ -367,7 +303,7 @@ function DccExProgrammingPage({
           setQuickTestAddress(readValue);
         }
 
-        if (action === "readCv" && valueTarget === "locomotive") {
+        if ((action === "readCv" || action === "pomReadCv") && valueTarget === "locomotive") {
           setCvValue(readValue);
         }
 
@@ -890,7 +826,9 @@ function DccExProgrammingPage({
                 </Group>
 
                 {pom && (
-                  <Alert color="blue" icon={<IconHelpCircle size={18} />}> {i18next.t("ui.pomCanWriteButNormallyCannotConfirmTheResultNever")} </Alert>
+                  <Alert color={pomRead ? "blue" : "yellow"} icon={<IconHelpCircle size={18} />}>
+                    {i18next.t("locoEditor.cvRailCom")} {i18next.t("locoEditor.cvMain")}
+                  </Alert>
                 )}
 
                 <SimpleGrid cols={{ base: 1, sm: pom ? 3 : 2 }}>
@@ -935,22 +873,21 @@ function DccExProgrammingPage({
                   <CvHelpPanel cv={locoCv} value={safeLocoValue} onChange={setCvValue} />
                 </>}
 
-                <SimpleGrid cols={{ base: 1, sm: pom ? 1 : 2 }}>
-                  {!pom && (
-                    <Button
-                      variant="light"
-                      leftSection={<IconRefresh size={17} />}
-                      disabled={busy || disconnected}
-                      onClick={() =>
-                        void run(
-                          "readCv",
-                          { cv: locoCv },
-                          undefined,
-                          "locomotive",
-                        )
-                      }
-                    > {i18next.t("ui.readCv")} </Button>
-                  )}
+                <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                  <Button
+                    variant="light"
+                    leftSection={<IconRefresh size={17} />}
+                    disabled={busy || disconnected || !Number.isInteger(locoCv) || locoCv < 1 || locoCv > 1024 ||
+                      (pom && (!pomRead || !Number.isInteger(numberValue(locoAddress)) || numberValue(locoAddress) < 1 || numberValue(locoAddress) > 10239))}
+                    onClick={() =>
+                      void run(
+                        pom ? "pomReadCv" : "readCv",
+                        pom ? { address: numberValue(locoAddress), cv: locoCv } : { cv: locoCv },
+                        undefined,
+                        "locomotive",
+                      )
+                    }
+                  > {i18next.t("ui.readCv")} </Button>
 
                   <Button
                     color="orange"
@@ -1920,18 +1857,14 @@ function Z21ProgrammingPage({
                 color="blue"
                 icon={<IconHelpCircle size={18} />}
               >
-                {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-                  ? "POM CV reading requires feedback supported by both the command station and the decoder. Some decoders may time out; POM writes do not need a programming track."
-                  : i18next.t("ui.z21PomRailComInfo")}
+                {i18next.t("locoEditor.cvRailCom")}
               </Alert>
 
               <Alert
                 color="yellow"
                 icon={<IconAlertTriangle size={18} />}
               >
-                {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-                  ? "The command station may accept a POM write without confirmation from the decoder. Check the result before relying on changed settings."
-                  : i18next.t("ui.z21PomWriteNoFeedback")}
+                {i18next.t("locoEditor.cvMain")}
               </Alert>
 
               <Card withBorder radius={5} p="lg">
@@ -2059,9 +1992,7 @@ function Z21ProgrammingPage({
                 color="blue"
                 icon={<IconHelpCircle size={18} />}
               >
-                {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-                  ? "POM CV reading requires feedback supported by both the command station and the decoder. Some decoders may time out; POM writes do not need a programming track."
-                  : i18next.t("ui.z21PomRailComInfo")}
+                {i18next.t("locoEditor.cvRailCom")}
               </Alert>
 
               <Card withBorder radius={5} p="lg">
@@ -2186,9 +2117,7 @@ function Z21ProgrammingPage({
                 color="blue"
                 icon={<IconHelpCircle size={18} />}
               >
-                {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-                  ? "POM CV reading requires feedback supported by both the command station and the decoder. Some decoders may time out; POM writes do not need a programming track."
-                  : i18next.t("ui.z21PomRailComInfo")}
+                {i18next.t("locoEditor.cvRailCom")}
               </Alert>
 
             </Stack>
@@ -2270,7 +2199,7 @@ export default function ProgrammingPage(props: Props) {
     info.capabilities.serviceModeProgramming &&
     info.capabilities.rawCommand
   ) {
-    return <DccExProgrammingPage {...props} />;
+    return <DccExProgrammingPage {...props} pomRead={info.capabilities.pomRead} />;
   }
 
   return (

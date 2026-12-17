@@ -75,6 +75,7 @@ export default function LocoPanel({
       );
     });
 
+  const speedLimitRef = useRef(126);
   const currentAddressRef =
     useRef<number | null>(null);
 
@@ -220,6 +221,7 @@ export default function LocoPanel({
         return;
       }
 
+      nextSpeed = Math.max(0, Math.min(nextSpeed, speedLimitRef.current));
       pendingSpeedRef.current = nextSpeed;
       lastSpeedSendAtRef.current = performance.now();
 
@@ -354,6 +356,7 @@ export default function LocoPanel({
       : null;
   }, [locos, selectedLocoId]);
 
+  speedLimitRef.current = Math.min(126, currentLoco?.maxSpeed ?? 126);
   const currentLocoAddress = currentLoco?.address ?? null;
 
   useEffect(() => {

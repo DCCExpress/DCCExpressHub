@@ -20,7 +20,7 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Version: 0.1.0-alpha.13**
+**Version: 0.1.0-alpha.14**
 
 🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
@@ -69,7 +69,14 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
 
-## What's new in Alpha13
+## What's new in Alpha14
+
+- Precision braking uses calibrated cruising speeds and direction-specific stopping positions. Check train lengths, block lengths and calibration before automatic movements.
+- SwitchMan shows the locomotive holding a turnout reservation. The flow editor supports dragging event and action nodes onto the canvas.
+- The locomotive decoder dialog supports CV ranges, saved readings and bit editing. Main-track reads require compatible feedback.
+- The home page includes credits and offline license notices.
+
+## Games introduced in Alpha13
 
 ### Choosing a game
 

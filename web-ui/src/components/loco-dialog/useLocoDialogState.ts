@@ -241,7 +241,7 @@ export function useLocoDialogState(
           ...loco,
           minimumSpeed: loco.minimumSpeed ?? 8,
           mediumSpeed: loco.mediumSpeed ?? 24,
-          cruisingSpeed: loco.cruisingSpeed ?? 20,
+          cruisingSpeed: loco.cruisingSpeed ?? Math.min(20, loco.maxSpeed || 126),
         }))),
         saveFunctionBindings(
           functionBindings

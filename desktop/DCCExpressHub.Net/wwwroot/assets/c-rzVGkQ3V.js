@@ -1,0 +1,1 @@
+import{t as e}from"./c-DUNiLAoR.js";function t(e,t){return typeof e==`boolean`?e:t.autoContrast}var n=e(`outline`,`arrow-left`,`ArrowLeft`,[[`path`,{d:`M5 12l14 0`,key:`svg-0`}],[`path`,{d:`M5 12l6 6`,key:`svg-1`}],[`path`,{d:`M5 12l6 -6`,key:`svg-2`}]]);export{t as n,n as t};

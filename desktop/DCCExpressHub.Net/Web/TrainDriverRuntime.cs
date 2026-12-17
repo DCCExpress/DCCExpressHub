@@ -57,8 +57,7 @@ public sealed class TrainDriverRuntime
                 candidate?.RouteRef is null ||
                 candidate.Id != first.Id ||
                 candidate.ExpectedLocoAddress != first.ExpectedLocoAddress ||
-                candidate.RouteRef.FromBlockId != first.RouteRef.FromBlockId ||
-                candidate.Speed != first.Speed))
+                candidate.RouteRef.FromBlockId != first.RouteRef.FromBlockId))
             return (false, "station_route_candidates_mismatch", null);
 
         var ranked = candidates

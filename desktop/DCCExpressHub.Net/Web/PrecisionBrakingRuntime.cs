@@ -312,6 +312,8 @@ public sealed class PrecisionBrakingRuntime
             // Speed Calibration's saved route is not used for route authority.
             // Identify the physical starting end of the selected A-C route.
             // The trial direction follows the occupied block, never a stale UI direction.
+            if (request.SpeedStep != PrecisionStopPlanner.Cruise(loco))
+                return (false, "Save the locomotive cruising speed before starting a trial.");
             var currentBlocks = _layout.BlocksForPersistence();
             var occupiedByLoco = currentBlocks.Where(block =>
                 !block.TargetOnly && block.LocoAddress == request.LocoAddress)
@@ -530,9 +532,7 @@ public sealed class PrecisionBrakingRuntime
                 _error = null;
             }
 
-            // Starting fresh training immediately invalidates the old profile.
-            // No previous approved profile may remain available if training
-            // stops early or the process crashes before operator approval.
+            // Only retire samples for the step being retrained.
             await InvalidateProfileAsync();
 
             // The operator must place the locomotive BEFORE the reference sensor.
@@ -908,7 +908,10 @@ public sealed class PrecisionBrakingRuntime
                 var loco = FindLoco(root, trial.LocoId)
                     ?? throw new InvalidOperationException("locomotive_not_found");
                 var data = loco["precisionBraking"] as JsonObject ?? new JsonObject();
-                data["trials"] = JsonSerializer.SerializeToNode(samples,
+                if (PrecisionStopPlanner.Cruise(loco) != trial.SpeedStep)
+                    throw new InvalidOperationException("cruising_speed_changed");
+                var merged = PrecisionStopPlanner.Approved(loco).Where(t => t.DccStep != trial.SpeedStep).Concat(samples);
+                data["trials"] = JsonSerializer.SerializeToNode(merged,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web));
                 data["validated"] = true;
                 data["updatedAt"] = DateTimeOffset.UtcNow.ToString("O");
@@ -953,8 +956,9 @@ public sealed class PrecisionBrakingRuntime
             var loco = root is null ? null : FindLoco(root, trial.LocoId);
             if (loco is null) return false;
             var data = loco["precisionBraking"] as JsonObject ?? new JsonObject();
-            data["validated"] = false;
-            data["trials"] = new JsonArray();
+            var retained = PrecisionStopPlanner.Approved(loco).Where(t => t.DccStep != trial.SpeedStep).ToArray();
+            data["validated"] = retained.Length > 0;
+            data["trials"] = JsonSerializer.SerializeToNode(retained, JsonSerializerOptions.Web);
             loco["precisionBraking"] = data;
             var temp = LocoFile + ".braking-abort.tmp";
             await File.WriteAllTextAsync(temp, root!.ToJsonString());

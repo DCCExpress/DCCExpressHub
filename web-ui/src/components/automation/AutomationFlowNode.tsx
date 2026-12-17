@@ -1,3 +1,5 @@
+import { paletteItem } from "./AutomationFlowPalette";
+import i18next from "i18next";
 import {
   ActionIcon,
   Badge,
@@ -23,6 +25,7 @@ import {
 } from "@xyflow/react";
 
 import {
+  retiredFlowKinds,
   isAutomationFlowInputNodeKind,
   isAutomationFlowOutputNodeKind,
   type AutomationFlowNodeData,
@@ -54,6 +57,17 @@ const NODE_META:
       title: string;
     }
   > = {
+    vpinInput: { icon: "↯", color: "teal", title: "VPIN input" },
+    powerInput: { icon: "⏻", color: "green", title: "Track power" },
+    condition: { icon: "?", color: "indigo", title: "Condition" },
+    getState: { icon: "≡", color: "blue", title: "Get state" },
+    parallel: { icon: "⑂", color: "grape", title: "Parallel" },
+    waitForCondition: { icon: "◷", color: "yellow", title: "Wait for condition" },
+    debounce: { icon: "≈", color: "yellow", title: "Debounce" },
+    cooldown: { icon: "◴", color: "yellow", title: "Cooldown" },
+    setSignal: { icon: "●", color: "orange", title: "Set signal" },
+    getLoco: { icon: "▤", color: "blue", title: "Get locomotive" },
+    audioPlaylist: { icon: "♫", color: "grape", title: "Audio playlist" },
     trigger: {
       icon: "◉",
       color: "green",
@@ -245,8 +259,23 @@ const NODE_META:
 function summary(
   data: AutomationFlowNodeData
 ): string {
+  const loco = data.locoSource === "fixed" ? `#${data.locoAddress}`
+    : data.locoSource === "block" || data.locoSource === "target" ? data.blockName || "—" : "payload.locoAddress";
   switch (data.kind) {
     case "function": return "JavaScript";
+    case "powerInput": return data.accessoryActive ? "ON" : "OFF";
+    case "vpinInput": return `VPIN #${data.accessoryAddress} · ${data.accessoryActive ? "ON" : "OFF"}`;
+    case "audioPlaylist": return (data.playlist ?? []).map(i => i.name).join(" → ");
+    case "setSignal": return `#${data.accessoryAddress} · ${data.signalState || "—"}`;
+    case "parallel": return "A ∥ B";
+    case "getLoco": return loco;
+    case "debounce":
+    case "cooldown": return `${data.delayMs} ms`;
+    case "getState":
+    case "condition":
+    case "waitForCondition": return (data.rules ?? []).map(r =>
+      [r.source, r.field || (r.address ? "#" + r.address : ""), ...(data.kind === "getState" ? [] : [r.operator, r.value])].join(" ")
+    ).join(data.matchAny ? " ∨ " : " ∧ ");
     case "switch": return `${data.switchRules?.length ?? 0} cases + otherwise`;
     case "trigger": {
       const mode =
@@ -361,17 +390,12 @@ function summary(
       );
 
     case "setAccessory":
-      return (
-        `#${data.accessoryAddress ?? 1} = ` +
-        (
-          data.accessoryActive !== false
-            ? "ON"
-            : "OFF"
-        )
-      );
-
-    case "setVpin":
-      return `VPIN #${data.accessoryAddress ?? 1} = ${data.accessoryActive !== false ? "ON" : "OFF"}`;
+    case "setVpin": {
+      const mode = data.outputMode;
+      const state = data.accessoryActive !== false ? "ON" : "OFF";
+      const operation = mode === "toggle" ? i18next.t("ui.flow_toggle") : mode === "pulse" ? state + " · " + (data.pulseMs ?? 700) + " ms" : state;
+      return (data.kind === "setVpin" ? "VPIN " : "") + "#" + data.accessoryAddress + " · " + operation;
+    }
 
     case "setExtendedAccessory":
       return (
@@ -432,10 +456,8 @@ function summary(
       );
 
     case "locoFunction":
-      return (
-        `payload.locoAddress · F${data.functionNumber ?? 2} · ` +
-        `${data.pulseMs ?? 700} ms`
-      );
+      return [loco, data.functionBindingId ? "#" + data.functionBindingId : "F" + (data.functionNumber ?? 2),
+        data.functionMode === "on" || data.functionMode === "off" ? data.functionMode.toUpperCase() : (data.pulseMs ?? 700) + " ms"].join(" · ");
 
     case "horn":
       return (
@@ -510,6 +532,11 @@ export default function AutomationFlowNode({
       data.kind
     ];
 
+  const outputs = data.kind === "switch" ? [...(data.switchRules ?? []), { id: "otherwise", value: i18next.t("ui.flow_else") }]
+    : data.kind === "parallel" ? [{id:"a",value:"A"},{id:"b",value:"B"}]
+    : data.kind === "condition" ? [{id:"true",value:"✓"},{id:"false",value:"✕"}]
+    : data.kind === "waitForSensor" || data.kind === "waitForCondition"
+      ? [{id:"success",value:"✓"},{id:"timeout",value:i18next.t("ui.flow_timeout")}] : null;
   const isInput =
     isAutomationFlowInputNodeKind(
       data.kind
@@ -520,6 +547,7 @@ export default function AutomationFlowNode({
       data.kind
     );
 
+  const item = paletteItem(data.kind);
   const isWide =
     isInput || isOutput;
 
@@ -545,6 +573,7 @@ export default function AutomationFlowNode({
           .join(" ")
       }
       style={{
+        "--flow-accent": "var(--mantine-color-" + (item?.color ?? "red") + "-5)",
         borderColor:
           selected
             ? "var(--mantine-color-violet-5)"
@@ -573,13 +602,9 @@ export default function AutomationFlowNode({
           wrap="nowrap"
           h="100%"
         >
-          <Text
-            size="lg"
-            lh={1}
-          >
-            {meta.icon}
-          </Text>
-
+          <span className="automation-flow-node-icon">
+            {item?.icon ?? meta.icon}
+          </span>
           <Text
             size="sm"
             fw={700}
@@ -629,24 +654,7 @@ export default function AutomationFlowNode({
             </Tooltip>
           )}
 
-          <Badge
-            size="xs"
-            variant="light"
-            color={
-              meta.color
-            }
-          >
-            {
-              isInput
-                ? "INPUT"
-                : isOutput
-                  ? "OUTPUT"
-                  : isWide
-                    ? "FLOW"
-                    : data.kind
-            }
-          </Badge>
-
+          {retiredFlowKinds.has(data.kind) && <Badge size="xs" color="red">LEGACY</Badge>}
           <Tooltip
             label={
               collapsed
@@ -709,6 +717,7 @@ export default function AutomationFlowNode({
           <Text
             size="xs"
             c="dimmed"
+            title={summary(data)}
             truncate
           >
             {summary(data)}
@@ -717,13 +726,13 @@ export default function AutomationFlowNode({
         </Stack>
       )}
 
-      {data.kind === "switch" ? (
+      {outputs ? (
         <div style={{ display: "flex", justifyContent: "space-around", gap: 8, paddingBottom: 8 }}>
-          {[...(data.switchRules ?? []), { id: "otherwise", value: "Else" }].map(rule => (
+          {outputs.map(rule => (
             <div key={rule.id} style={{ position: "relative", flex: 1, textAlign: "center", fontSize: 10 }}>
               {rule.value}
               <Handle type="source" id={rule.id} position={Position.Bottom}
-                className="automation-flow-handle" style={{ left: "50%", bottom: -8 }} />
+                className="automation-flow-handle" style={{ left: "50%", bottom: -8, background: rule.id === "true" || rule.id === "success" ? "var(--mantine-color-teal-5)" : rule.id === "false" || rule.id === "timeout" ? "var(--mantine-color-orange-5)" : undefined }} />
             </div>
           ))}
         </div>

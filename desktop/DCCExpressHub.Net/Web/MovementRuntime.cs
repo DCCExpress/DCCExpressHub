@@ -99,6 +99,12 @@ public sealed class MovementRouteRefModel
 
 public sealed class MovementPageModel
 {
+    internal MovementPageModel AtCruise(int step)
+    {
+        var copy = (MovementPageModel)MemberwiseClone();
+        copy.Speed = step;
+        return copy;
+    }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
@@ -216,6 +222,30 @@ public sealed class MovementRuntime
         public bool Moving { get; set; }
         public bool EmergencyAbort { get; set; }
         public volatile bool FinishAtNextBlock;
+        public bool Precision;
+        public volatile bool PrecisionStopped;
+        public readonly Dictionary<MovementPlanModel,Dictionary<int,PrecisionStopPlanner.StopPlan>> Holds = new();
+
+        public void RegisterPrecisionPlan(MovementPlanModel plan, Dictionary<int,PrecisionStopPlanner.StopPlan> holds)
+        {
+            // Only change this execution's validated plan, never the saved block rules.
+            foreach (var leg in plan.Legs)
+            {
+                leg.ApproachWhen = [];
+                leg.LeaveWhenExplicit = false;
+                leg.LeaveWhen = [new MovementSensorCondition {
+                    Id = $"auto-leave-{leg.From.BlockId}-off",
+                    Sensor = leg.From.SensorAddress!.Value, State = false
+                }];
+                leg.ArrivedWhen = [new MovementSensorCondition {
+                    Id = $"auto-arrival-{leg.To.BlockId}-on",
+                    Sensor = leg.To.SensorAddress!.Value, State = true
+                }];
+                leg.ApproachDelayMs = leg.LeaveDelayMs = leg.ArrivedDelayMs = 0;
+            }
+            Holds[plan] = holds;
+        }
+        public readonly SemaphoreSlim ThrottleGate = new(1,1);
         public string? SafetyError { get; set; }
         public bool MotionStartedPublished { get; set; }
         public bool ResumeAfterExternalHold { get; set; }
@@ -252,6 +282,24 @@ public sealed class MovementRuntime
     readonly AutomationStorageCoordinator _automationStorage;
     readonly AutomationExclusiveGate _exclusiveGate;
     readonly ILogger<MovementRuntime> _log;
+
+    public sealed record BrakeTrace(DateTimeOffset Time, int Address, int Sensor,
+        PrecisionStopPlanner.StopPlan Plan, double? RequestedMs, double? CompletedMs, string Outcome);
+
+    readonly Queue<BrakeTrace> _brakeHistory = new();
+    public BrakeTrace[] BrakeHistory()
+    {
+        lock (_brakeHistory) return _brakeHistory.Reverse().ToArray();
+    }
+
+    void RecordBrake(BrakeTrace trace)
+    {
+        lock (_brakeHistory)
+        {
+            if (_brakeHistory.Count >= 30) _brakeHistory.Dequeue();
+            _brakeHistory.Enqueue(trace);
+        }
+    }
     readonly Dictionary<string, Execution> _executions = new(StringComparer.Ordinal);
     // Reserve a locomotive across Sequential Movement waits and direction changes.
     readonly Dictionary<int, string> _sequenceOwners = [];
@@ -923,6 +971,13 @@ public sealed class MovementRuntime
                 : Idle(pageId);
     }
 
+    public bool SaveAutomationSettings(string mode, bool precision)
+    {
+        lock (_gate)
+            return _executions.Count == 0 && _sequenceOwners.Count == 0 &&
+                !_exclusiveGate.CalibrationActive && _layout.SaveDetectionMode(mode, precision);
+    }
+
     public bool IsLocoManaged(int locoAddress)
     {
         lock (_gate)
@@ -1315,15 +1370,26 @@ public sealed class MovementRuntime
         }
     }
 
-    async Task ApplySpeed(
+    async Task<long> ApplySpeed(
         Execution execution,
         bool force,
         CancellationToken? cancellationToken = null)
     {
+        if (!execution.Precision)
+        {
+            return await SendSpeed(execution, force, cancellationToken);
+        }
+        await execution.ThrottleGate.WaitAsync(cancellationToken ?? execution.Cancellation.Token);
+        try { return await SendSpeed(execution, force, cancellationToken); }
+        finally { execution.ThrottleGate.Release(); }
+    }
+
+    async Task<long> SendSpeed(Execution execution, bool force, CancellationToken? cancellationToken)
+    {
         // An externally held train must NEVER receive a non-zero throttle
         // command, even if a concurrent Movement action changes DesiredSpeed.
         var speed =
-            execution.Moving && !IsHeld(execution)
+            !execution.PrecisionStopped && execution.Moving && !IsHeld(execution)
                 ? Math.Clamp(execution.DesiredSpeed, 0, 126)
                 : 0;
 
@@ -1334,7 +1400,7 @@ public sealed class MovementRuntime
         if (!force &&
             live.Speed == speed &&
             live.Forward == execution.Forward)
-            return;
+            return 0;
 
         if (!await _commandCenter.SetLocoAsync(
                 execution.LocoAddress,
@@ -1344,6 +1410,8 @@ public sealed class MovementRuntime
                     execution.Cancellation.Token))
             throw new InvalidOperationException("movement_loco_command_failed");
 
+        // Timestamp command completion before broadcasting to UI subscribers.
+        var completed = System.Diagnostics.Stopwatch.GetTimestamp();
         var updated =
             live with
             {
@@ -1357,6 +1425,7 @@ public sealed class MovementRuntime
 
         LocoChanged?.Invoke(
             updated);
+        return completed;
     }
 
     void ApplyFunctionState(
@@ -2357,7 +2426,7 @@ public sealed class MovementRuntime
 
         await WaitBlockEventDelay(
             execution,
-            leg.ApproachDelayMs,
+            execution.Precision ? 0 : leg.ApproachDelayMs,
             "Approach " +
             leg.To.Name);
 
@@ -2435,7 +2504,7 @@ public sealed class MovementRuntime
 
         await WaitBlockEventDelay(
             execution,
-            leg.LeaveDelayMs,
+            execution.Precision ? 0 : leg.LeaveDelayMs,
             "Leave " +
             leg.From.Name);
 
@@ -2632,6 +2701,7 @@ public sealed class MovementRuntime
         var currentPlan = execution.Plan;
         var candidate = execution.StationAlternatives
             .Where(option =>
+                (!execution.Precision || execution.Holds.ContainsKey(option.Plan)) &&
                 option.Plan.Legs.Length > legIndex &&
                 option.Plan.Legs[legIndex].From.BlockId ==
                     blockedLeg.From.BlockId &&
@@ -3069,6 +3139,67 @@ public sealed class MovementRuntime
         execution.ActiveLegOwnerId =
             lease.OwnerId;
 
+        // Observe the actual destination ON independently of 100 ms movement
+        // polling and blocking arrival actions. Never keep a timer beyond its lease.
+        var precise = execution.Precision;
+        using var brakeLifetime = precise
+            ? CancellationTokenSource.CreateLinkedTokenSource(execution.Cancellation.Token) : null;
+        var edge = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sensor = (ushort)(leg.To.SensorAddress ?? 0);
+        async Task Brake(CancellationToken token)
+        {
+            PrecisionStopPlanner.StopPlan? stop = null;
+            long since = 0;
+            double? requestedMs = null, completedMs = null;
+            string outcome = "cancelled";
+            try
+            {
+                since = await edge.Task.WaitAsync(token);
+                stop = execution.Holds[execution.Plan][leg.Index];
+                var hold = stop.HoldSeconds;
+                while (since != 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!_layout.TryGetSensorState(sensor, out var detected) || !detected ||
+                        !_hubState.TrackPower || _hubState.EmergencyStop ||
+                        !execution.Moving || IsHeld(execution) ||
+                        execution.DesiredSpeed != execution.Page.Speed ||
+                        !_hubState.Locos.TryGetValue(execution.LocoAddress, out var live) ||
+                        live.Speed != execution.Page.Speed || live.Forward != execution.Forward)
+                        throw new InvalidOperationException("precision_approach_interrupted");
+                    var remaining = hold - System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds;
+                    if (remaining <= 0) break;
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(remaining, 0.05)), token);
+                }
+                token.ThrowIfCancellationRequested();
+                execution.PrecisionStopped = true;
+                execution.ResumeAfterExternalHold = false;
+                execution.Moving = false;
+                execution.DesiredSpeed = 0;
+                if (since != 0) requestedMs = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds;
+                var completed = await ApplySpeed(execution, true, token);
+                if (since != 0) completedMs = System.Diagnostics.Stopwatch.GetElapsedTime(since, completed).TotalMilliseconds;
+                outcome = since == 0 ? "noTimestamp" : "sent";
+                Patch(execution, desiredSpeed: 0);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Precision stop failed for {Loco}", execution.LocoAddress);
+                execution.SafetyError = ex.Message == "precision_approach_interrupted"
+                    ? ex.Message : "precision_stop_failed";
+                outcome = execution.SafetyError;
+                execution.PrecisionStopped = true;
+                execution.Cancellation.Cancel();
+            }
+            finally
+            {
+                if (stop != null)
+                    RecordBrake(new(DateTimeOffset.UtcNow, execution.LocoAddress, sensor, stop,
+                        requestedMs, completedMs, outcome));
+            }
+        }
+        Task? brake = null;
         var legCompleted = false;
         try
         {
@@ -3099,6 +3230,14 @@ public sealed class MovementRuntime
                 "starting",
                 leg.From);
 
+            if (precise)
+            {
+                if (sensor == 0 || !_layout.ArmBrake(sensor, edge))
+                    throw new InvalidOperationException("precision_destination_not_clear");
+                execution.PrecisionStopped = false;
+                execution.DesiredSpeed = execution.Page.Speed;
+                brake = Brake(brakeLifetime!.Token);
+            }
             var reedArrivalBaseline = _layout.ReedDetectionMode &&
                 leg.To.SensorAddress is >= 1 and <= 65535
                     ? _layout.SensorOnGeneration((ushort)leg.To.SensorAddress.Value)
@@ -3331,6 +3470,16 @@ public sealed class MovementRuntime
                     execution.Cancellation.Token);
             }
 
+            if (precise)
+            {
+                // A missing event timestamp cannot justify additional coasting.
+                edge.TrySetResult(0);
+                await brake!;
+                execution.Cancellation.Token.ThrowIfCancellationRequested();
+                if (!_layout.TryGetSensorState(sensor, out var stillOn) || !stillOn)
+                    throw new InvalidOperationException("precision_arrival_lost");
+            }
+
             // Commit the physical arrival before any cancellable ARRIVED/LEAVE work.
             // A reed pulse may already have promoted this exact reservation.
             if (!_layout.CommitMovementArrival(lease.ToBlockId, lease.LocoAddress, lease.TargetMarker))
@@ -3341,7 +3490,7 @@ public sealed class MovementRuntime
 
             await WaitBlockEventDelay(
                 execution,
-                leg.ArrivedDelayMs,
+                precise ? 0 : leg.ArrivedDelayMs,
                 "Arrived " +
                 leg.To.Name);
 
@@ -3439,7 +3588,7 @@ public sealed class MovementRuntime
                         execution);
 
                 var mayPrepareNext =
-                    !held &&
+                    !precise && !held &&
                     !execution.FinishAtNextBlock &&
                     next is not null &&
                     !blockApproachState.NextLegTurnoutBlocked &&
@@ -3623,6 +3772,12 @@ public sealed class MovementRuntime
         }
         finally
         {
+            if (precise)
+            {
+                _layout.DisarmBrake(sensor, edge);
+                brakeLifetime!.Cancel();
+                if (brake != null) await brake;
+            }
             var safeToRelease = true;
 
             if (!legCompleted)
@@ -4060,6 +4215,35 @@ public sealed class MovementRuntime
             false);
     }
 
+    public string? CheckPrecisionRoute(IEnumerable<MovementPageModel> pages, int address)
+    {
+        try
+        {
+            if (!_layout.PrecisionEnabled) return null;
+            if (_layout.ReedDetectionMode) return "precision_requires_occupancy";
+            var planner = new PrecisionStopPlanner(_env);
+            var reversed = _hubState.IsLocoOrientationReversed(address);
+            foreach (var page in pages)
+            {
+                if (page.Actions.Any(a => a.Kind == "speed"))
+                    return "Precision braking requires constant speed. Remove speed actions.";
+                var plan = _planBuilder.Build(page);
+                if (plan.Direction is not ("forward" or "reverse")) return "precision_direction_missing";
+                var forward = (plan.Direction == "forward") ^ reversed;
+                var stop = planner.Plan(plan, address, forward, planner.StepFor(address));
+                if (stop.Error != null) return stop.Error;
+                foreach (var leg in plan.Legs)
+                    reversed = ResolveArrivalOrientation(forward, reversed, leg.ArrivalReferenceDirection);
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Invalid precision route");
+            return "Precision braking: verify saved locomotive, route and block data.";
+        }
+    }
+
     // Advisory AUTO routing preflight. No authority is granted here:
     // Dispatcher.AcquireLegAsync remains the final fail-closed arbiter.
     // Unknown sensor state, occupied intermediate/destination blocks and
@@ -4080,6 +4264,8 @@ public sealed class MovementRuntime
         var liveSource = Block(source.BlockId.Value);
         if (liveSource is null || liveSource.LocoAddress != page.ExpectedLocoAddress)
             return (false, int.MaxValue, "source_loco_mismatch");
+        if (CheckPrecisionRoute([page], liveSource.LocoAddress) is string precisionError)
+            return (false, int.MaxValue, precisionError);
         foreach (var block in plan.Blocks.Skip(1))
         {
             if (block.BlockId is not > 0)
@@ -4335,6 +4521,18 @@ public sealed class MovementRuntime
                 false,
                 "movement_source_loco_mismatch");
 
+        int cruise;
+        try { cruise = PrecisionStopPlanner.Cruise(_env, sourceBlock.LocoAddress); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Cannot resolve locomotive cruising speed");
+            return (false, "invalid_locomotive_data");
+        }
+        if (cruise == 0) return (false, $"Invalid cruising speed or maximum for locomotive #{sourceBlock.LocoAddress}.");
+        if (page.Actions.Any(a => a.Kind == "speed"))
+            return (false, "Remove legacy speed actions before starting this movement. The locomotive sets the cruising speed.");
+        page = page.AtCruise(cruise);
+
         // Build the allowed station alternatives on the backend, from the
         // same saved route graph as the active Movement. Never take an
         // arbitrary browser path as a live Dispatcher authorization.
@@ -4344,11 +4542,10 @@ public sealed class MovementRuntime
             foreach (var alternative in stationAlternatives)
             {
                 if (alternative?.RouteRef is null ||
-                    alternative.Id != page.Id ||
+                    alternative.Id != page.Id || alternative.Actions.Any(a => a.Kind == "speed") ||
                     alternative.ExpectedLocoAddress != sourceBlock.LocoAddress ||
                     alternative.RouteRef.FromBlockId != source.BlockId ||
-                    alternative.RouteRef.Direction != plan.Direction ||
-                    alternative.Speed != page.Speed)
+                    alternative.RouteRef.Direction != plan.Direction)
                     continue;
                 try
                 {
@@ -4356,7 +4553,7 @@ public sealed class MovementRuntime
                     if (candidatePlan.Direction == plan.Direction &&
                         candidatePlan.Legs.Length > 0 &&
                         candidatePlan.Blocks[0].BlockId == source.BlockId)
-                        alternatives.Add(new StationAlternative(alternative, candidatePlan));
+                        alternatives.Add(new StationAlternative(alternative.AtCruise(cruise), candidatePlan));
                 }
                 catch (Exception ex)
                 {
@@ -4430,6 +4627,30 @@ public sealed class MovementRuntime
             {
                 execution.Cancellation.Dispose();
                 return (false, "locomotive_already_managed");
+            }
+            try
+            {
+                if (_layout.PrecisionEnabled)
+                {
+                    if (plan.Direction is not ("forward" or "reverse")) return (false, "precision_direction_missing");
+                    if (_layout.ReedDetectionMode || _exclusiveGate.CalibrationActive)
+                        return (false, "precision_requires_occupancy");
+                    var planner = new PrecisionStopPlanner(_env);
+                    var stop = planner.Plan(plan, execution.LocoAddress, execution.Forward, page.Speed);
+                    if (stop.Error != null) return (false, stop.Error);
+                    execution.Precision = true;
+                    execution.RegisterPrecisionPlan(plan, stop.Holds!);
+                    foreach (var alternative in alternatives)
+                    {
+                        var other = planner.Plan(alternative.Plan, execution.LocoAddress, execution.Forward, page.Speed);
+                        if (other.Error == null) execution.RegisterPrecisionPlan(alternative.Plan, other.Holds!);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Invalid precision braking configuration");
+                return (false, "Precision braking: verify saved locomotive, route and block data.");
             }
             _executions[page.Id] = execution;
             _states[page.Id] = execution.State;

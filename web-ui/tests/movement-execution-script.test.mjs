@@ -305,7 +305,7 @@ test("Movement execution script exposes concrete locomotive interventions", () =
 
   assert.match(
     backend,
-    /async Task ApplySpeed[\s\S]*_commandCenter\.SetLocoAsync/
+    /async Task<long> ApplySpeed[\s\S]*_commandCenter\.SetLocoAsync/
   );
 
   assert.match(

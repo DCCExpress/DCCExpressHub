@@ -7,13 +7,8 @@ import {
 import {
   createAutomationFlowId,
   type AutomationFlowPage,
-  type GeneratedAutomationFlowScript,
+  type AutomationFlowDocument,
 } from "../../domain/automationFlow";
-
-import {
-  abortClientScript,
-  runClientScript,
-} from "../../services/clientScriptRunner";
 
 import {
   wsApi,
@@ -43,10 +38,7 @@ type Args = {
   page:
     AutomationFlowPage |
     undefined;
-  generated:
-    GeneratedAutomationFlowScript;
-  generatedTest:
-    GeneratedAutomationFlowScript;
+  draft: AutomationFlowDocument;
 };
 
 let requestSequence =
@@ -99,10 +91,7 @@ function logValue(
 
 export function useAutomationFlowExecution({
   page,
-  generated:
-    _generated,
-  generatedTest:
-    _generatedTest,
+  draft,
 }: Args) {
   const [
     execution,
@@ -258,13 +247,7 @@ export function useAutomationFlowExecution({
             flowStartedRef.current =
               false;
 
-            setExecution(
-              current =>
-                current?.mode ===
-                  "inject"
-                  ? current
-                  : null
-            );
+            setExecution(null);
           }
         }
       ),
@@ -275,9 +258,7 @@ export function useAutomationFlowExecution({
 
   const startFlow =
     async (
-      mode:
-        "test" |
-        "run"
+      mode: AutomationFlowExecutionMode, inputNodeId?: string
     ): Promise<void> => {
       if (
         !page ||
@@ -318,7 +299,7 @@ export function useAutomationFlowExecution({
             {
               pageId:
                 page.id,
-              mode,
+              mode, ...(inputNodeId ? {inputNodeId} : {}), draft,
             }
           );
 
@@ -371,68 +352,7 @@ export function useAutomationFlowExecution({
       }
     };
 
-  const inject =
-    async (
-      script: string
-    ): Promise<void> => {
-      if (
-        !page ||
-        execution
-      ) {
-        return;
-      }
-
-      const id =
-        `visual-flow-inject:${page.id}`;
-
-      setExecution({
-        id,
-        mode:
-          "inject",
-      });
-
-      appendLog(
-        "info",
-        `INJECT requested: ${page.name}`
-      );
-
-      try {
-        await runClientScript(
-          script,
-          {
-            id,
-            name:
-              `Flow INJECT: ${page.name}`,
-            type:
-              "visual-flow",
-          }
-        );
-
-        appendLog(
-          "info",
-          "INJECT completed."
-        );
-      } catch (
-        error
-      ) {
-        appendLog(
-          "error",
-          error instanceof Error
-            ? error.message
-            : String(
-                error
-              )
-        );
-      } finally {
-        setExecution(
-          current =>
-            current?.id ===
-              id
-              ? null
-              : current
-        );
-      }
-    };
+  const inject = (inputNodeId: string) => startFlow("inject", inputNodeId);
 
   const stop =
     (): void => {
@@ -443,15 +363,7 @@ export function useAutomationFlowExecution({
         return;
       }
 
-      if (
-        execution.mode ===
-          "inject"
-      ) {
-        abortClientScript(
-          execution.id,
-          "Visual flow inject stopped by user."
-        );
-      } else {
+      {
         wsApi.flowCommand(
           requestId(
             "abortPage"

@@ -150,7 +150,7 @@ test(".NET DCC-EX normal TX waits for actual worker write completion", () => {
 
   assert.match(
     source,
-    /item\.Completion\.TrySetResult\([\s\S]*sent/
+    /item\?\.Completion\.TrySetResult\(sent\)/
   );
 });
 
@@ -214,7 +214,7 @@ test("DCC-EX command interval is persisted and editable with a 25 ms default", (
 
   const netProgram =
     read(
-      "desktop/DCCExpressHub.Net/Program.cs"
+      "desktop/DCCExpressHub.Runtime/HubRuntime.cs"
     );
 
   const ui =

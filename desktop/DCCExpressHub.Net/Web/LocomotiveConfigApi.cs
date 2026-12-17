@@ -262,6 +262,15 @@ public sealed class LocomotiveConfigApi
                 });
         }
 
+        // The editor may select a calibration route, but only an approved
+        // server-side trial may grant automatic braking authority.
+        foreach (var entry in incoming.OfType<JsonObject>())
+            if (entry["precisionBraking"] is JsonObject profile)
+            {
+                profile.Remove("validated");
+                profile.Remove("trials");
+            }
+
         var normalizedBody =
             await _locoStorage.ExecuteAsync(
                 async () =>
@@ -294,6 +303,7 @@ public sealed class LocomotiveConfigApi
                                 // by the dialog. Trials are written by the
                                 // braking runtime, so ordinary Save must not
                                 // accidentally erase measured results.
+                                var previousLocos = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
                                 var precisionById =
                                     new Dictionary<string, JsonObject>(
                                         StringComparer.Ordinal);
@@ -311,7 +321,10 @@ public sealed class LocomotiveConfigApi
                                         calibrationById[id] = calibration.DeepClone();
 
                                     if (loco["precisionBraking"] is JsonObject braking)
+                                    {
+                                        previousLocos[id] = loco;
                                         precisionById[id] = (JsonObject)braking.DeepClone();
+                                    }
                                 }
 
                                 foreach (var node in incoming)
@@ -331,6 +344,12 @@ public sealed class LocomotiveConfigApi
 
                                     if (!precisionById.TryGetValue(id, out var stored))
                                         continue;
+
+                                    var previous = previousLocos[id];
+                                    foreach (var key in new[] { "address", "locomotiveLengthMm", "wagonsLengthMm",
+                                        "trainConsistMode", "entireTrainDetectable", "invert", "trainDetectionOffsetMm" })
+                                        if (previous[key]?.ToString() != loco[key]?.ToString())
+                                            stored["validated"] = false;
 
                                     if (loco["precisionBraking"] is not JsonObject updated)
                                     {

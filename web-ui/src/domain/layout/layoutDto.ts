@@ -375,6 +375,9 @@ export type BlockEventConfigDto = {
   reverse: BlockDirectionEventConfigDto;
 };
 
+export type PrecisionStopDto = { anchor: "auto" | "center" | "front" | "rear"; offsetMm: number };
+export type PrecisionStopsDto = Record<"forward" | "reverse", PrecisionStopDto>;
+
 export interface BlockElementDto extends TrackElementDto {
   type: "trackblock";
   length: number;
@@ -385,6 +388,7 @@ export interface BlockElementDto extends TrackElementDto {
   blockType: BlockType;
   stationId?: string | null;
   eventConfig?: BlockEventConfigDto;
+  precisionStops?: PrecisionStopsDto;
 }
 
 export type TreeVariantDto = "round" | "broad" | "conifer";

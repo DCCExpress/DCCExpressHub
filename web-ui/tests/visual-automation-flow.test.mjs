@@ -1221,9 +1221,9 @@ test("trigger node play button injects that specific trigger once", () => {
       "src/components/automation/AutomationFlowDialog.tsx"
     );
 
-  const domain =
+  const commands =
     read(
-      "src/domain/automationFlow.ts"
+      "src/domain/clientWsCommands.ts"
     );
 
   const execution =
@@ -1268,17 +1268,17 @@ test("trigger node play button injects that specific trigger once", () => {
 
   assert.match(
     dialog,
-    /triggerNodeId:\s*detail\.triggerNodeId/
+    /flowExecution\.inject\(detail\.triggerNodeId\)/
   );
 
   assert.match(
-    domain,
-    /triggerNodeId\?: string/
+    commands,
+    /inputNodeId\?: string/
   );
 
   assert.match(
     execution,
-    /"inject"/
+    /startFlow\("inject", inputNodeId\)/
   );
 });
 
@@ -1422,19 +1422,16 @@ test("locomotive and block nodes are grouped separately", () => {
 
   for (
     const kind of [
-      "setLoco",
+      "getLoco",
+      "locoFunction",
       "getBlock",
-      "setBlock",
-      "clearBlock",
       "getBlockTargetLoco",
-      "setBlockTargetLoco",
-      "clearBlockTargetLoco",
     ]
   ) {
     assert.match(
       palette,
       new RegExp(
-        `kind: "${kind}"`
+        `kind: "${kind}",\\s*group: "locoBlocks"`
       )
     );
   }
@@ -2345,9 +2342,8 @@ test("flow palette has first-class output nodes including basic and extended acc
 
   for (
     const kind of [
-      "setLoco",
-      "setBlock",
-      "setSensor",
+      "setSignal",
+      "setVpin",
       "setTurnout",
       "setAccessory",
       "setExtendedAccessory",
@@ -2356,7 +2352,7 @@ test("flow palette has first-class output nodes including basic and extended acc
     assert.match(
       palette,
       new RegExp(
-        `kind: "${kind}"[\\s\\S]*group: "output"`
+        `kind: "${kind}",\\s*group: "output"`
       )
     );
   }
@@ -2393,8 +2389,10 @@ test("flow palette has first-class output nodes including basic and extended acc
 
   assert.match(
     node,
-    /"OUTPUT"/
+    /const isOutput =\s*isAutomationFlowOutputNodeKind\(\s*data\.kind/
   );
+  assert.match(node, /const isWide =\s*isInput \|\| isOutput/);
+  assert.match(node, /item\?\.icon \?\? meta\.icon/);
 });
 
 test("block output supports a fixed locomotive or payload locoAddress", () => {

@@ -1,3 +1,4 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import { Alert, Badge, Button, Group, Modal, Select, Slider, Stack, Text } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 import type { Loco } from "@domain/types";
@@ -8,16 +9,6 @@ import { loadAutomationMovement } from "../../services/automationApi";
 import { startTransientMovement } from "../../services/movementEngine";
 import { getTrainTrackingState, subscribeTrainTrackingState } from "../../services/trainTrackingRuntime";
 import { loadMovementRouteCandidates, applyMovementRouteCandidate, type MovementRouteCandidate } from "../../services/movementRouteCatalog";
-
-const SPEED_KEY = "dccexpresshub.loco-target-block.speed";
-const readSpeed = () => {
-  try {
-    const speed = Number(localStorage.getItem(SPEED_KEY) ?? 20);
-    return Number.isFinite(speed) ? Math.max(1, Math.min(126, Math.round(speed))) : 20;
-  } catch {
-    return 20;
-  }
-};
 
 type Props = { loco: Loco; opened: boolean; onClose: () => void };
 
@@ -37,13 +28,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
   }), []);
   const [candidates, setCandidates] = useState<MovementRouteCandidate[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const maxSpeed = Number.isFinite(loco.maxSpeed) && loco.maxSpeed > 0
-    ? Math.max(1, Math.min(126, Math.round(loco.maxSpeed)))
-    : 126;
-  const [speed, setSpeed] = useState(() => Math.min(readSpeed(), maxSpeed));
-  useEffect(() => {
-    setSpeed(current => Math.min(current, maxSpeed));
-  }, [maxSpeed, loco.address]);
+  const speed = Math.min(loco.cruisingSpeed ?? 20, loco.maxSpeed || 126);
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +113,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
       // One-off execution: never persist Drive to block under Saved Movements.
       page.id = `quick-route-loco-${loco.address}`;
       page.name = `Quick route · #${loco.address} · ${routeLabel(selected)}`;
-      page.speed = Math.min(speed, maxSpeed);
+      page.speed = speed;
       page.expectedLocoAddress = loco.address;
       await startTransientMovement(page);
       onClose();
@@ -169,10 +154,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
             <Badge color="orange" variant="light">Route not clear: {routeWarnings(selected).join(", ")}</Badge>}
         </Group>}
         <div>
-          <Group justify="space-between" mb={8}><Text size="sm" fw={500}>Movement speed</Text><Text size="sm">{speed} / {maxSpeed}</Text></Group>
-          <Slider min={1} max={maxSpeed} step={1} value={speed}
-            onChange={value => { setSpeed(value); try { localStorage.setItem(SPEED_KEY, String(value)); } catch { /* browser storage unavailable */ } }}
-            disabled={starting} />
+          <CruisingSpeedInfo speed={speed} />
         </div>
         <Group justify="flex-end">
           <Button variant="default" onClick={close} disabled={starting}>Cancel</Button>

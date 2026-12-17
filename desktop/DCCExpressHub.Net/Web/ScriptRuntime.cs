@@ -28,7 +28,7 @@ public sealed record ScriptAudioRequest(
     string FileName,
     bool WaitForEnd);
 
-public sealed class ScriptRuntime
+public sealed partial class ScriptRuntime
 {
     sealed class Execution
     {
@@ -103,6 +103,7 @@ public sealed class ScriptRuntime
     sealed record SignalDef(
         int Address,
         bool Extended,
+        bool VPin,
         int OutputCount,
         SignalStateDef[] States);
 
@@ -140,6 +141,8 @@ public sealed class ScriptRuntime
     public event Action<bool>? TrackPowerChanged;
     public void NotifyTrackPowerChanged(bool on) => TrackPowerChanged?.Invoke(on);
 
+    readonly SignalAutomationEngine? _signalAutomation;
+
     public ScriptRuntime(
         LayoutRuntime layout,
         SwitchManManager switchMan,
@@ -151,8 +154,9 @@ public sealed class ScriptRuntime
         AppPaths env,
         ScriptInfoStore scriptInfo,
         AutomationExclusiveGate exclusiveGate,
-        ILogger<ScriptRuntime> log)
+        ILogger<ScriptRuntime> log, SignalAutomationEngine? signalAutomation = null)
     {
+        _signalAutomation = signalAutomation;
         _layout = layout;
         _switchMan = switchMan;
         _dispatcher = dispatcher;
@@ -1355,6 +1359,10 @@ public sealed class ScriptRuntime
             throw new InvalidOperationException(
                 "invalid_loco_direction");
 
+        if (speed > 0 && _movement.IsLocoManaged(address))
+            throw new InvalidOperationException("locomotive_managed_by_movement");
+        if (_commandCenter is DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter configured)
+            speed = configured.LimitSpeed(address, speed);
         if (!await _commandCenter.SetLocoAsync(
                 address,
                 speed,
@@ -1865,6 +1873,7 @@ public sealed class ScriptRuntime
                     new SignalDef(
                         signalAddress,
                         extended,
+                        hasOutput && output.TryGetProperty("protocol", out var protocol) && protocol.GetString() == "vpin",
                         outputCount,
                         states.ToArray()));
             }
@@ -1935,12 +1944,11 @@ public sealed class ScriptRuntime
              index < bits.Length;
              index++)
         {
-            if (!_layout.TryGetBasicAccessoryState(
-                    (ushort)(
-                        address +
-                        index),
-                    out bits[index]))
-                return "";
+            var id = (ushort)(address + index);
+            if (!(signal.VPin ? _layout.TryGetVPinState(id, out var active)
+                : _layout.TryGetBasicAccessoryState(id, out active))) return "";
+            bits[index] = active;
+
         }
 
         return signal.States
@@ -1965,10 +1973,12 @@ public sealed class ScriptRuntime
                 "signal_not_found:" +
                 address);
 
-        var state =
-            SignalState(
-                address,
-                label);
+        var state = SignalState(address, label);
+        var count = signal.Extended ? 1 : signal.OutputCount;
+        if (address < 1 || address + count - 1 > (signal.VPin ? 32767 : 2048))
+            throw new InvalidOperationException("signal_address_invalid:" + address);
+        for (var index = 0; index < count; index++)
+            CheckFlowOutput((ushort)(address + index), signal.Extended, signal.VPin);
 
         if (signal.Extended)
         {
@@ -1998,6 +2008,15 @@ public sealed class ScriptRuntime
                 index <
                     state.BasicOutputs.Length &&
                 state.BasicOutputs[index];
+
+            CheckFlowOutput((ushort)outputAddress, false, signal.VPin);
+            if (signal.VPin)
+            {
+                if (!await _commandCenter.SetVPinAsync(outputAddress, active, ct))
+                    throw new InvalidOperationException("signal_command_failed");
+                _layout.SetVPin((ushort)outputAddress, active);
+                continue;
+            }
 
             if (!await _commandCenter.SetAccessoryAsync(
                     outputAddress,
@@ -4390,6 +4409,7 @@ async function smartDispatcher(blocks, callback, options = {}) {
         Engine engine,
         Execution execution)
     {
+        if (execution.Type == "visual-flow") ConfigureFlow(engine, execution);
         engine.SetValue(
             "__delay",
             new Func<double, Task>(
@@ -4670,6 +4690,11 @@ async function smartDispatcher(blocks, callback, options = {}) {
             new Func<double, bool, Task<bool>>(
                 async (address, active) =>
                 {
+                    if (execution.Type == "visual-flow")
+                    {
+                        await FlowOutput(execution, "setAccessory", (int)Math.Round(address), "set", active, 0);
+                        return true;
+                    }
                     var a =
                         (ushort)Math.Clamp(
                             (int)Math.Round(address),
@@ -4706,6 +4731,11 @@ async function smartDispatcher(blocks, callback, options = {}) {
             new Func<double, bool, Task<bool>>(
                 async (address, active) =>
                 {
+                    if (execution.Type == "visual-flow")
+                    {
+                        await FlowOutput(execution, "setVpin", (int)Math.Round(address), "set", active, 0);
+                        return true;
+                    }
                     await WaitRunnable(execution);
                     var number = (int)Math.Round(address);
                     if (number is < 1 or > 32767)
@@ -4737,6 +4767,7 @@ async function smartDispatcher(blocks, callback, options = {}) {
                             0,
                             255);
 
+                    if (execution.Type == "visual-flow") CheckFlowOutput(a, true, false);
                     if (!await _commandCenter.SetSignalAspectAsync(
                             a,
                             value,
@@ -4870,7 +4901,9 @@ async function smartDispatcher(blocks, callback, options = {}) {
             "__dccSendRaw",
             new Func<string, Task<bool>>(
                 command =>
-                    _commandCenter.SendRawAsync(
+                    _commandCenter is DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter configured &&
+                    !configured.AllowsThrottle(command, _movement.IsLocoManaged)
+                    ? Task.FromResult(false) : _commandCenter.SendRawAsync(
                         command,
                         true,
                         execution.Cancellation.Token)));
@@ -5134,7 +5167,7 @@ async function smartDispatcher(blocks, callback, options = {}) {
             try
             {
             await engine.ExecuteAsync(
-                Bootstrap(),
+                execution.Type == "visual-flow" ? Bootstrap() + "\n" + FlowBootstrap : Bootstrap(),
                 cancellationToken:
                     execution.Cancellation.Token);
 
@@ -5178,6 +5211,7 @@ async function smartDispatcher(blocks, callback, options = {}) {
                 sensorEvents.Writer.TryComplete();
             }
 
+            execution.Cancellation.Token.ThrowIfCancellationRequested();
             Patch(
                 execution,
                 status:
@@ -5197,8 +5231,7 @@ async function smartDispatcher(blocks, callback, options = {}) {
                 execution,
                 status:
                     "idle",
-                error:
-                    null,
+                error: execution.ExecutionId.StartsWith("flow-block:", StringComparison.Ordinal) ? "blocking_flow_aborted" : null,
                 setError:
                     true,
                 stoppedAt:

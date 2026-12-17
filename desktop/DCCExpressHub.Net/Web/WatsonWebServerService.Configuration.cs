@@ -38,8 +38,32 @@ public sealed partial class WatsonWebServerService
 
         Add(server, WatsonHttpMethod.GET, "/api/settings/automation", async ctx =>
         {
-            var mode = Service<LayoutRuntime>().ReedDetectionMode ? "reed" : "occupancy";
-            await SendAsync(ctx, HubApiResponse.Ok(new { detectionMode = mode }));
+            var layout = Service<LayoutRuntime>();
+            var mode = layout.ReedDetectionMode ? "reed" : "occupancy";
+            var usePrecisionBraking = layout.PrecisionEnabled;
+            await SendAsync(ctx, HubApiResponse.Ok(new { detectionMode = mode, usePrecisionBraking }));
+        });
+
+        Add(server, WatsonHttpMethod.GET, "/api/settings/automation/precision-history", async ctx =>
+            await SendAsync(ctx, HubApiResponse.Ok(new { rows = Service<MovementRuntime>().BrakeHistory() })));
+
+        Add(server, WatsonHttpMethod.GET, "/api/settings/automation/precision-check", async ctx =>
+        {
+            try
+            {
+                var layout = Service<LayoutRuntime>();
+                var addresses = layout.BlocksForPersistence()
+                    .Where(block => !block.TargetOnly && block.LocoAddress > 0)
+                    .Select(block => (int)block.LocoAddress).ToHashSet();
+                var enabled = layout.PrecisionEnabled;
+                var rows = enabled && addresses.Count > 0
+                    ? new PrecisionStopPlanner(_paths).Check(addresses).ToArray() : [];
+                await SendAsync(ctx, HubApiResponse.Ok(new { enabled, addresses, rows }));
+            }
+            catch (Exception)
+            {
+                await SendAsync(ctx, HubApiResponse.Error(409, new { message = "Precision braking: check saved blocks and locomotive data." }));
+            }
         });
 
         Add(server, WatsonHttpMethod.POST, "/api/settings/automation", async ctx =>
@@ -67,10 +91,26 @@ public sealed partial class WatsonWebServerService
                 await SendAsync(ctx, HubApiResponse.Error(400, new { ok = false, message = "Invalid detection mode" }));
                 return;
             }
-            var saved = Service<LayoutRuntime>().SaveDetectionMode(mode);
+            var layout = Service<LayoutRuntime>();
+            var usePrecisionBraking = layout.PrecisionEnabled;
+            if (root.TryGetProperty("usePrecisionBraking", out var flag))
+            {
+                if (flag.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+                {
+                    await SendAsync(ctx, HubApiResponse.Error(400, new { message = "Invalid precision setting" }));
+                    return;
+                }
+                usePrecisionBraking = flag.GetBoolean();
+            }
+            if (usePrecisionBraking && mode == "reed")
+            {
+                await SendAsync(ctx, HubApiResponse.Error(400, new { message = "Precision braking requires occupancy detection" }));
+                return;
+            }
+            var saved = Service<MovementRuntime>().SaveAutomationSettings(mode, usePrecisionBraking);
             await SendAsync(ctx, saved
-                ? HubApiResponse.Ok(new { detectionMode = mode })
-                : HubApiResponse.Error(500, new { ok = false, message = "Could not save detection mode" }));
+                ? HubApiResponse.Ok(new { detectionMode = mode, usePrecisionBraking })
+                : HubApiResponse.Error(409, new { ok = false, message = "Stop active movements and calibration before changing settings. Check configuration access." }));
             }
         });
 
@@ -104,6 +144,17 @@ public sealed partial class WatsonWebServerService
                             input,
                             ctx.Token));
             });
+
+        var history = new DecoderReadHistory(_paths);
+        Add(server, WatsonHttpMethod.GET, "/api/decoder-history", async ctx =>
+        {
+            await SendAsync(ctx, await history.ListAsync(Query(ctx, "locoId"), ctx.Token));
+        });
+        Add(server, WatsonHttpMethod.POST, "/api/decoder-history", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            await SendAsync(ctx, await history.SaveAsync(input, ctx.Token));
+        });
 
         Add(
             server,

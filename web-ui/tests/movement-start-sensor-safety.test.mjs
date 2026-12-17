@@ -47,3 +47,17 @@ test("rejected interactive starts display a modal, and timetable failures retain
   assert.match(scheduler, /Status = "error"/);
   assert.match(scheduler, /Message = result\.Error/);
 });
+
+test("Drive to Block, station and sequence rejections use the persistent Movement dialog", () => {
+  const component = name => read("web-ui/src/components/" + name + ".tsx");
+  const canvas = component("TrackCanvas");
+  const start = canvas.slice(canvas.indexOf('action: "startAuto"'), canvas.indexOf("blockSelectionBusyRef.current = false;", canvas.indexOf('action: "startAuto"')));
+  assert.match(start, /response\.error[\s\S]*?\.catch[\s\S]*?publishMovementStartRejection/);
+  assert.doesNotMatch(start, /showNotification/);
+  assert.match(component("movement/StationRouteStartDialog"), /result\.error[\s\S]*?publishMovementStartRejection\(/);
+  assert.match(component("routes/SequentialMovementsTab"), /action === "sequenceStart"[\s\S]*?publishMovementStartRejection\(/);
+  const dialog = component("movement/MovementStartErrorDialog");
+  assert.match(dialog, /<AppModal[\s\S]*?closeOnClickOutside=\{false\}/);
+  assert.match(dialog, /onClick=\{dismiss\}>OK/);
+  assert.doesNotMatch(dialog, /setTimeout|autoClose/);
+});

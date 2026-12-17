@@ -966,10 +966,9 @@ public sealed class TimetableRuntime : BackgroundService
     {
         var route = action.RouteRef;
         if (route is null || route.FromBlockId <= 0 || route.ToBlockId <= 0 ||
-            route.Direction is not ("forward" or "reverse") ||
-            action.Speed is < 1 or > 126)
+            route.Direction is not ("forward" or "reverse"))
         {
-            _log.LogWarning("Timetable From-To action {ActionId} has an invalid route/loco/speed",
+            _log.LogWarning("Timetable From-To action {ActionId} has an invalid route/loco",
                 action.Id);
             return;
         }

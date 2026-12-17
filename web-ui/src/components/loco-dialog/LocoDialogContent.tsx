@@ -280,7 +280,7 @@ export default function LocoDialogContent({
 
             <Tabs.Panel value="decoder" pt="md" style={{flex:1,minHeight:0}}>
               <ScrollArea h="100%" type="auto">
-                <LocoDecoderProfileEditor loco={selectedLoco} />
+                <LocoDecoderProfileEditor key={selectedLoco.id + ":" + selectedLoco.address} loco={selectedLoco} />
               </ScrollArea>
             </Tabs.Panel>
 

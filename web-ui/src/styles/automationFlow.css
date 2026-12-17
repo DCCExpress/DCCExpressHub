@@ -123,15 +123,16 @@ body.automation-flow-panel-resizing * {
 }
 
 .automation-flow-node {
-  width: 188px;
+  width: 260px;
+  box-shadow: 0 3px 10px rgba(0,0,0,.12);
   min-height: 0;
   overflow: visible;
   background: var(--mantine-color-body);
 }
 
 .automation-flow-node-header {
-  height: 38px;
-  padding: 0 8px;
+  height: 42px;
+  padding: 0 10px;
   border-radius:
     calc(var(--mantine-radius-md) - 1px)
     calc(var(--mantine-radius-md) - 1px)
@@ -174,22 +175,26 @@ body.automation-flow-panel-resizing * {
     calc(var(--mantine-radius-md) - 1px);
 }
 
-.automation-flow-node-smart {
-  width: 260px;
-  border-width: 2px;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(121, 80, 242, 0.12),
-      rgba(34, 139, 230, 0.06)
-    ),
-    var(--mantine-color-body);
+.automation-flow-node-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 7px;
+  color: var(--flow-accent);
+  background: color-mix(in srgb, var(--flow-accent) 15%, transparent);
+}
+
+.automation-flow-node:hover {
+  border-color: var(--flow-accent);
 }
 
 .automation-flow-handle {
   width: 10px;
   height: 10px;
-  background: var(--mantine-color-violet-6);
+  background: var(--flow-accent);
   border: 2px solid var(--mantine-color-body);
 }
 
@@ -231,7 +236,12 @@ body.automation-flow-panel-resizing * {
 }
 
 .automation-flow-palette-button {
+  cursor: grab;
   justify-content: flex-start;
+}
+
+.automation-flow-palette-button:active {
+  cursor: grabbing;
 }
 
 .automation-flow-page-tabs {
@@ -277,7 +287,11 @@ body.automation-flow-panel-resizing * {
 .automation-flow-canvas .react-flow__controls-button {
   background: rgba(24, 24, 28, 0.94);
   color: rgba(255, 255, 255, 0.82);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border: 0;
+}
+
+.automation-flow-canvas .react-flow__controls-button + .react-flow__controls-button {
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .automation-flow-canvas .react-flow__controls-button:hover {
@@ -286,18 +300,6 @@ body.automation-flow-panel-resizing * {
 
 .automation-flow-canvas .react-flow__controls-button svg {
   fill: currentColor;
-}
-
-.automation-flow-canvas .react-flow__minimap {
-  background: rgba(18, 18, 22, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.automation-flow-canvas .react-flow__minimap-node {
-  fill: rgba(121, 80, 242, 0.72);
-  stroke: rgba(255, 255, 255, 0.12);
 }
 
 .automation-flow-canvas .react-flow__panel {

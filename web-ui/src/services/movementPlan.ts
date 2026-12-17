@@ -93,6 +93,8 @@ export type MovementPlanResource = {
 };
 
 export type MovementPlanLeg = {
+  arrivalDirection: MovementPlan["direction"];
+  departureDirection: MovementPlan["direction"];
   index: number;
   from:
     MovementPlanResource;
@@ -1216,6 +1218,8 @@ export function buildMovementPlan(
       );
 
     legs.push({
+      arrivalDirection,
+      departureDirection,
       index,
       from,
       to,

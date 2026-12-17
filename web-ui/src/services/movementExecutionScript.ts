@@ -1430,10 +1430,7 @@ export function renderMovementExecutionScript(
             ? "TRUE"
             : "FALSE"
         ),
-      "CRUISE_SPEED = " +
-        String(
-          page.speed
-        ),
+      "CRUISE_SPEED = SOURCE_LOCO.CRUISING_SPEED",
       "DIRECTION = " +
         plan.direction.toUpperCase(),
       "LOCO = RUNTIME_LOCO_FROM_SOURCE_BLOCK " +
@@ -1441,10 +1438,7 @@ export function renderMovementExecutionScript(
           source?.name ??
           "?"
         ),
-      "INITIAL_DESIRED_SPEED = " +
-        String(
-          page.speed
-        ),
+      "INITIAL_DESIRED_SPEED = CRUISE_SPEED",
       "ALL SPEED COMMANDS USE ROUTE_DIRECTION = " +
         plan.direction.toUpperCase(),
       "",

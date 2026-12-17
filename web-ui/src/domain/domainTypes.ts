@@ -163,7 +163,7 @@ export type Loco = {
   minimumSpeed?: number;
   /** Stored medium-speed preset (DCC step); not yet used by automation. */
   mediumSpeed?: number;
-  /** Default DCC speed step for Drive to Block. */
+  /** DCC step for automated movements and precision braking trials. */
   cruisingSpeed?: number;
   invert: boolean;
   image?: string;

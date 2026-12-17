@@ -51,6 +51,7 @@ type SensorOption = {
 };
 
 type Props = {
+  precision?: boolean;
   block: BlockElement;
   layout: LayoutView;
   onChange: () => void;
@@ -634,6 +635,7 @@ function DirectionDiagram({
 }
 
 export default function BlockEventConfigPropertyEditor({
+  precision = false,
   block,
   layout,
   onChange,
@@ -1001,7 +1003,7 @@ export default function BlockEventConfigPropertyEditor({
         block.eventConfig.reverse[group].length,
       0
     ) +
-    [
+    (precision ? 0 : [
       block.eventConfig.forward.arrivalDelayMs,
       block.eventConfig.forward.arrivedDelayMs,
       block.eventConfig.forward.leaveDelayMs,
@@ -1012,7 +1014,7 @@ export default function BlockEventConfigPropertyEditor({
       delayMs =>
         delayMs >
         0
-    ).length;
+    ).length);
 
   const openEditor = () => {
     setDraft(
@@ -1048,11 +1050,11 @@ export default function BlockEventConfigPropertyEditor({
       ...current,
       [to]: {
         arrival: current[from].arrival.map(item => ({ ...item })),
-        arrivalDelayMs: current[from].arrivalDelayMs,
+        arrivalDelayMs: precision ? current[to].arrivalDelayMs : current[from].arrivalDelayMs,
         arrived: current[from].arrived.map(item => ({ ...item })),
-        arrivedDelayMs: current[from].arrivedDelayMs,
+        arrivedDelayMs: precision ? current[to].arrivedDelayMs : current[from].arrivedDelayMs,
         leave: current[from].leave.map(item => ({ ...item })),
-        leaveDelayMs: current[from].leaveDelayMs,
+        leaveDelayMs: precision ? current[to].leaveDelayMs : current[from].leaveDelayMs,
       },
     }));
   };
@@ -1240,7 +1242,7 @@ export default function BlockEventConfigPropertyEditor({
             </>
           )}
 
-          <Divider />
+          {!precision && <><Divider />
 
           <Group
             justify="space-between"
@@ -1280,7 +1282,7 @@ export default function BlockEventConfigPropertyEditor({
                   )
               }
             />
-          </Group>
+          </Group></>}
         </Stack>
       </Card>
     );

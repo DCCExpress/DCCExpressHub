@@ -3,6 +3,7 @@ import { isSwitchManModeEnabled } from "../services/switchManModeRuntime";
 import { wsApi } from "../services/wsApi";
 import { Alert, Button, Group, Stack, Text, useMantineColorScheme } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
+import { publishMovementStartRejection } from "@/services/movementEngine";
 import AppModal from "./common/AppModal";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,7 +25,6 @@ import { loadMovementRouteCandidates, applyMovementRouteCandidate, type Movement
 import { createMovementPage } from "../domain/movement";
 
 import { activateDriveToBlockLoco, registerDriveToBlockCanvas, setDriveToBlockSelectionActive } from "../services/driveToBlockSelection";
-import { showNotification } from "@mantine/notifications";
 import { getTrackCanvasHitElement } from "./track-canvas/trackCanvasRuntimeHitTest";
 import { RouteButtonElement } from "../models/editor/elements/RouteButtonElement";
 import { TrackSignalElement } from "../models/editor/elements/TrackSignalElement";
@@ -210,14 +210,14 @@ export default function TrackCanvas({
         route.fromBlockId === sourceId && route.toBlockId !== sourceId &&
         route.locoDirection !== "unknown" && route.blockPath.length >= 2) };
       if (!next.routes.length) {
-        showNotification({ color: "orange", message: "No reachable destination in the route topology." });
+        publishMovementStartRejection(loco, "No reachable destination in the route topology.");
         exitBlockSelection();
         return;
       }
       blockSelectionRef.current = next;
       setBlockSelection(next);
     } catch (error) {
-      showNotification({ color: "red", message: error instanceof Error ? error.message : String(error) });
+      publishMovementStartRejection(loco, error instanceof Error ? error.message : String(error));
       exitBlockSelection();
     }
   };
@@ -231,7 +231,7 @@ export default function TrackCanvas({
       return true;
     }
     if (!driveDestinationAvailable(hit.id)) {
-      showNotification({ color: "orange", message: "Destination block is occupied or has a target locomotive." });
+      publishMovementStartRejection(state.loco, "Destination block is occupied or has a target locomotive.");
       return true;
     }
     const candidates = state.routes.filter(route => route.toBlockId === hit.id);
@@ -239,7 +239,7 @@ export default function TrackCanvas({
     const current = live.locos.find(item => item.locoAddress === state.loco.address);
     if (!live.enabled || !live.active || !live.ready || current?.confidence !== "certain" ||
         current.currentBlockId !== state.sourceId) {
-      showNotification({ color: "orange", message: "Locomotive position changed. Select Drive to Block again." });
+      publishMovementStartRejection(state.loco, "Locomotive position changed. Select Drive to Block again.");
       exitBlockSelection();
       return true;
     }
@@ -268,7 +268,8 @@ export default function TrackCanvas({
 
       exitBlockSelection();
     }).catch(error => {
-      showNotification({ color: "red", message: error instanceof Error ? error.message : String(error) });
+      publishMovementStartRejection({ name: pages[0]?.name ?? state.loco.name },
+        error instanceof Error ? error.message : String(error));
       exitBlockSelection();
     }).finally(() => { blockSelectionBusyRef.current = false; });
     return true;

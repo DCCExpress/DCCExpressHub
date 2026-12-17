@@ -1,4 +1,5 @@
 // src/services/wsApi.ts
+import i18n from "i18next";
 
 import type {
   AutomationCommandAction,
@@ -557,7 +558,12 @@ class WebSocketApi {
       "programmingResponse",
       response => response.requestId === requestId,
       timeoutMs
-    );
+    ).then(response => {
+      if (action === "pomReadCv" && !response.ok && /timeout|timed out/i.test(response.message ?? "")) {
+        return { ...response, message: i18n.t("locoEditor.cvPomTimeout") };
+      }
+      return response;
+    });
   }
 
   setBlock(blockId: string, locoId: string | null, locoAddress?: number, orientationReversed?: boolean): boolean {

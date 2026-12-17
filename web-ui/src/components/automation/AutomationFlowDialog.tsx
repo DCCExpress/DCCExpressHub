@@ -48,7 +48,6 @@ import {
   Controls,
   ConnectionLineType,
   MarkerType,
-  MiniMap,
   ReactFlow,
   type Connection,
   type Edge,
@@ -68,8 +67,8 @@ import {
   createAutomationFlowId,
   createAutomationFlowPage,
   createEmptyAutomationFlowDocument,
-  generateAutomationFlowPageScript,
   normalizeAutomationFlowDocument,
+  isAutomationFlowInputNodeKind,
   type AutomationFlowDocument,
   type AutomationFlowEdge,
   type AutomationFlowNode,
@@ -88,6 +87,7 @@ import {
 } from "./AutomationFlowNode";
 import AutomationFlowInspector from "./AutomationFlowInspector";
 import AutomationFlowPalette, {
+  flowDragType, paletteItem,
   createDefaultAutomationNodeData,
 } from "./AutomationFlowPalette";
 import {
@@ -353,43 +353,7 @@ export default function AutomationFlowDialog({
         null
       : null;
 
-  const generated =
-    useMemo(
-      () =>
-        generateAutomationFlowPageScript(
-          document,
-          activePageId
-        ),
-      [
-        document,
-        activePageId,
-      ]
-    );
-
-  const generatedTest =
-    useMemo(
-      () =>
-        generateAutomationFlowPageScript(
-          document,
-          activePageId,
-          {
-            testRun:
-              true,
-          }
-        ),
-      [
-        document,
-        activePageId,
-      ]
-    );
-
-  const flowExecution =
-    useAutomationFlowExecution({
-      page:
-        activePage,
-      generated,
-      generatedTest,
-    });
+  const flowExecution = useAutomationFlowExecution({page: activePage, draft: document});
 
   const panelSizes =
     useAutomationFlowPanelSizes();
@@ -420,21 +384,7 @@ export default function AutomationFlowDialog({
             return;
           }
 
-          const injected =
-            generateAutomationFlowPageScript(
-              document,
-              activePageId,
-              {
-                testRun:
-                  true,
-                triggerNodeId:
-                  detail.triggerNodeId,
-              }
-            );
-
-          void flowExecution.inject(
-            injected.code
-          );
+          void flowExecution.inject(detail.triggerNodeId);
         };
 
       window.addEventListener(
@@ -933,8 +883,8 @@ export default function AutomationFlowDialog({
 
   const addNode =
     (
-      kind:
-        AutomationFlowNodeKind
+      kind: AutomationFlowNodeKind,
+      drop?: { x: number; y: number }
     ): void => {
       if (!activePage) {
         return;
@@ -1006,14 +956,8 @@ export default function AutomationFlowDialog({
           type:
             "automationNode",
           position: {
-            x:
-              visibleCenter.x -
-              100 +
-              cascadeOffset,
-            y:
-              visibleCenter.y -
-              40 +
-              cascadeOffset,
+            x: (drop?.x ?? visibleCenter.x + cascadeOffset) - 130,
+            y: (drop?.y ?? visibleCenter.y + cascadeOffset) - 36,
           },
           data:
             createDefaultAutomationNodeData(
@@ -1097,6 +1041,29 @@ export default function AutomationFlowDialog({
         return;
       }
 
+      const source = activeNodes.find(n => n.id === connection.source);
+      const target = activeNodes.find(n => n.id === connection.target);
+      if (target?.data.kind === "debounce" && source && !isAutomationFlowInputNodeKind(source.data.kind)) {
+        showNotification({ color: "orange", message: t("ui.flow_debounceLocation", "Connect Debounce directly to an input.") });
+        return;
+      }
+      const port = connection.sourceHandle || "";
+      if (activeEdges.some(edge => edge.source === connection.source && (edge.sourceHandle || "") === port)) {
+        showNotification({color:"orange",message:t("ui.flow_oneConnection","Use Parallel for multiple outgoing connections.")});
+        return;
+      }
+      const pending=[connection.target];
+      const seen = new Set<string>();
+      while (pending.length) {
+        const id=pending.pop()!;
+        if (id === connection.source) {
+          showNotification({color:"red",message:t("ui.flow_cycle","Circular connections are not supported.")});
+          return;
+        }
+        if (seen.has(id)) continue;
+        seen.add(id);
+        pending.push(...activeEdges.filter(e=>e.source===id).map(e=>e.target));
+      }
       const next =
         addEdge(
           {
@@ -1306,11 +1273,14 @@ export default function AutomationFlowDialog({
 
       setDocument(
         current => ({
-          ...current,
-          nodes:
-            current.nodes.map(
-              node =>
-                node.id ===
+        ...current,
+        edges: patch.switchRules ? current.edges.filter(edge =>
+          edge.source !== selectedNode.id || edge.sourceHandle === "otherwise" ||
+          patch.switchRules?.some(rule => rule.id === edge.sourceHandle)) : current.edges,
+        nodes:
+          current.nodes.map(
+            node =>
+              node.id ===
                 selectedNode.id
                   ? {
                       ...node,
@@ -1668,6 +1638,21 @@ export default function AutomationFlowDialog({
                   nodeTypes={
                     automationFlowNodeTypes
                   }
+                  onDragOver={event => {
+                    if (!event.dataTransfer.types.includes(flowDragType)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "copy";
+                  }}
+                  onDrop={event => {
+                    const item = paletteItem(event.dataTransfer.getData(flowDragType));
+                    const instance = flowInstanceRef.current;
+                    if (!item || !instance) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    addNode(item.kind, instance.screenToFlowPosition({
+                      x: event.clientX, y: event.clientY,
+                    }));
+                  }}
                   onInit={
                     instance => {
                       flowInstanceRef.current =
@@ -1786,12 +1771,7 @@ export default function AutomationFlowDialog({
                     gap={18}
                     size={1}
                   />
-                  <Controls />
-                  <MiniMap
-                    pannable
-                    zoomable
-                    maskColor="rgba(0, 0, 0, 0.55)"
-                  />
+                  <Controls orientation="horizontal" showInteractive={false} />
                 </ReactFlow>
               )}
             </div>
@@ -1838,9 +1818,6 @@ export default function AutomationFlowDialog({
                 }
                 pageId={
                   activePageId
-                }
-                generated={
-                  generated
                 }
                 logs={
                   flowExecution.logs

@@ -1,0 +1,412 @@
+{
+  "intro": {
+    "en": "Thank you to the railway enthusiasts, developers, artists and documentation authors who shared their work and helped us build DCCExpressHub.",
+    "hu": "Köszönjük a vasútbarátoknak, fejlesztőknek, alkotóknak és a dokumentációk szerzőinek, hogy megosztott munkájukkal segítették a DCCExpressHub fejlesztését.",
+    "de": "Wir danken allen Eisenbahnfreunden, Entwicklern, Künstlern und Autoren, die ihr Wissen und ihre Arbeit mit uns geteilt und DCCExpressHub ermöglicht haben."
+  },
+  "groups": [
+    {
+      "title": {
+        "en": "Railway technology",
+        "hu": "Vasúti technológia",
+        "de": "Bahntechnik"
+      },
+      "note": null,
+      "links": [
+        {
+          "name": "DCC-EX",
+          "url": "https://dcc-ex.com/",
+          "description": {
+            "en": "Native commands, programming and RailCom",
+            "hu": "Natív parancsok, programozás és RailCom",
+            "de": "Native Befehle, Programmierung und RailCom"
+          }
+        },
+        {
+          "name": "JMRI",
+          "url": "https://www.jmri.org/",
+          "description": {
+            "en": "LocoNet packet handling and Z21 keepalive strategy",
+            "hu": "LocoNet-csomagkezelés és a Z21 kapcsolat fenntartása",
+            "de": "LocoNet-Pakete und Z21-Verbindungsüberwachung"
+          }
+        },
+        {
+          "name": "JMRI DecoderPro",
+          "url": "https://github.com/JMRI/JMRI/tree/master/xml/decoders",
+          "description": {
+            "en": "Decoder profiles and manufacturer-specific CV bits",
+            "hu": "Dekóderprofilok és gyártóspecifikus CV-bitek",
+            "de": "Decoderprofile und herstellerspezifische CV-Bits"
+          }
+        },
+        {
+          "name": "JMRI Warrant",
+          "url": "https://decoderpro.jmri.org/help/en/package/jmri/jmrit/logix/SpeedChanges.shtml",
+          "description": {
+            "en": "Speed profiles and braking concepts",
+            "hu": "Sebességprofilok és fékezési elvek",
+            "de": "Geschwindigkeitsprofile und Bremskonzepte"
+          }
+        },
+        {
+          "name": "NMRA",
+          "url": "https://www.nmra.org/",
+          "description": {
+            "en": "DCC standards and CV definitions",
+            "hu": "DCC-szabványok és CV-definíciók",
+            "de": "DCC-Normen und CV-Definitionen"
+          }
+        },
+        {
+          "name": "Roco / Z21",
+          "url": "https://www.z21.eu/",
+          "description": {
+            "en": "LAN protocol and programming",
+            "hu": "LAN-protokoll és programozás",
+            "de": "LAN-Protokoll und Programmierung"
+          }
+        },
+        {
+          "name": "Digitrax",
+          "url": "https://www.digitrax.com/",
+          "description": {
+            "en": "LocoNet protocol",
+            "hu": "LocoNet protokoll",
+            "de": "LocoNet-Protokoll"
+          }
+        },
+        {
+          "name": "YaMoRC",
+          "url": "https://www.yamorc.com/",
+          "description": {
+            "en": "Command station integration",
+            "hu": "Parancsközpontok illesztése",
+            "de": "Integration von Digitalzentralen"
+          }
+        },
+        {
+          "name": "DigiTools",
+          "url": "https://digitools.hu/",
+          "description": {
+            "en": "DigiSound, DigiSwitch and DigiSignal configuration",
+            "hu": "DigiSound, DigiSwitch és DigiSignal beállítások",
+            "de": "Konfiguration von DigiSound, DigiSwitch und DigiSignal"
+          }
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "Inspiration",
+        "hu": "Inspiráció",
+        "de": "Inspiration"
+      },
+      "note": {
+        "en": "These projects inspired our approach to layout management and automation.",
+        "hu": "Ezek a projektek ötleteket adtak a pályakezeléshez és az automatizáláshoz.",
+        "de": "Diese Projekte inspirierten unsere Anlagensteuerung und Automatisierung."
+      },
+      "links": [
+        {
+          "name": "JMRI",
+          "url": "https://www.jmri.org/",
+          "description": null
+        },
+        {
+          "name": "Rocrail",
+          "url": "https://wiki.rocrail.net/",
+          "description": null
+        },
+        {
+          "name": "iTrain",
+          "url": "https://www.berros.eu/itrain/",
+          "description": null
+        },
+        {
+          "name": "TrainController",
+          "url": "https://www.freiwald.com/",
+          "description": null
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "Standards and documentation",
+        "hu": "Szabványok és dokumentáció",
+        "de": "Normen und Dokumentation"
+      },
+      "note": null,
+      "links": [
+        {
+          "name": "NMRA S-9.2.2 · Configuration Variables",
+          "url": "https://www.nmra.org/sites/default/files/standards/sandrp/DCC/S/s-9.2.2_decoder_cvs_2012.07.pdf",
+          "description": null
+        },
+        {
+          "name": "DCC-EX · Serial Commands",
+          "url": "https://dcc-ex.com/mkdocs-test/reference/serial-commands/serial-command-list/",
+          "description": null
+        },
+        {
+          "name": "DCC-EX · CommandStation-EX",
+          "url": "https://github.com/DCC-EX/CommandStation-EX",
+          "description": null
+        },
+        {
+          "name": "DCC-EX · RailCom",
+          "url": "https://github.com/DCC-EX/CommandStation-EX/blob/v5.6.6-Prod/Release_Notes/Railcom.md",
+          "description": null
+        },
+        {
+          "name": "Z21 · LAN Protocol Specification",
+          "url": "https://www.z21.eu/media/Kwc_Basic_DownloadTag_Component/root-en-main_47-1652-959-downloadTag-download/default/d559b9cf/1699290380/z21-lan-protokoll-en.pdf",
+          "description": null
+        },
+        {
+          "name": "Digitrax · LocoNet Personal Edition",
+          "url": "https://www.digitrax.com/static/apps/cms/media/documents/loconet/loconetpersonaledition.pdf",
+          "description": null
+        },
+        {
+          "name": "DigiTools · DigiSound 4.x / 5.x · 20230225",
+          "url": "https://github.com/DCCExpress/DCCExpressHub/blob/main/docs/precision-braking-decoder-hu.md",
+          "description": {
+            "en": "Hub notes citing the Hungarian manual",
+            "hu": "A magyar kézikönyvre hivatkozó Hub-jegyzet",
+            "de": "Hub-Hinweise zum ungarischen Handbuch"
+          }
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "Graphics",
+        "hu": "Grafikák",
+        "de": "Grafiken"
+      },
+      "note": {
+        "en": "We are still tracing the original artists and permissions for the Bobó, Csörgő, Szergej, TRAXX and passenger coach illustrations. If you recognize a drawing, please contact us so we can credit the artist, clarify permission or replace the image.",
+        "hu": "Még keressük a Bobó, a Csörgő, a Szergej, a TRAXX és a személykocsi rajzainak alkotóit. Ha felismered valamelyiket, jelezd nekünk, hogy feltüntethessük a készítőt, tisztázhassuk a felhasználás feltételeit vagy lecserélhessük a képet.",
+        "de": "Wir suchen noch die Urheber der Zeichnungen von Bobó, Csörgő, Szergej, TRAXX und dem Reisezugwagen. Wenn du eine Zeichnung erkennst, melde dich bitte, damit wir die Urheber nennen, die Nutzung klären oder das Bild ersetzen können."
+      },
+      "links": [
+        {
+          "name": "GitHub Issues",
+          "url": "https://github.com/DCCExpress/DCCExpressHub/issues",
+          "description": {
+            "en": "Help identify the artists",
+            "hu": "Segíts az alkotók azonosításában",
+            "de": "Hinweise zur Urheberschaft"
+          }
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "User interface and tools",
+        "hu": "Kezelőfelület és eszközök",
+        "de": "Benutzeroberfläche und Werkzeuge"
+      },
+      "note": null,
+      "links": [
+        {
+          "name": "React",
+          "url": "https://react.dev/",
+          "description": null
+        },
+        {
+          "name": "Mantine",
+          "url": "https://mantine.dev/",
+          "description": null
+        },
+        {
+          "name": "Tabler Icons",
+          "url": "https://tabler.io/icons",
+          "description": null
+        },
+        {
+          "name": "React Flow · xyflow",
+          "url": "https://reactflow.dev/",
+          "description": {
+            "en": "Visual automation editor",
+            "hu": "Vizuális automatizációs szerkesztő",
+            "de": "Visueller Automatisierungseditor"
+          }
+        },
+        {
+          "name": "CodeMirror",
+          "url": "https://codemirror.net/",
+          "description": null
+        },
+        {
+          "name": "React CodeMirror",
+          "url": "https://github.com/uiwjs/react-codemirror",
+          "description": null
+        },
+        {
+          "name": "i18next",
+          "url": "https://www.i18next.com/",
+          "description": null
+        },
+        {
+          "name": "react-i18next",
+          "url": "https://react.i18next.com/",
+          "description": null
+        },
+        {
+          "name": "TypeScript",
+          "url": "https://www.typescriptlang.org/",
+          "description": null
+        },
+        {
+          "name": "Vite",
+          "url": "https://vite.dev/",
+          "description": null
+        },
+        {
+          "name": "Prettier",
+          "url": "https://prettier.io/",
+          "description": null
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "Runtime and applications",
+        "hu": "Futtatókörnyezet és alkalmazások",
+        "de": "Laufzeit und Anwendungen"
+      },
+      "note": null,
+      "links": [
+        {
+          "name": ".NET",
+          "url": "https://dotnet.microsoft.com/",
+          "description": null
+        },
+        {
+          "name": ".NET MAUI",
+          "url": "https://dotnet.microsoft.com/en-us/apps/maui",
+          "description": null
+        },
+        {
+          "name": "Microsoft WebView2",
+          "url": "https://developer.microsoft.com/en-us/microsoft-edge/webview2/",
+          "description": null
+        },
+        {
+          "name": "Jint",
+          "url": "https://github.com/sebastienros/jint",
+          "description": {
+            "en": "JavaScript automation runtime",
+            "hu": "JavaScript automatizációk futtatása",
+            "de": "JavaScript-Laufzeit für Automatisierungen"
+          }
+        },
+        {
+          "name": "Watson Webserver",
+          "url": "https://github.com/dotnet/WatsonWebserver",
+          "description": null
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "Embedded development",
+        "hu": "Beágyazott fejlesztés",
+        "de": "Embedded-Entwicklung"
+      },
+      "note": null,
+      "links": [
+        {
+          "name": "Espressif ESP-IDF",
+          "url": "https://github.com/espressif/esp-idf",
+          "description": null
+        },
+        {
+          "name": "Espressif mDNS",
+          "url": "https://github.com/espressif/esp-protocols/tree/master/components/mdns",
+          "description": null
+        },
+        {
+          "name": "Arduino-ESP32",
+          "url": "https://github.com/espressif/arduino-esp32",
+          "description": null
+        },
+        {
+          "name": "PlatformIO",
+          "url": "https://platformio.org/",
+          "description": null
+        },
+        {
+          "name": "pioarduino",
+          "url": "https://github.com/pioarduino",
+          "description": null
+        },
+        {
+          "name": "ArduinoJson",
+          "url": "https://arduinojson.org/",
+          "description": null
+        },
+        {
+          "name": "AsyncTCP",
+          "url": "https://github.com/ESP32Async/AsyncTCP",
+          "description": null
+        },
+        {
+          "name": "ESPAsyncWebServer",
+          "url": "https://github.com/ESP32Async/ESPAsyncWebServer",
+          "description": null
+        },
+        {
+          "name": "Arduino GFX",
+          "url": "https://github.com/moononournation/Arduino_GFX",
+          "description": null
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "AI-assisted development",
+        "hu": "MI-vel támogatott fejlesztés",
+        "de": "KI-gestützte Entwicklung"
+      },
+      "note": null,
+      "links": [
+        {
+          "name": "OpenAI · ChatGPT & Codex",
+          "url": "https://openai.com/",
+          "description": {
+            "en": "Design, implementation, testing, documentation and translation assistance",
+            "hu": "Tervezési, fejlesztési, tesztelési, dokumentációs és fordítási segítség",
+            "de": "Unterstützung bei Entwurf, Entwicklung, Tests, Dokumentation und Übersetzung"
+          }
+        }
+      ]
+    },
+    {
+      "title": {
+        "en": "Licenses and trademarks",
+        "hu": "Licencek és védjegyek",
+        "de": "Lizenzen und Marken"
+      },
+      "note": {
+        "en": "DCCExpressHub uses the GNU GPL v3.0. Third-party resources retain their own terms. Trademarks belong to their owners. References do not imply affiliation or endorsement.",
+        "hu": "A DCCExpressHub licence GNU GPL v3.0. A külső forrásokra saját felhasználási feltételeik vonatkoznak. A védjegyek a tulajdonosaikat illetik. A hivatkozások nem jelentenek együttműködést vagy támogatást.",
+        "de": "Für DCCExpressHub gilt die GNU GPL v3.0. Für fremde Inhalte gelten deren eigene Bedingungen. Marken gehören ihren jeweiligen Inhabern. Verweise bedeuten keine Partnerschaft oder Empfehlung."
+      },
+      "links": [
+        {
+          "name": "GNU GPL v3.0",
+          "url": "https://github.com/DCCExpress/DCCExpressHub/blob/main/LICENSE",
+          "description": null
+        },
+        {
+          "name": "Third-party notices",
+          "url": "https://github.com/DCCExpress/DCCExpressHub/blob/main/THIRD_PARTY_NOTICES.md",
+          "description": null
+        }
+      ]
+    }
+  ]
+}

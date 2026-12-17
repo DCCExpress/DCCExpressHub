@@ -1,3 +1,4 @@
+import BrakeDiagnostics from "./BrakeDiagnostics";
 import type { TrainDriverStatePayload } from "@/domain/wsTypes";
 import { getSequentialMovementStates, subscribeSequentialMovementStates } from "../../services/sequentialMovementStates";
 import { resolveLocoTaskStatus } from "../../services/locoTaskStatus";
@@ -155,6 +156,7 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
     <Stack h="100%" gap="xs" p="xs" style={{ minHeight: 0, overflow: "hidden" }}>
       <Group justify="space-between">
         <Text fw={600}>Task Manager</Text>
+        <BrakeDiagnostics />
         <Group gap="xs" wrap="wrap">
           <Badge variant="light" color={active.length + activeSequences.length ? "green" : "gray"}>{active.length + activeSequences.length} active</Badge>
           <Button size="xs" color="yellow" variant="light" leftSection={<IconPlayerStop size={14} />}
@@ -211,6 +213,9 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
           // reserved leg, so display the real locked section rather than the
           // full Movement name (which may span many more blocks).
           const lease = reservations.find(item => item.ownerId === lock.ownerId);
+          const address = lease?.locoAddress;
+          const name = address ? locos.find(loco => loco.address === address)?.name?.trim() : null;
+          const owner = address ? `${name || "Loco"} #${address}` : null;
           const fromId = lease?.fromBlockId ?? lease?.sourceBlockId;
           const toId = lease?.toBlockId ?? lease?.destinationBlockId;
           const route = fromId != null && toId != null
@@ -218,11 +223,12 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
             : null;
           return <Group key={lock.address} justify="space-between" gap="xs" wrap="nowrap">
             <Badge size="xs" color="yellow">Turnout #{lock.address}</Badge>
-            {route
-              ? <Text size="xs" truncate style={{ flex: 1, minWidth: 0 }}>{route}</Text>
-              : <Text size="xs" c="dimmed" truncate style={{ flex: 1, minWidth: 0 }}>
-                  {routeType ? "Awaiting route…" : lock.ownerName}
-                </Text>}
+            <Group gap={6} style={{ flex: 1, minWidth: 0, rowGap: 0 }}>
+              {owner && <Text size="xs" fw={600} c="blue" truncate title={owner} maw="100%">{owner}</Text>}
+              <Text size="xs" c={route ? "inherit" : "dimmed"} truncate maw="100%">
+                {route ?? (routeType ? "Awaiting route…" : lock.ownerName)}
+              </Text>
+            </Group>
             {routeType && <Text size="xs" c="dimmed" fw={600}>{routeType}</Text>}
           </Group>;
         })}

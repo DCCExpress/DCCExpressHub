@@ -251,12 +251,6 @@ function whatOptions():
   return [
     {
       value:
-        "speed",
-      label:
-        movementText("movementActionSetSpeed"),
-    },
-    {
-      value:
         "function",
       label:
         movementText("movementActionLocoFunction"),
@@ -1618,37 +1612,7 @@ export default function MovementActionEditor({
                             {
                               action.kind ===
                                 "speed" && (
-                                <NumberInput
-                                  size="xs"
-                                  label={mt("movementSpeed")}
-                                  min={0}
-                                  max={126}
-                                  value={
-                                    action.speed
-                                  }
-                                  onChange={
-                                    value =>
-                                      updateAction(
-                                        sequence.id,
-                                        action.id,
-                                        {
-                                          speed:
-                                            Math.max(
-                                              0,
-                                              Math.min(
-                                                126,
-                                                Math.round(
-                                                  Number(
-                                                    value
-                                                  ) ||
-                                                  0
-                                                )
-                                              )
-                                            ),
-                                        }
-                                      )
-                                  }
-                                />
+                                <span>{mt("movementActionSetSpeed")} · {action.speed} ⚠</span>
                               )
                             }
 

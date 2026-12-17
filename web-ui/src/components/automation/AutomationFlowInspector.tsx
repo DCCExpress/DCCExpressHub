@@ -14,7 +14,6 @@ import i18next from "i18next";
 import type {
   AutomationFlowNode,
   AutomationFlowNodeData,
-  GeneratedAutomationFlowScript,
 } from "../../domain/automationFlow";
 
 import AutomationFlowLogPanel, {
@@ -25,7 +24,6 @@ import AutomationFlowPropertiesPanel from "./AutomationFlowPropertiesPanel";
 type Props = {
   node: AutomationFlowNode | null;
   pageId: string;
-  generated: GeneratedAutomationFlowScript;
   logs: AutomationFlowLogLine[];
   onClearLogs: () => void;
   onChangeNode: (

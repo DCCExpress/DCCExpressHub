@@ -42,6 +42,8 @@ namespace DCCExpressHub.Net.CommandCenter
             }
 
             public string Command { get; }
+            public int Cab { get; init; }
+            public bool IsStop { get; init; }
             public bool Log { get; }
             public bool CancelOnEmergency { get; }
             public long Generation { get; }
@@ -499,36 +501,37 @@ namespace DCCExpressHub.Net.CommandCenter
             return command;
         }
 
-        private static bool IsLocoSpeedCommand(
-            string command)
+        // Both the current <t cab speed dir> and legacy register form.
+        // Never promote a state query or a turnout (<T>) to a throttle stop.
+        private static (int Cab, bool Stop) Throttle(string command)
         {
-            if (!command.StartsWith(
-                    "<t ",
-                    StringComparison.OrdinalIgnoreCase))
+            if (!command.StartsWith("<t", StringComparison.Ordinal)) return default;
+            var parts = command[1..^1].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length is not (4 or 5) || parts[0] != "t" ||
+                !int.TryParse(parts[^3], out int cab) || cab is < 1 or > 10239 ||
+                !int.TryParse(parts[^2], out int speed) || speed is < -1 or > 126 ||
+                parts[^1] is not ("0" or "1")) return default;
+            return (cab, speed <= 0);
+        }
+
+        // Called with _txQueueGate held. A stop supersedes older positive
+        // throttles for this address only. Retain FIFO within the stop group.
+        private void InsertStop(TxQueueItem stop)
+        {
+            LinkedListNode<TxQueueItem>? lastStop = null;
+            for (var node = _txQueue.First; node != null;)
             {
-                return false;
+                var next = node.Next;
+                if (node.Value.IsStop) lastStop = node;
+                else if (node.Value.Cab == stop.Cab)
+                {
+                    _txQueue.Remove(node);
+                    node.Value.Completion.TrySetResult(false);
+                }
+                node = next;
             }
-
-            var body =
-                command.Length >= 2 &&
-                command[0] == '<' &&
-                command[^1] == '>'
-                    ? command[1..^1]
-                    : command;
-
-            var parts =
-                body.Split(
-                    ' ',
-                    StringSplitOptions.RemoveEmptyEntries);
-
-            // <t address> is only a state query.
-            // <t address speed direction> changes motion.
-            return
-                parts.Length >= 4 &&
-                string.Equals(
-                    parts[0],
-                    "t",
-                    StringComparison.OrdinalIgnoreCase);
+            if (lastStop == null) _txQueue.AddFirst(stop);
+            else _txQueue.AddAfter(lastStop, stop);
         }
 
         private void InvalidateTxQueue()
@@ -603,9 +606,8 @@ namespace DCCExpressHub.Net.CommandCenter
                 return false;
             }
 
-            var cancelOnEmergency =
-                IsLocoSpeedCommand(
-                    command);
+            var (cab, isStop) = Throttle(command);
+            var cancelOnEmergency = cab != 0 || command.Contains("<t ", StringComparison.Ordinal);
 
             if (
                 cancelOnEmergency &&
@@ -628,30 +630,25 @@ namespace DCCExpressHub.Net.CommandCenter
                         ref _queueGeneration),
                     Volatile.Read(
                         ref _motionEpoch),
-                    ct);
+                    ct) { Cab = cab, IsStop = isStop };
 
             lock (_txQueueGate)
             {
-                if (
-                    !_transport.IsConnected ||
-                    _txQueue.Count >=
-                        MaxQueuedCommands)
-                {
-                    if (
-                        _txQueue.Count >=
-                        MaxQueuedCommands)
-                    {
-                        _log.LogWarning(
-                            "DCC-EX TX queue full ({Depth}); command rejected {Command}",
-                            _txQueue.Count,
-                            command);
-                    }
+                if (!_transport.IsConnected || !ItemStillValid(item) ||
+                    (cancelOnEmergency && Volatile.Read(ref _motionBarrier) != 0))
+                    return false;
 
+                // Even at capacity reserve one stop per distinct cab. Never
+                // displace a turnout command to make room for a brake.
+                if (_txQueue.Count >= MaxQueuedCommands &&
+                    (!isStop || _txQueue.Any(q => q.IsStop && q.Cab == cab && ItemStillValid(q))))
+                {
+                    _log.LogWarning("DCC-EX TX queue full ({Depth}); rejected {Command}", _txQueue.Count, command);
                     return false;
                 }
 
-                _txQueue.AddLast(
-                    item);
+                if (isStop) InsertStop(item);
+                else _txQueue.AddLast(item);
             }
 
             _txQueueSignal.Release();
@@ -693,42 +690,40 @@ namespace DCCExpressHub.Net.CommandCenter
             return true;
         }
 
-        private async Task<bool> WriteQueuedItemAsync(
-            TxQueueItem item,
-            CancellationToken stoppingToken)
+        private async Task WriteNextQueuedItemAsync(CancellationToken stoppingToken)
         {
-            await _tx.WaitAsync(
-                stoppingToken);
-
+            await _tx.WaitAsync(stoppingToken);
+            TxQueueItem? item = null;
+            var sent = false;
             try
             {
-                // Re-check after acquiring the physical writer lock. ESTOP can
-                // invalidate a loco command while it is waiting behind another
-                // write, and that stale speed must never leak out afterwards.
-                if (
-                    !ItemStillValid(item) ||
-                    !_transport.IsConnected)
+                // Pick the next frame only after pacing AND acquiring the writer.
+                // Stops arriving during either wait can still take this slot.
+                lock (_txQueueGate)
                 {
-                    return false;
+                    if (_txQueue.First == null) return;
+                    item = _txQueue.First.Value;
+                    _txQueue.RemoveFirst();
                 }
-
-                await _transport.WriteAsync(
-                    Encoding.ASCII.GetBytes(
-                        item.Command),
-                    stoppingToken);
-
-                if (item.Log)
-                {
-                    _log.LogInformation(
-                        "DCC-EX TX {Command}",
-                        item.Command);
-                }
-
-                return true;
+                if (!ItemStillValid(item) || !_transport.IsConnected) return;
+                await _transport.WriteAsync(Encoding.ASCII.GetBytes(item.Command), stoppingToken);
+                _lastNormalTxAt = DateTimeOffset.UtcNow;
+                sent = true;
+                if (item.Log) _log.LogInformation("DCC-EX TX {Command}", item.Command);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "DCC-EX queued TX failed {Type} {Endpoint} {Command}",
+                    Type, _transport.Endpoint, item?.Command);
             }
             finally
             {
                 _tx.Release();
+                item?.Completion.TrySetResult(sent);
             }
         }
 
@@ -742,28 +737,9 @@ namespace DCCExpressHub.Net.CommandCenter
                     await _txQueueSignal.WaitAsync(
                         stoppingToken);
 
-                    TxQueueItem? item =
-                        null;
-
+                    // Cancellations and superseded throttles may leave unused wakeups.
                     lock (_txQueueGate)
-                    {
-                        if (_txQueue.First is not null)
-                        {
-                            item =
-                                _txQueue.First.Value;
-
-                            _txQueue.RemoveFirst();
-                        }
-                    }
-
-                    if (item is null)
-                        continue;
-
-                    if (!ItemStillValid(item))
-                    {
-                        item.Completion.TrySetResult(false);
-                        continue;
-                    }
+                        if (_txQueue.Count == 0) continue;
 
                     var intervalMs =
                         Volatile.Read(
@@ -791,48 +767,7 @@ namespace DCCExpressHub.Net.CommandCenter
                         }
                     }
 
-                    if (!ItemStillValid(item))
-                    {
-                        item.Completion.TrySetResult(false);
-                        continue;
-                    }
-
-                    bool sent;
-
-                    try
-                    {
-                        sent =
-                            await WriteQueuedItemAsync(
-                                item,
-                                stoppingToken);
-                    }
-                    catch (OperationCanceledException)
-                        when (stoppingToken.IsCancellationRequested)
-                    {
-                        item.Completion.TrySetResult(false);
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        _log.LogWarning(
-                            ex,
-                            "DCC-EX queued TX failed {Type} {Endpoint} {Command}",
-                            Type,
-                            _transport.Endpoint,
-                            item.Command);
-
-                        sent =
-                            false;
-                    }
-
-                    if (sent)
-                    {
-                        _lastNormalTxAt =
-                            DateTimeOffset.UtcNow;
-                    }
-
-                    item.Completion.TrySetResult(
-                        sent);
+                    await WriteNextQueuedItemAsync(stoppingToken);
                 }
             }
             catch (OperationCanceledException)

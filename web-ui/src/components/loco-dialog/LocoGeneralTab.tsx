@@ -111,7 +111,7 @@ export default function LocoGeneralTab({
         <NumberInput
           label={t("locodialog.loco_cruising_speed")}
           description={t("locodialog.loco_cruising_speed_description")}
-          value={loco.cruisingSpeed ?? 20}
+          allowDecimal={false} value={loco.cruisingSpeed ?? Math.min(20, loco.maxSpeed)}
           min={1}
           max={Math.min(126, Math.max(1, loco.maxSpeed))}
           onChange={value => onPatch({ cruisingSpeed: Math.max(1, Math.min(Number(value) || 1, 126, loco.maxSpeed)) })}
@@ -121,8 +121,13 @@ export default function LocoGeneralTab({
           label={t("locodialog.loco_max_speed")}
           value={loco.maxSpeed}
           min={1}
-          max={1000}
-          onChange={value => onPatch({ maxSpeed: Number(value) || 0 })}
+          max={126}
+          allowDecimal={false}
+          onChange={value => onPatch({ maxSpeed: Math.min(126, Number(value) || 0) })}
+          onBlur={() => {
+            const maxSpeed = Math.max(1, Math.min(126, loco.maxSpeed));
+            onPatch({ maxSpeed, cruisingSpeed: Math.min(maxSpeed, loco.cruisingSpeed ?? 20) });
+          }}
         />
         </Stack>
       </SimpleGrid>

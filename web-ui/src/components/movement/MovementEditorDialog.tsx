@@ -1,3 +1,4 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import {
   useCallback,
   useEffect,
@@ -808,35 +809,6 @@ export default function MovementEditorDialog({
                       className="movement-editor-name"
                     />
 
-                    <NumberInput
-                      label={mt("movementCruiseSpeed")}
-                      min={0}
-                      max={126}
-                      value={
-                        activePage.speed
-                      }
-                      onChange={
-                        value =>
-                          updatePage({
-                            ...activePage,
-                            speed:
-                              Math.max(
-                                0,
-                                Math.min(
-                                  126,
-                                  Math.round(
-                                    Number(
-                                      value
-                                    ) ||
-                                    0
-                                  )
-                                )
-                              ),
-                          })
-                      }
-                      w={120}
-                    />
-
                     <Switch
                       checked={
                         activePage.enabled
@@ -943,6 +915,7 @@ export default function MovementEditorDialog({
                       {mt("movementSave")}
                     </Button>
                   </Group>
+                  <CruisingSpeedInfo />
 
                   <Group
                     gap="xs"

@@ -1,3 +1,4 @@
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import {
   Alert,
   Badge,
@@ -323,10 +324,6 @@ export default function RoutesDialog({
     setMovementName,
   ] = useState("");
 
-  const [
-    cruiseSpeed,
-    setCruiseSpeed,
-  ] = useState(20);
 
   const [
     exactRouteFilter,
@@ -514,18 +511,6 @@ export default function RoutesDialog({
         ""
       );
 
-      setCruiseSpeed(
-        Math.max(
-          0,
-          Math.min(
-            126,
-            Math.round(
-              editingPage?.speed ??
-              20
-            )
-          )
-        )
-      );
 
       setExactRouteFilter(
         null
@@ -690,7 +675,6 @@ export default function RoutesDialog({
       layout,
       Boolean(onSelectRoute),
       initialRoute?.name,
-      initialRoute?.speed,
       initialRoute?.routeRef,
     ]
   );
@@ -965,16 +949,6 @@ export default function RoutesDialog({
         name:
           movementName.trim() ||
           next.name,
-        speed:
-          Math.max(
-            0,
-            Math.min(
-              126,
-              Math.round(
-                cruiseSpeed
-              )
-            )
-          ),
       };
     };
 
@@ -1216,7 +1190,7 @@ export default function RoutesDialog({
             <Tabs.Panel value="referenceRoutes" pt="sm" style={{ flex: 1, minHeight: 0 }}>
               <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>
                 <Alert color="orange" title="Reference-aware route preview">
-                  Reference-aware routes are available after Regenerate and saving the layout. Select an exact route in Movements. Alpha13: test in the simulator first.
+                  Reference-aware routes are available after Regenerate and saving the layout. Select an exact route in Movements. Alpha14: test in the simulator first.
                 </Alert>
                 {referencePreviewError && <Alert color="red">{referencePreviewError}</Alert>}
                 <Group gap="xs">
@@ -1271,11 +1245,7 @@ export default function RoutesDialog({
               }}
             >
               <Stack gap="sm">
-                {mode === "movement" && <Group
-                  gap="sm"
-                  align="flex-end"
-                  wrap="nowrap"
-                >
+                {mode === "movement" && <Stack gap="xs">
                   <TextInput
                     label={t("ui.movementName")}
                     value={movementName}
@@ -1291,37 +1261,8 @@ export default function RoutesDialog({
                     }}
                   />
 
-                  <NumberInput
-                    label={t("ui.movementCruiseSpeed")}
-                    value={cruiseSpeed}
-                    onChange={
-                      value =>
-                        setCruiseSpeed(
-                          Math.max(
-                            0,
-                            Math.min(
-                              126,
-                              Math.round(
-                                typeof value ===
-                                  "number"
-                                  ? value
-                                  : Number(
-                                      value
-                                    ) ||
-                                    0
-                              )
-                            )
-                          )
-                        )
-                    }
-                    min={0}
-                    max={126}
-                    step={1}
-                    clampBehavior="strict"
-                    allowDecimal={false}
-                    w={170}
-                  />
-                </Group>}
+                  <CruisingSpeedInfo />
+                </Stack>}
 
                 <Group
                   gap="sm"

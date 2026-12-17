@@ -2,6 +2,7 @@ import i18next from "i18next";
 import { BLOCK_TYPES, type BlockType, ELEMENT_TYPES } from "../../../domain/layout/elementTypes";
 import type { IRect } from "../../../domain/Rect";
 import type {
+  PrecisionStopsDto,
   BlockDirectionEventConfigDto,
   BlockEventConfigDto,
   BlockEventSensorConditionDto,
@@ -203,6 +204,7 @@ export class BlockElement extends TrackElement {
   textColor: string = "black";
   locoAddress: number = 0;
   override length: number = 1;
+  precisionStops?: PrecisionStopsDto;
   sensorAddress: number = 0;
   /** Same address reports occupancy and RailCom locomotive identities. */
   railCom: boolean = false;
@@ -746,6 +748,7 @@ export class BlockElement extends TrackElement {
     copy.address = this.address;
     copy.locoAddress = this.locoAddress;
     copy.length = this.length;
+    if (this.precisionStops) copy.precisionStops = structuredClone(this.precisionStops);
     copy.sensorAddress = this.sensorAddress;
     copy.railCom = this.railCom;
     copy.blockType = this.blockType;
@@ -767,6 +770,7 @@ export class BlockElement extends TrackElement {
     element.fg = data.fg;
     element.address = data.address;
     element.length = data.length ?? 100;
+    if (data.precisionStops) element.precisionStops = structuredClone(data.precisionStops);
     element.sensorAddress = data.sensorAddress ?? 0;
     element.railCom = data.railCom === true;
     /**
@@ -790,6 +794,7 @@ export class BlockElement extends TrackElement {
       type: ELEMENT_TYPES.TRACK_BLOCK,
       address: this.address,
       length: this.length,
+      ...(this.precisionStops && { precisionStops: structuredClone(this.precisionStops) }),
       // Occupancy belongs to /runtime-state.json, never to the saved layout.
       locoAddress: 0,
       sensorAddress: this.sensorAddress,

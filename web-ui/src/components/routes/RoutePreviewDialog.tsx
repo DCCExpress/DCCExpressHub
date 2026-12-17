@@ -12,6 +12,7 @@ import {
 } from "@mantine/core";
 
 import {
+  IconInfoCircle,
   IconClock,
   IconRoute,
 } from "@tabler/icons-react";
@@ -201,6 +202,39 @@ function configuredBlockDelay(
   );
 }
 
+function precisionEvents(plan: MovementPlan, resource: MovementPlanResource, layout: LayoutView,
+  t: ReturnType<typeof useTranslation>["t"]): EventRow[] {
+  const block = layout.getAllElements().find((element): element is BlockElement =>
+    element instanceof BlockElement && element.id === resource.blockId);
+  const rows: EventRow[] = [];
+  const sensor = resource.sensorAddress;
+  for (const leg of plan.legs) {
+    const incoming = leg.to.key === resource.key;
+    if (!incoming && leg.from.key !== resource.key) continue;
+    const direction = incoming ? leg.arrivalDirection : leg.departureDirection;
+    const rule = direction === "unknown" ? undefined : block?.precisionStops?.[direction];
+    const anchor = rule?.anchor ?? "auto";
+    const target = direction === "unknown" ? "?" :
+      anchor === "front" || anchor === "rear"
+        ? t(anchor === "front" ? "stopPoint.fromExit" : "stopPoint.fromEntry") + " · " + rule?.offsetMm + " mm"
+        : t("stopPoint." + anchor);
+    const dir = direction === "unknown" ? "?" : t("precisionAuto." + direction);
+    const suffix = " · " + (leg.index + 1) + " · " + dir;
+    const conditions = sensor && sensor > 0
+      ? [{ id: "occupancy-" + leg.index, sensor, state: incoming }] : [];
+    rows.push({
+      name: t(incoming ? "routeInfo.trigger" : "routeInfo.clear") + suffix,
+      conditions, match: "all", delayMs: 0,
+      note: conditions.length ? t(incoming ? "routeInfo.on" : "routeInfo.off") : t("precisionAuto.sensor"),
+    });
+    if (incoming) rows.push({
+      name: t("stopPoint.title") + suffix, conditions: [], match: "all", delayMs: 0,
+      note: target + " · " + (block && block.length > 1 ? block.length + " mm " + t("routeInfo.block") : t("precisionAuto.block_size")),
+    });
+  }
+  return rows;
+}
+
 function blockEvents(
   plan: MovementPlan,
   resource: MovementPlanResource,
@@ -227,11 +261,13 @@ function blockEvents(
     ) ??
     null;
 
+  const arrivalDirection = incoming?.arrivalDirection ?? plan.direction;
+  const departureDirection = outgoing?.departureDirection ?? plan.direction;
   const configuredArrival =
     configuredBlockConditions(
       layout,
       resource.blockId,
-      plan.direction,
+      arrivalDirection,
       "arrival"
     );
 
@@ -239,7 +275,7 @@ function blockEvents(
     configuredBlockConditions(
       layout,
       resource.blockId,
-      plan.direction,
+      arrivalDirection,
       "arrived"
     );
 
@@ -247,7 +283,7 @@ function blockEvents(
     configuredBlockConditions(
       layout,
       resource.blockId,
-      plan.direction,
+      departureDirection,
       "leave"
     );
 
@@ -255,7 +291,7 @@ function blockEvents(
     configuredBlockDelay(
       layout,
       resource.blockId,
-      plan.direction,
+      arrivalDirection,
       "arrival"
     );
 
@@ -263,7 +299,7 @@ function blockEvents(
     configuredBlockDelay(
       layout,
       resource.blockId,
-      plan.direction,
+      arrivalDirection,
       "arrived"
     );
 
@@ -271,7 +307,7 @@ function blockEvents(
     configuredBlockDelay(
       layout,
       resource.blockId,
-      plan.direction,
+      departureDirection,
       "leave"
     );
 
@@ -457,6 +493,7 @@ export default function RoutePreviewDialog({
   const { t } =
     useTranslation();
 
+  const [mode, setMode] = useState<"precision" | "reed" | "occupancy" | "unknown">("unknown");
   const [
     plan,
     setPlan,
@@ -531,13 +568,19 @@ export default function RoutePreviewDialog({
           layout
         );
 
-      void loadMovementPlan(
-        page,
-        snapshot
-      )
+      setMode("unknown");
+      void Promise.all([
+        loadMovementPlan(page, snapshot),
+        fetch("/api/settings/automation", { cache: "no-store" })
+          .then(response => response.ok ? response.json() : null)
+          .catch(() => null),
+      ])
         .then(
-          next => {
+          ([next, settings]) => {
             if (!disposed) {
+              setMode(settings?.detectionMode === "reed" ? "reed" :
+                settings?.usePrecisionBraking === true ? "precision" :
+                settings?.detectionMode === "occupancy" ? "occupancy" : "unknown");
               setPlan(
                 next
               );
@@ -607,7 +650,9 @@ export default function RoutePreviewDialog({
       () =>
         plan &&
         selectedResource
-          ? eventRows(
+          ? selectedResource.kind === "block" && mode === "precision"
+            ? precisionEvents(plan, selectedResource, layout, t)
+            : selectedResource.kind === "block" && mode === "unknown" ? [] : eventRows(
               plan,
               selectedResource,
               layout
@@ -616,6 +661,7 @@ export default function RoutePreviewDialog({
       [
         plan,
         selectedResource,
+        mode, t,
         layout,
       ]
     );
@@ -727,6 +773,11 @@ export default function RoutePreviewDialog({
                   </Badge>
                 </Group>
 
+                <Alert mb="sm" p="xs" color={mode === "unknown" ? "orange" : "blue"}
+                  icon={<IconInfoCircle size={18}/>}
+                  title={mode === "precision" ? t("precisionAuto.title") : t("routeInfo." + mode)}>
+                  {t(mode === "precision" ? "routeInfo.precise" : mode === "unknown" ? "routeInfo.unavailable" : "routeInfo.saved")}
+                </Alert>
                 <MovementRouteVectorPreview
                   key={
                     `movement-vector-${planRevision}`
@@ -855,7 +906,7 @@ export default function RoutePreviewDialog({
                           cols={{
                             base: 1,
                             sm: 2,
-                            lg: 4,
+                            lg: mode === "precision" ? 3 : 4,
                           }}
                           spacing="sm"
                         >

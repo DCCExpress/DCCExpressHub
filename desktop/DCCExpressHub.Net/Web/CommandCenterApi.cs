@@ -653,8 +653,7 @@ public sealed class CommandCenterApi
                             !x.IsZ21 && !isLocoNetProtocol,
                         serviceModeProgramming = true,
                         pomProgramming = true,
-                        pomRead =
-                            x.IsZ21 || isLocoNetProtocol,
+                        pomRead = true,
                         accessoryPomProgramming =
                             x.IsZ21 || isLocoNetProtocol,
                         accessoryPomRead =

@@ -26,6 +26,7 @@ import type {
 } from "../../domain/movement";
 
 import {
+  publishMovementStartRejection,
   abortMovement,
   getMovementEngineState,
   startMovement,
@@ -174,13 +175,7 @@ export default function MovementRuntimeControls({
 
   const notifyTrackPowerOff =
     (): void => {
-      showNotification({
-        color: "red",
-        title:
-          mt("movementTrackPowerOff"),
-        message:
-          mt("movementTurnPowerOnBeforeStart"),
-      });
+      publishMovementStartRejection(page, mt("movementTrackPowerOff") + "\n" + mt("movementTurnPowerOnBeforeStart"));
     };
 
   const run =
@@ -206,17 +201,7 @@ export default function MovementRuntimeControls({
             page.name,
         });
       } catch (error) {
-        showNotification({
-          color: "red",
-          title:
-            mt("movementFailed"),
-          message:
-            error instanceof Error
-              ? error.message
-              : String(
-                  error
-                ),
-        });
+        publishMovementStartRejection(page, error instanceof Error ? error.message : String(error));
       }
     };
 

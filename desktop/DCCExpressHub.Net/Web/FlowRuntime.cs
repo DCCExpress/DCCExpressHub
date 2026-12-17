@@ -111,6 +111,12 @@ public sealed class FlowRuntime : BackgroundService
         _commandCenter.LocoFeedbackChanged +=
             OnLocoChanged;
 
+        _scripts.TrackPowerChanged += on =>
+        {
+            if (!_exclusiveGate.CalibrationActive)
+                RunMatchingInputs("powerInput", n => B(n.Data, "accessoryActive", true) == on,
+                    ObjectPayload(new { eventType = "powerChanged", on }));
+        };
         _scripts.Changed +=
             OnScriptStateChanged;
 
@@ -393,32 +399,32 @@ public sealed class FlowRuntime : BackgroundService
             "config",
             "automations.json");
 
+    readonly object _documentGate = new();
+    (DateTime Timestamp, long Length, DocumentDef Graph)? _saved;
+
     DocumentDef LoadDocument()
     {
-        var path =
-            StoragePath();
+        lock (_documentGate)
+        {
+            var file = new FileInfo(StoragePath());
+            if (!file.Exists)
+            {
+                _saved = null;
+                return new([], [], []);
+            }
+            if (_saved is { } cached && cached.Timestamp == file.LastWriteTimeUtc && cached.Length == file.Length)
+                return cached.Graph;
 
-        if (!File.Exists(path))
-            return new(
-                [],
-                [],
-                []);
+            using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
+            var graph = doc.RootElement.TryGetProperty("visualFlow", out var flow) && flow.ValueKind == JsonValueKind.Object
+                ? ParseFlow(flow) : new DocumentDef([], [], []);
+            _saved = (file.LastWriteTimeUtc, file.Length, graph);
+            return graph;
+        }
+    }
 
-        using var doc =
-            JsonDocument.Parse(
-                File.ReadAllText(
-                    path));
-
-        if (!doc.RootElement.TryGetProperty(
-                "visualFlow",
-                out var flow) ||
-            flow.ValueKind !=
-                JsonValueKind.Object)
-            return new(
-                [],
-                [],
-                []);
-
+    static DocumentDef ParseFlow(JsonElement flow)
+    {
         var pages =
             new List<PageDef>();
 
@@ -598,7 +604,7 @@ public sealed class FlowRuntime : BackgroundService
             "basicAccessoryInput" or
             "extendedAccessoryInput" or
             "locoInput" or
-            "trainEventInput";
+            "trainEventInput" or "vpinInput" or "powerInput";
 
     static string LocoSignature(
         LocoFeedback loco) =>
@@ -770,8 +776,15 @@ public sealed class FlowRuntime : BackgroundService
             throw;
         }
 
-        var executionIds =
-            new List<string>();
+        // ScriptRuntime removes transient states immediately after publishing them.
+        // Observe completion before starting any branch, including very short failures.
+        var runs = new ConcurrentDictionary<string, TaskCompletionSource<ScriptRuntimeState>>();
+        void Completed(ScriptRuntimeState state)
+        {
+            if (state.Status is not ("running" or "paused") && runs.TryGetValue(state.ExecutionId, out var run))
+                run.TrySetResult(state);
+        }
+        _scripts.Changed += Completed;
 
         try
         {
@@ -796,6 +809,7 @@ public sealed class FlowRuntime : BackgroundService
                         Interlocked.Increment(
                             ref _manualSequence);
 
+                    runs[executionId] = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     var run =
                         RunInput(
                             document,
@@ -806,50 +820,29 @@ public sealed class FlowRuntime : BackgroundService
                             "blocking-event",
                             executionId);
 
-                    if (run.Started &&
-                        run.ExecutionId is not null)
-                    {
-                        executionIds.Add(
-                            run.ExecutionId);
-
-                        continue;
-                    }
-
-                    if (run.Error ==
-                        "flow_branch_empty")
-                        continue;
-
-                    throw new InvalidOperationException(
-                        run.Error ??
-                        "blocking_flow_start_failed");
+                    if (run.Started) continue;
+                    runs.TryRemove(executionId, out _);
+                    if (run.Error != "flow_branch_empty")
+                        throw new InvalidOperationException(run.Error ?? "blocking_flow_start_failed");
                 }
             }
 
-            foreach (var executionId in
-                     executionIds)
+            var pending = runs.Values.Select(run => run.Task).ToList();
+            while (pending.Count > 0)
             {
-                var state =
-                    await _scripts.WaitForCompletionAsync(
-                        executionId,
-                        cancellationToken);
-
-                if (state.Status ==
-                    "error")
-                    throw new InvalidOperationException(
-                        state.Error ??
-                        "blocking_flow_failed");
+                var done = await Task.WhenAny(pending).WaitAsync(cancellationToken);
+                pending.Remove(done);
+                var state = await done;
+                if (state.Status != "idle" || state.Error != null)
+                    throw new InvalidOperationException(state.Error ?? "blocking_flow_failed");
             }
         }
-        catch (OperationCanceledException)
+        catch
         {
-            foreach (var executionId in
-                     executionIds)
-                _scripts.Abort(
-                    executionId,
-                    "Blocking TrainEvent cancelled with Movement.");
-
+            foreach (var id in runs.Keys) _scripts.Abort(id, "Blocking TrainEvent interrupted.");
             throw;
         }
+        finally { _scripts.Changed -= Completed; }
     }
 
     void OnTrainEvent(
@@ -923,6 +916,12 @@ public sealed class FlowRuntime : BackgroundService
 
             switch (type)
             {
+                case "vpinChanged":
+                    var pin = I(payload, "vpin");
+                    var active = B(payload, "active");
+                    RunMatchingInputs("vpinInput", n => I(n.Data, "accessoryAddress") == pin &&
+                        B(n.Data, "accessoryActive", true) == active, ObjectPayload(new { eventType = type, vpin = pin, active }));
+                    break;
                 case "sensorChanged":
                     HandleSensorEvent(
                         payload);
@@ -969,7 +968,7 @@ public sealed class FlowRuntime : BackgroundService
         var signature =
             LocoSignature(
                 loco);
-        string previous;
+        string? previous;
 
         lock (_gate)
         {
@@ -991,6 +990,7 @@ public sealed class FlowRuntime : BackgroundService
                 return;
         }
 
+        if (previous == null) return;
         var before = previous.Split('|');
         var after = signature.Split('|');
         var speedChanged = before[1] != after[1];
@@ -1325,23 +1325,6 @@ public sealed class FlowRuntime : BackgroundService
         }
     }
 
-    static string? FirstTarget(
-        DocumentDef document,
-        string source) =>
-        document.Edges
-            .FirstOrDefault(edge =>
-                edge.Source ==
-                source)?
-            .Target;
-
-    static NodeDef? FindNode(
-        DocumentDef document,
-        string id) =>
-        document.Nodes
-            .FirstOrDefault(node =>
-                node.Id ==
-                id);
-
     static string BlockReference(
         JsonElement data)
     {
@@ -1365,19 +1348,6 @@ public sealed class FlowRuntime : BackgroundService
             : "";
     }
 
-    static string LocoPayloadGuard(
-        string statement) =>
-        string.Join(
-            "\n",
-            "{",
-            "  const locoAddress = Number(payload && typeof payload === \"object\" ? payload.locoAddress : NaN);",
-            "  if (!Number.isInteger(locoAddress) || locoAddress < 1 || locoAddress > 10239) {",
-            "    throw new Error(\"This node requires payload.locoAddress (1..10239).\");",
-            "  }",
-            "  " +
-                statement,
-            "}");
-
     static string Statement(
         NodeDef node)
     {
@@ -1386,54 +1356,19 @@ public sealed class FlowRuntime : BackgroundService
 
         switch (node.Kind)
         {
-            // These nodes intentionally require SmartDispatcher context and
-            // remain skipped in a normal Flow branch, exactly like the current
-            // WebUI generator.
-            case "setSpeed":
-            case "waitForBlock":
-            case "horn":
-                return "";
-
-            case "waitForSensor":
-                return
-                    "await dcc.waitForSensor(" +
-                    Math.Max(
-                        0,
-                        I(
-                            data,
-                            "sensorAddress")) +
-                    ", " +
-                    (
-                        B(
-                            data,
-                            "sensorState",
-                            true)
-                            ? "true"
-                            : "false"
-                    ) +
-                    ");";
-
-            case "setSensor":
-                return
-                    "dcc.setSensor(" +
-                    Math.Clamp(
-                        I(
-                            data,
-                            "sensorAddress",
-                            1),
-                        1,
-                        65535) +
-                    ", " +
-                    (
-                        B(
-                            data,
-                            "sensorState",
-                            true)
-                            ? "true"
-                            : "false"
-                    ) +
-                    ");";
-
+            case "getState":
+                return $"payload = __flowPut(payload, 'state', __flowRead({Rules(data)}[0], payload));";
+            case "getLoco":
+                return $"payload = __flowGetLoco(payload, Number({LocoSource(data)}));";
+            case "cooldown":
+            case "debounce":
+                return $"const accepted = await __flowGate({Js(node.Id)}, {I(data, "delayMs")}, {Json(node.Kind == "debounce")}); if (accepted !== true) return;";
+            case "audioPlaylist":
+                return Playlist(data);
+            case "setSignal":
+                if (I(data, "accessoryAddress") < 1 || string.IsNullOrWhiteSpace(S(data, "signalState")))
+                    throw new InvalidDataException("Select a signal and aspect.");
+                return $"await dcc.setSignalState({I(data, "accessoryAddress")}, {Js(S(data, "signalState"))});";
             case "setTurnout":
                 {
                     if (data.TryGetProperty(
@@ -1496,33 +1431,14 @@ public sealed class FlowRuntime : BackgroundService
                 }
 
             case "setAccessory":
-                return
-                    "await dcc.setAccessory(" +
-                    Math.Clamp(
-                        I(
-                            data,
-                            "accessoryAddress",
-                            1),
-                        1,
-                        2048) +
-                    ", " +
-                    (
-                        B(
-                            data,
-                            "accessoryActive",
-                            true)
-                            ? "true"
-                            : "false"
-                    ) +
-                    ");";
-
             case "setVpin":
-                return
-                    "await dcc.setVpin(" +
-                    Math.Clamp(I(data, "accessoryAddress", 1), 1, 32767) +
-                    ", " +
-                    (B(data, "accessoryActive", true) ? "true" : "false") +
-                    ");";
+                var addressValue = I(data, "accessoryAddress");
+                if (addressValue < 1 || addressValue > (node.Kind == "setVpin" ? 32767 : 2048))
+                    throw new InvalidDataException("Invalid output address.");
+                if (S(data, "outputMode") is "toggle" or "pulse")
+                    return $"await __flowOutput({Js(node.Kind)}, {addressValue}, {Js(S(data, "outputMode"))}, {Bool(data,"accessoryActive", true)}, {I(data,"pulseMs",700)});";
+                return (node.Kind == "setVpin" ? "await dcc.setVpin(" : "await dcc.setAccessory(") +
+                    addressValue + ", " + Bool(data, "accessoryActive", true) + ");";
 
             case "setExtendedAccessory":
                 return
@@ -1543,50 +1459,6 @@ public sealed class FlowRuntime : BackgroundService
                         255) +
                     ");";
 
-            case "setLoco":
-                {
-                    var speed =
-                        Math.Clamp(
-                            I(
-                                data,
-                                "speed",
-                                20),
-                            0,
-                            126);
-
-                    var direction =
-                        S(
-                            data,
-                            "locoDirection") ==
-                        "reverse"
-                            ? "reverse"
-                            : "forward";
-
-                    var address =
-                        I(
-                            data,
-                            "locoAddress");
-
-                    if (address is >= 1 and <= 10239)
-                        return
-                            "await dcc.setLoco(" +
-                            address +
-                            ", " +
-                            speed +
-                            ", " +
-                            Js(
-                                direction) +
-                            ");";
-
-                    return LocoPayloadGuard(
-                        "await dcc.setLoco(locoAddress, " +
-                        speed +
-                        ", " +
-                        Js(
-                            direction) +
-                        ");");
-                }
-
             case "getBlock":
                 {
                     var block =
@@ -1602,47 +1474,6 @@ public sealed class FlowRuntime : BackgroundService
                         : "throw new Error(\"Get Block node has no configured block.\");";
                 }
 
-            case "setBlock":
-                {
-                    var block =
-                        BlockReference(
-                            data);
-
-                    if (block.Length ==
-                        0)
-                        return "throw new Error(\"Set Block node has no configured block.\");";
-
-                    var address =
-                        I(
-                            data,
-                            "locoAddress");
-
-                    return address is >= 1 and <= 10239
-                        ? "dcc.setBlock(" +
-                          block +
-                          ", " +
-                          address +
-                          ");"
-                        : LocoPayloadGuard(
-                            "dcc.setBlock(" +
-                            block +
-                            ", locoAddress);");
-                }
-
-            case "clearBlock":
-                {
-                    var block =
-                        BlockReference(
-                            data);
-
-                    return block.Length >
-                        0
-                        ? "dcc.clearBlock(" +
-                          block +
-                          ");"
-                        : "throw new Error(\"Clear Block node has no configured block.\");";
-                }
-
             case "getBlockTargetLoco":
                 {
                     var block =
@@ -1656,35 +1487,6 @@ public sealed class FlowRuntime : BackgroundService
                           block +
                           ");"
                         : "throw new Error(\"Get Target node has no configured block.\");";
-                }
-
-            case "setBlockTargetLoco":
-                {
-                    var block =
-                        BlockReference(
-                            data);
-
-                    return block.Length >
-                        0
-                        ? LocoPayloadGuard(
-                            "dcc.setBlockTargetLoco(" +
-                            block +
-                            ", locoAddress);")
-                        : "throw new Error(\"Set Target node has no configured block.\");";
-                }
-
-            case "clearBlockTargetLoco":
-                {
-                    var block =
-                        BlockReference(
-                            data);
-
-                    return block.Length >
-                        0
-                        ? "dcc.clearBlockTargetLoco(" +
-                          block +
-                          ");"
-                        : "throw new Error(\"Clear Target node has no configured block.\");";
                 }
 
             case "locoFunction":
@@ -1749,22 +1551,12 @@ public sealed class FlowRuntime : BackgroundService
                         new[]
                         {
                             "{",
-                            "  const locoAddress = Number(payload && typeof payload === \"object\" ? payload.locoAddress : NaN);",
+                            "  const locoAddress = Number(" + LocoSource(data) + ");",
                             "  if (!Number.isInteger(locoAddress) || locoAddress < 1 || locoAddress > 10239) {",
                             "    throw new Error(\"Loco Function requires payload.locoAddress (1..10239).\");",
                             "  }"
                         }.Concat(commands).Append("}"));
                 }
-
-            case "movementHold":
-                return
-                    "if (!payload || typeof payload !== \"object\" || !payload.movementId) { throw new Error(\"Movement Hold requires payload.movementId.\"); }\n" +
-                    "movement.hold(String(payload.movementId));";
-
-            case "movementRelease":
-                return
-                    "if (!payload || typeof payload !== \"object\" || !payload.movementId) { throw new Error(\"Movement Release requires payload.movementId.\"); }\n" +
-                    "movement.release(String(payload.movementId));";
 
             case "delay":
                 return
@@ -1827,110 +1619,136 @@ public sealed class FlowRuntime : BackgroundService
                     ", \"payload:\", JSON.stringify(payload, null, 2));";
 
             default:
-                return "";
+                throw new InvalidDataException($"Unsupported or retired Flow node: {node.Kind}. Replace it before running.");
         }
     }
 
-    // Each output handle owns its own branch; cycles are discarded.
-    // Branches compile to one Jint script invocation, retaining payload data.
-    string CompileBranch(
-        DocumentDef document,
-        string? nextId,
-        HashSet<string> ancestors)
+    // Give each reachable node one function. Shared tails do not expand exponentially.
+    static string? BuildBranchSource(DocumentDef document, PageDef page, NodeDef input, JsonElement? payload)
     {
-        if (string.IsNullOrEmpty(nextId) || !ancestors.Add(nextId))
-            return "";
-        try
+        var nodes = document.Nodes.Where(n => n.PageId == page.Id).ToDictionary(n => n.Id);
+        var edges = document.Edges.ToLookup(e => e.Source);
+        var active = new HashSet<string>();
+        var names = new Dictionary<string, string>();
+        var functions = new System.Text.StringBuilder();
+
+        string? Target(NodeDef node, string handle = "")
         {
-            var node = FindNode(document, nextId);
-            if (node is null || InputKind(node.Kind))
-                return "";
-
-            if (node.Kind == "switch")
-            {
-                var rules = new List<(string Id, string Value)>();
-                if (node.Data.TryGetProperty("switchRules", out var rawRules) &&
-                    rawRules.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var rule in rawRules.EnumerateArray())
-                    {
-                        var id = S(rule, "id");
-                        if (id.Length > 0 && rules.All(r => r.Id != id))
-                            rules.Add((id, S(rule, "value")));
-                    }
-                }
-
-                var result = new System.Text.StringBuilder();
-                result.AppendLine("{");
-                for (var index = 0; index < rules.Count; index++)
-                {
-                    var rule = rules[index];
-                    result.Append(index == 0 ? "if (" : "else if (");
-                    result.Append("payload === ");
-                    result.Append(Js(rule.Value));
-                    result.AppendLine(") {");
-                    var target = document.Edges.FirstOrDefault(edge =>
-                        edge.Source == node.Id && edge.SourceHandle == rule.Id)?.Target;
-                    result.AppendLine(CompileBranch(document, target, ancestors));
-                    result.AppendLine("}");
-                }
-                var otherwise = document.Edges.FirstOrDefault(edge =>
-                    edge.Source == node.Id && edge.SourceHandle == "otherwise")?.Target;
-                if (rules.Count > 0)
-                    result.AppendLine("else {");
-                result.AppendLine(CompileBranch(document, otherwise, ancestors));
-                if (rules.Count > 0)
-                    result.AppendLine("}");
-                result.AppendLine("}");
-                return result.ToString();
-            }
-
-            var next = FirstTarget(document, node.Id);
-            if (node.Kind == "function")
-            {
-                var code = S(node.Data, "functionCode", "return payload;");
-                var downstream = CompileBranch(document, next, ancestors);
-                return "payload = await (async () => {\n" + code +
-                    "\n})();\nif (payload !== null && payload !== undefined) {\n" +
-                    downstream + "\n}";
-            }
-
-            return Statement(node) + "\n" +
-                CompileBranch(document, next, ancestors);
+            var links = edges[node.Id].Where(e => e.SourceHandle == handle ||
+                handle == "success" && e.SourceHandle == "").ToArray();
+            if (links.Length > 1)
+                throw new InvalidDataException($"Flow '{S(node.Data, "label")}': use Parallel for multiple connections.");
+            return links.FirstOrDefault()?.Target;
         }
-        finally
+
+        string Visit(string id)
         {
-            ancestors.Remove(nextId);
+            if (active.Contains(id)) throw new InvalidDataException("Flow cycle detected.");
+            if (names.TryGetValue(id, out var existing)) return existing;
+            if (!nodes.TryGetValue(id, out var node) || InputKind(node.Kind))
+                throw new InvalidDataException("Invalid Flow connection.");
+            if (node.Kind == "debounce" && active.Count != 0)
+                throw new InvalidDataException("Place Debounce directly after an input.");
+            if (active.Count >= 256) throw new InvalidDataException("Flow branch is too deep.");
+            active.Add(id);
+            var name = names[id] = "step" + names.Count;
+            var data = node.Data;
+            if (node.Kind == "parallel" && (Target(node, "a") == null || Target(node, "b") == null))
+                throw new InvalidDataException("Connect both Parallel outputs.");
+            string Next(string handle = "", string fallback = "") =>
+                Target(node, handle) is string target ? $"return await {Visit(target)}(payload);" : fallback;
+            string body;
+            switch (node.Kind)
+            {
+                case "parallel":
+                    string Fork(string port) => Target(node, port) is string dest
+                        ? Visit(dest) + "(payload == null ? payload : JSON.parse(JSON.stringify(payload)))"
+                        : "Promise.resolve()";
+                    body = $"const branches = await Promise.allSettled([{Fork("a")}, {Fork("b")}]);\n" +
+                        "for (const result of branches) if (result.status === 'rejected') throw result.reason;";
+                    break;
+                case "condition":
+                    body = $"if (__flowMatches({Rules(data)}, {Bool(data, "matchAny")}, payload)) {{ {Next("true")} }} else {{ {Next("false")} }}";
+                    break;
+                case "waitForSensor":
+                case "waitForCondition":
+                    var timeout = Math.Clamp(I(data, "timeoutMs"), 0, 86400000);
+                    var stable = Math.Clamp(I(data, "stableMs"), 0, 600000);
+                    var wait = node.Kind == "waitForSensor"
+                        ? $"__flowWaitSensor({I(data, "sensorAddress")}, {Bool(data, "sensorState", true)}, {Json(S(data, "waitMode") == "next")}, {stable}, {timeout})"
+                        : $"__flowWait({Rules(data)}, {Bool(data, "matchAny")}, payload, {stable}, {timeout})";
+                    body = $"if (await {wait}) {{ {Next("success")} }} else {{ {Next("timeout", "throw new Error('Flow wait timed out.');")} }}";
+                    break;
+                case "switch":
+                    var cases = new List<string>();
+                    var field = S(data, "switchField");
+                    var value = field.Length == 0 ? "payload" : $"__flowField(payload, {Js(field)})";
+                    if (data.TryGetProperty("switchRules", out var rules) && rules.ValueKind == JsonValueKind.Array)
+                        foreach (var rule in rules.EnumerateArray())
+                            cases.Add($"case {Js(S(rule, "value"))}: {{ {Next(S(rule, "id"))} break; }}");
+                    body = $"switch (String({value})) {{ {string.Join("\n", cases)} default: {{ {Next("otherwise")} }} }}";
+                    break;
+                case "function":
+                    body = "payload = await (async () => {\n" + S(data, "functionCode", "return payload;") +
+                        "\n})();\nif (payload != null) { " + Next() + " }";
+                    break;
+                default:
+                    body = Statement(node) + "\n" + Next();
+                    break;
+            }
+            functions.AppendLine($"async function {name}(payload) {{\n{body}\n}}");
+            active.Remove(id);
+            return name;
         }
+
+        if (Target(input) is not string start) return null;
+        var entry = Visit(start);
+        return functions.ToString() + "await " + entry + "(" + (payload?.GetRawText() ?? DefaultPayload(input)) + ");";
     }
 
-    string? BuildBranchSource(
-        DocumentDef document,
-        PageDef page,
-        NodeDef input,
-        JsonElement? payload)
+    static string Bool(JsonElement data, string key, bool fallback = false) => Json(B(data, key, fallback));
+
+    static string Rules(JsonElement data)
     {
-        var nextId = FirstTarget(document, input.Id);
-        if (nextId is null)
-            return null;
+        if (!data.TryGetProperty("rules", out var rules) || rules.ValueKind != JsonValueKind.Array ||
+            rules.GetArrayLength() is < 1 or > 32)
+            throw new InvalidDataException("Configure at least one Flow condition (max 32).");
+        return rules.GetRawText();
+    }
 
-        var source = CompileBranch(document, nextId,
-            new HashSet<string>(StringComparer.Ordinal));
-        if (string.IsNullOrWhiteSpace(source))
-            return null;
+    static string LocoSource(JsonElement data) => S(data, "locoSource") switch
+    {
+        "fixed" => I(data, "locoAddress").ToString(),
+        "block" or "target" => BlockReference(data) is { Length: > 0 } block
+            ? (S(data, "locoSource") == "block" ? "dcc.getBlock(" : "dcc.getBlockTargetLoco(") + block + ")"
+            : throw new InvalidDataException("Select a block for the locomotive."),
+        _ => "payload?.locoAddress"
+    };
 
-        var payloadJson = payload.HasValue
-            ? payload.Value.GetRawText()
-            : DefaultPayload(input);
-
-        return "let payload = " + payloadJson + ";\n" + source;
+    static string Playlist(JsonElement data)
+    {
+        if (!data.TryGetProperty("playlist", out var clips) || clips.ValueKind != JsonValueKind.Array ||
+            clips.GetArrayLength() == 0) throw new InvalidDataException("Empty audio playlist.");
+        var lines = new List<string>();
+        foreach (var clip in clips.EnumerateArray())
+        {
+            var name = S(clip, "name").Trim();
+            if (name.Length == 0) throw new InvalidDataException("Select an audio file for each playlist item.");
+            lines.Add($"const audio{lines.Count} = await playAudio({Js(name)}); if (!audio{lines.Count}) throw new Error('Audio playback failed.');");
+            var gap = Math.Clamp(I(clip, "gapMs"), 0, 600000);
+            if (gap > 0) lines.Add($"await delay({gap});");
+        }
+        return string.Join("\n", lines);
     }
 
     static string DefaultPayload(
         NodeDef input)
     {
-        if (input.Kind ==
-            "trainEventInput")
+        if (input.Kind == "vpinInput")
+            return Json(new { eventType = "vpinChanged", vpin = I(input.Data, "accessoryAddress"), active = B(input.Data, "accessoryActive", true) });
+        if (input.Kind == "powerInput")
+            return Json(new { eventType = "powerChanged", on = B(input.Data, "accessoryActive", true) });
+        if (input.Kind == "trainEventInput")
             return Json(
                 new
                 {
@@ -2113,12 +1931,13 @@ public sealed class FlowRuntime : BackgroundService
                 "flow_page_disabled",
                 null);
 
-        var source =
-            BuildBranchSource(
-                document,
-                page,
-                input,
-                payload);
+        string? source;
+        try { source = BuildBranchSource(document, page, input, payload); }
+        catch (InvalidDataException ex)
+        {
+            WriteLog(page.Id, "error", ex.Message);
+            return (false, ex.Message, null);
+        }
 
         WriteLog(
             page.Id,
@@ -2151,11 +1970,14 @@ public sealed class FlowRuntime : BackgroundService
                 null);
         }
 
+        // A debounce node needs to observe subsequent edges during its quiet period.
+        var firstId = document.Edges.FirstOrDefault(e => e.Source == input.Id)?.Target;
+        var debounceFirst = document.Nodes.Any(n => n.Id == firstId && n.Kind == "debounce");
         var executionId =
             !string.IsNullOrWhiteSpace(
                 executionIdOverride)
                 ? executionIdOverride!
-                : manual
+                : manual || debounceFirst
                     ? "visual-flow-" +
                       reason +
                       ":" +
@@ -2200,6 +2022,7 @@ public sealed class FlowRuntime : BackgroundService
             if (result.Error ==
                 "script_already_running")
             {
+                WriteLog(page.Id, "warning", "Input already running, skipped event", input.Id);
                 Publish();
 
                 return (
@@ -2302,7 +2125,7 @@ public sealed class FlowRuntime : BackgroundService
         string pageId,
         string? inputNodeId,
         JsonElement? payload,
-        string reason = "run")
+        string reason = "run", JsonElement? draft = null)
     {
         if (_exclusiveGate.CalibrationActive)
             return (
@@ -2314,7 +2137,7 @@ public sealed class FlowRuntime : BackgroundService
         try
         {
             document =
-                LoadDocument();
+                draft.HasValue ? ParseFlow(draft.Value) : LoadDocument();
         }
         catch (Exception ex)
         {

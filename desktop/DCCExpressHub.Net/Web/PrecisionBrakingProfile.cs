@@ -65,7 +65,7 @@ public static class PrecisionBrakingProfile
     static bool ValidDuration(double? seconds) =>
         seconds is >= 0 && seconds.Value * 1000 <= uint.MaxValue - 1;
 
-    static double? ImmediateFront(Trial t)
+    internal static double? ImmediateFront(Trial t)
     {
         if (!ValidDuration(t.CommandedRampSeconds)) return null;
         var front = t.ActualDistanceMm -
