@@ -361,6 +361,15 @@ Log out and back in for the group change to take effect.
 - [DCC-EX](https://dcc-ex.com/)
 - [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter)
 
+## Contributors
+
+| [![Ervin Jung](https://avatars.githubusercontent.com/u/10694715?s=64&v=4)](https://github.com/jungervin) | [![Codex](https://avatars.githubusercontent.com/u/267193182?s=64&v=4)](https://github.com/codex) |
+| :---: | :---: |
+| [Ervin Jung](https://github.com/jungervin) | [OpenAI Codex](https://github.com/codex) |
+| Project maintainer · Railway design and testing | AI coding assistant · Implementation, tests and documentation |
+
+[View the contribution history](https://github.com/DCCExpress/DCCExpressHub/graphs/contributors)
+
 ## Credits & acknowledgements
 
 Thank you to the railway enthusiasts, developers, artists and documentation authors who shared their work and helped us build DCCExpressHub.
