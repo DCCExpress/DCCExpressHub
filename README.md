@@ -13,7 +13,7 @@
 ![Mantine](https://img.shields.io/badge/Mantine-9-339AF0?logo=mantine&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 
-![Vite](https://img.shields.io/badge/AI--Assisted-Development-7C3AED)
+![Vite](https://img.shields.io/badge/Development-AI--Assisted-7C3AED)
 
 ![DCC-EX](https://img.shields.io/badge/DCC--EX-Supported-E67E22)
 ![YaMoRC](https://img.shields.io/badge/YaMoRC-Supported-1B8B58)
