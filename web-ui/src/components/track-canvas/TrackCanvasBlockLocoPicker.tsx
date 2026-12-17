@@ -133,12 +133,12 @@ export function TrackCanvasBlockLocoPicker({
             { key: "select", label: "Select locomotive", disabled: false, icon: <IconTrain size={28} />, action: () => setPickerOpen(true) },
             { key: "route", label: "Drive to Block", disabled: !routeLoco || !onBeginBlockSelection, icon: <IconRoute size={28} />,
               action: () => { if (routeLoco && onBeginBlockSelection) { onBeginBlockSelection(routeLoco); onClose(); } } },
-            { key: "cargo", label: cityText("transfer"), disabled: !onTransfer || !selectedBlock || selectedBlock.locoAddress <= 0,
+            ...(onTransfer ? [{ key: "cargo", label: cityText("transfer"), disabled: !selectedBlock || selectedBlock.locoAddress <= 0,
               icon: <IconPackage size={28} />, action: () => {
                 if (!selectedBlock || selectedBlock.locoAddress <= 0 || !onTransfer) return;
                 onTransfer(selectedBlock.id, selectedBlock.locoAddress);
                 onClose();
-              } },
+              } }] : []),
           ] as const).map(button => (
             <Tooltip key={button.key} label={button.label}>
               <Box component="button" type="button" className="signal-aspect-button"

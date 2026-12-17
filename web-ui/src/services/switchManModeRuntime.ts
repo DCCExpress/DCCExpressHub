@@ -2,6 +2,7 @@ import i18next from "i18next";
 import { showNotification } from "@mantine/notifications";
 
 import { wsClient } from "./wsClient";
+import type { TurnoutOutputModeDto } from "@domain/layout/layoutDto";
 
 type SwitchManLockInfo = {
   address: number;
@@ -54,6 +55,17 @@ let installed = false;
 let enabled = false;
 let sequence = 0;
 let locks: SwitchManLockInfo[] = [];
+// A layout can use the same number for a native turnout and an accessory.
+// Keep feedback separate from the canvas, which also shows saved positions.
+const confirmedOutputs = new Map<string, boolean>();
+
+export function isTurnoutConfirmed(
+  mode: TurnoutOutputModeDto,
+  address: number,
+  physicalValue: boolean
+): boolean {
+  return confirmedOutputs.get(`${mode}:${address}`) === physicalValue;
+}
 
 const listeners =
   new Set<Listener>();
@@ -278,6 +290,20 @@ function install(): void {
 
   wsClient.subscribeMessages(
     message => {
+      if (message.type === "runtimePhysicalSnapshot") {
+        confirmedOutputs.clear();
+        return;
+      }
+      if (message.type === "turnoutChanged" || message.type === "turnoutDisplayRestored") {
+        const key = `${message.data.outputMode ?? "accessory"}:${message.data.address}`;
+        if (message.type === "turnoutChanged" && message.data.confirmed === true) {
+          confirmedOutputs.set(key, message.data.closed);
+        } else {
+          confirmedOutputs.delete(key);
+        }
+        return;
+      }
+
       const raw =
         message as unknown as {
           type?: string;
@@ -318,6 +344,7 @@ function install(): void {
 
   wsClient.subscribeStatus(
     status => {
+      if (status !== "connected") confirmedOutputs.clear();
       if (
         status ===
         "connected"
@@ -658,9 +685,17 @@ export async function setSwitchManModeEnabled(
   emit();
 }
 
+/** Only manual locks belonging to this session can be reused.
+ * The server still acquires the whole group before any motor is switched. */
+export function canReuseTurnoutLock(...addresses: number[]): boolean {
+  if (!enabled) return false;
+  const held = locks.filter(lock => addresses.includes(lock.address));
+  return held.length > 0 && held.every(lock => lock.ownerId === ownerId);
+}
+
 export async function operateSwitchManTurnouts(
-  requestedCommands:
-    SwitchManTurnoutCommand[]
+  requestedCommands: SwitchManTurnoutCommand[],
+  acquireOnly: boolean | (() => boolean) = false
 ): Promise<boolean> {
   install();
 
@@ -759,6 +794,8 @@ export async function operateSwitchManTurnouts(
       return false;
     }
 
+    // Feedback can change while the server is acquiring the lock.
+    if (typeof acquireOnly === "function" ? acquireOnly() : acquireOnly) return true;
     for (
       let index = 0;
       index < commands.length;

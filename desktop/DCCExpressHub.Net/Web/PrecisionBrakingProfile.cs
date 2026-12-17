@@ -9,6 +9,34 @@ public static class PrecisionBrakingProfile
 {
     public sealed record SpeedPoint(int DccStep, double MillimetersPerSecond);
 
+    public sealed record CalibratedSpeeds(double Forward, double Reverse)
+    {
+        public double For(string direction) => direction switch
+        {
+            "forward" => Forward,
+            "reverse" => Reverse,
+            _ => 0
+        };
+    }
+
+    // Outbound refers to the original speed calibration route, which can
+    // have the opposite orientation to the current braking test route.
+    public static CalibratedSpeeds? ReadSpeeds(string? outboundDirection,
+        IEnumerable<CalibrationResultRow> rows, int step)
+    {
+        if (outboundDirection is not ("forward" or "reverse") || step is < 1 or > 126)
+            return null;
+        var matches = rows.Where(r => r is not null && r.SpeedStep == step &&
+            r.ElapsedMs > 0 && double.IsFinite(r.MillimetersPerSecond) &&
+            r.MillimetersPerSecond > 0).ToArray();
+        var outbound = matches.Where(r => r.Direction == "outbound").ToArray();
+        var inbound = matches.Where(r => r.Direction == "return").ToArray();
+        if (outbound.Length != 1 || inbound.Length != 1) return null;
+        var a = outbound[0].MillimetersPerSecond;
+        var b = inbound[0].MillimetersPerSecond;
+        return outboundDirection == "forward" ? new(a, b) : new(b, a);
+    }
+
     public sealed record Trial(
         int DccStep,
         string Direction,
@@ -24,32 +52,60 @@ public static class PrecisionBrakingProfile
         double MillimetersPerSecond,
         double EstimatedStoppingDistanceMm,
         int Samples,
-        double? BaselineStoppingDistanceMm = null);
+        double? BaselineStoppingDistanceMm = null,
+        double? LastErrorMm = null,
+        HoldPlan? NextHold = null,
+        double? EstimatedDecelerationMmS2 = null,
+        double? LastTargetMm = null);
+
+    public sealed record HoldPlan(double Seconds, string Reason);
+
+    // Task.Delay accepts at most UInt32.MaxValue - 1 ms. Reject corrupt
+    // durations rather than silently truncating a valid physical prediction.
+    static bool ValidDuration(double? seconds) =>
+        seconds is >= 0 && seconds.Value * 1000 <= uint.MaxValue - 1;
+
+    static double? ImmediateFront(Trial t)
+    {
+        if (!ValidDuration(t.CommandedRampSeconds)) return null;
+        var front = t.ActualDistanceMm -
+            t.ApproachMillimetersPerSecond * t.CommandedRampSeconds!.Value;
+        return double.IsFinite(front) && front >= 0 ? front : null;
+    }
 
     // Every experiment must record the speed-hold time that caused its stop.
     // Legacy measurements without this field cannot be used for control.
-    public static double NextRampSeconds(IEnumerable<Trial> trials,
-        int dccStep, string direction, double speedMmS, double targetMm)
+    public static HoldPlan PlanHold(IEnumerable<Trial> trials,
+        int dccStep, string direction, double speedMmS, double targetMm,
+        double? blockLengthMm = null, double frontClearanceMm = 0)
     {
-        const double maxRamp = 5.0;
-        if (speedMmS <= 0 || !double.IsFinite(speedMmS))
-            return 0;
-        var samples = trials.Where(t => t.DccStep == dccStep &&
-            t.Direction == direction && t.CommandedRampSeconds.HasValue &&
-            ValidTrial(t)).OrderBy(t => t.MeasuredAt).ToArray();
-        if (samples.Length == 0) return 0; // Measure actual zero-command stop first.
+        if (speedMmS <= 0 || !double.IsFinite(speedMmS) ||
+            targetMm is <= 0 or > 10000 || !double.IsFinite(targetMm))
+            return new(0, "missing_input");
+        if (blockLengthMm is double length &&
+            (!double.IsFinite(length) || !double.IsFinite(frontClearanceMm) ||
+             frontClearanceMm < 0 || targetMm > length - frontClearanceMm))
+            return new(0, "invalid_geometry");
+        var last = trials.Where(t => t.DccStep == dccStep &&
+            t.Direction == direction && ValidDuration(t.CommandedRampSeconds) &&
+            ValidTrial(t)).MaxBy(t => t.MeasuredAt);
+        if (last is null) return new(0, "baseline");
 
-        var last = samples[^1];
-        var lastTime = last.CommandedRampSeconds!.Value;
-        var errorMm = targetMm - last.ActualDistanceMm;
-        if (Math.Abs(errorMm) <= 5) return lastTime;
-        // Adjust the physically observed delay, not a predicted braking distance.
-        // Limit each increase to avoid large untested overshoots.
-        var delta = 0.9 * errorMm / speedMmS;
-        delta = Math.Clamp(delta, -1.5, 1.0);
-        // A zero-delay baseline cannot be shortened further. Overshoot at
-        // this point requires lower cruise speed or an earlier braking trigger.
-        return Math.Clamp(lastTime + delta, 0, maxRamp);
+        // A different approach velocity changes the braking distance itself.
+        // Avoid extrapolating a single stop across a large speed change.
+        var previousSpeed = last.ApproachMillimetersPerSecond;
+        if (Math.Abs(speedMmS - previousSpeed) > previousSpeed * 0.05)
+            return new(0, "speed_changed");
+        // Both positions refer to the same leading end. Subtracting the
+        // detector offset from only one of them would double-count it.
+        if (ImmediateFront(last) is not double baseMm)
+            return new(0, "inconsistent");
+        // The target already reserves the front clearance. Only coast over
+        // the distance left after reserving the measured immediate stop.
+        var required = (targetMm - baseMm) / speedMmS;
+        if (required < 0) return new(0, "too_fast");
+        if (!ValidDuration(required)) return new(0, "invalid_duration");
+        return new(required, "predicted");
     }
 
     public static bool ValidSpeedPoint(SpeedPoint point) =>
@@ -110,55 +166,36 @@ public static class PrecisionBrakingProfile
         trial.ActualDistanceMm >= 0;
 
     /// <summary>
-    /// Learns stopping distance with conservative asymmetric adaptation:
-    /// overshoots raise the estimate immediately, while shorter stops reduce
-    /// it gradually. Separate points are retained for each direction.
+    /// Keep the latest immediate front position separate from delayed stops.
     /// </summary>
-    public static IReadOnlyList<LearnedPoint> Learn(
-        IEnumerable<Trial> trials)
+    public static IReadOnlyList<LearnedPoint> Learn(IEnumerable<Trial> trials)
     {
-        var learned = new Dictionary<(int Step, string Direction), LearnedPoint>();
-        foreach (var trial in trials.Where(ValidTrial).OrderBy(t => t.MeasuredAt))
-        {
-            var key = (trial.DccStep, trial.Direction);
-            if (!learned.TryGetValue(key, out var previous))
-            {
-                learned[key] = new LearnedPoint(
-                    trial.DccStep,
-                    trial.Direction,
-                    trial.ApproachMillimetersPerSecond,
-                    trial.ActualDistanceMm,
-                    1);
-                continue;
-            }
-
-            var alpha = trial.ActualDistanceMm >
-                        previous.EstimatedStoppingDistanceMm
-                ? 0.65 : 0.20;
-
-            learned[key] = previous with
-            {
-                MillimetersPerSecond =
-                    previous.MillimetersPerSecond * (1 - alpha) +
-                    trial.ApproachMillimetersPerSecond * alpha,
-                EstimatedStoppingDistanceMm =
-                    previous.EstimatedStoppingDistanceMm * (1 - alpha) +
-                    trial.ActualDistanceMm * alpha,
-                Samples = previous.Samples + 1
-            };
-        }
-
-        // Baseline is a measured immediate speed-zero stop (hold = 0).
-        // Never confuse it with the adaptive estimate or legacy data.
-        var baseline = trials.Where(t => ValidTrial(t) &&
-                t.CommandedRampSeconds == 0)
+        return trials.Where(ValidTrial)
             .GroupBy(t => (t.DccStep, t.Direction))
-            .ToDictionary(g => g.Key, g => (double?)g.Average(t => t.ActualDistanceMm));
-        return learned.Values
-            .Select(point => point with
+            .Select(group =>
             {
-                BaselineStoppingDistanceMm = baseline.GetValueOrDefault(
-                    (point.DccStep, point.Direction))
+                var ordered = group.OrderBy(t => t.MeasuredAt).ToArray();
+                var last = ordered[^1];
+                var baseline = ordered.LastOrDefault(t => t.CommandedRampSeconds == 0);
+                // Display only. The leading end may already be inside the block
+                // at sensor ON, so its final position only approximates travel.
+                double? deceleration = null;
+                if (baseline is { ActualDistanceMm: > 0 })
+                {
+                    var v = baseline.ApproachMillimetersPerSecond;
+                    var estimate = -v * v / (2 * baseline.ActualDistanceMm);
+                    if (double.IsFinite(estimate)) deceleration = estimate;
+                }
+                var preview = ValidDuration(last.CommandedRampSeconds)
+                    ? PlanHold([last], last.DccStep, last.Direction,
+                        last.ApproachMillimetersPerSecond, last.TargetDistanceMm)
+                    : null;
+                return new LearnedPoint(last.DccStep, last.Direction,
+                    last.ApproachMillimetersPerSecond,
+                    ImmediateFront(last) ?? baseline?.ActualDistanceMm ?? last.ActualDistanceMm,
+                    ordered.Length, baseline?.ActualDistanceMm,
+                    last.ActualDistanceMm - last.TargetDistanceMm,
+                    preview, deceleration, last.TargetDistanceMm);
             })
             .OrderBy(point => point.Direction, StringComparer.Ordinal)
             .ThenBy(point => point.MillimetersPerSecond)

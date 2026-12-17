@@ -1,3 +1,4 @@
+import type { RouteTurnoutElement } from "../../models/editor/core/LayoutView";
 import type {
   Dispatch,
   SetStateAction,
@@ -149,7 +150,7 @@ export type DoubleTurnoutPopoverState = {
   y: number;
   turnout:
     | TrackTurnoutDoubleElement
-    | TrackTurnoutThreeWayElement
+    | RouteTurnoutElement | TrackTurnoutThreeWayElement
     | null;
 };
 

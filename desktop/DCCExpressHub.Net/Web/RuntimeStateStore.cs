@@ -75,7 +75,7 @@ public sealed class RuntimeStateStore
                     bool active = pair.Value.ValueKind == JsonValueKind.True ||
                                   (pair.Value.ValueKind == JsonValueKind.Number && pair.Value.TryGetInt32(out var n) && n != 0);
 
-                    _runtime.SetVPin(address, active);
+                    _runtime.SetVPin(address, active, restored: true);
                 }
             }
 
@@ -93,7 +93,8 @@ public sealed class RuntimeStateStore
                     {
                         _runtime.SetVPin(
                             vp,
-                            value.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.True);
+                            value.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.True,
+                            restored: true);
                     }
 
                 }

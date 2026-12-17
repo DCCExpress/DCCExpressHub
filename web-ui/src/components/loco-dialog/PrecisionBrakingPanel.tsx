@@ -1,13 +1,87 @@
+import locoI18n from "i18next";
 import { Alert, Badge, Button, Card, Checkbox, Group, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { IconX } from "@tabler/icons-react";
+import AppModal from "@/components/common/AppModal";
 import type { Loco } from "@domain/types";
 import PrecisionBrakingRouteSelector, { type BrakingRouteSelection } from "./PrecisionBrakingRouteSelector";
-import PrecisionBrakingDiagram from "./PrecisionBrakingDiagram";
+import PrecisionBrakingDiagram, { CurrentStopDiagram } from "./PrecisionBrakingDiagram";
 
-type Point = { dccStep: number; direction: string; millimetersPerSecond: number; estimatedStoppingDistanceMm: number; samples: number; baselineStoppingDistanceMm?: number | null };
-type State = { status: string; error: string | null; locoId: string | null; locoAddress: number | null; sensorAddress: number | null; direction: string | null; speedStep: number | null; speedMmPerSecond: number | null; targetDistanceMm: number | null; actualDistanceMm: number | null; profile: Point[]; commandedRampSeconds?: number };
+type Point = { dccStep: number; direction: string; millimetersPerSecond: number; samples: number; baselineStoppingDistanceMm?: number | null; estimatedDecelerationMmS2?: number | null; lastTargetMm?: number | null; lastErrorMm?: number; nextHold?: { seconds: number; reason: string } | null };
+
+function directionLabel(direction: string | null) {
+  return direction === "forward" ? locoI18n.t("locoEditor.forward") : direction === "reverse" ? locoI18n.t("locoEditor.reverse") : "—";
+}
+
+function StopError({ error, target }: { error: number | null | undefined; target: number | null | undefined }) {
+  if (error == null) return <>—</>;
+  const deviation = Math.abs(error);
+  const rating = deviation <= 10 ? locoI18n.t("locoEditor.excellent") : deviation <= 20 ? locoI18n.t("locoEditor.good") : locoI18n.t("locoEditor.outside");
+  return <Group gap={4}>
+    <Text size="sm">{error.toFixed(1)} mm{target != null && target > 0 && ` (${(100 * deviation / target).toFixed(1)}%)`}</Text>
+    <Badge color={deviation <= 20 ? "green" : "orange"} size="sm">{rating}</Badge>
+  </Group>;
+}
+type State = { targetBlockId?: number; targetBlockName?: string; targetBlockLengthMm?: number; status: string; error: string | null; locoId: string | null; locoAddress: number | null; sensorAddress: number | null; direction: string | null; speedStep: number | null; speedMmPerSecond: number | null; targetDistanceMm: number | null; actualDistanceMm: number | null; profile: Point[]; commandedRampSeconds?: number; holdReason?: string; reedMode?: boolean };
+function MeasurementComparison({ state, front }: { state: State; front: number | null }) {
+  const target = state.targetDistanceMm;
+  const speed = state.speedMmPerSecond;
+  const hold = state.commandedRampSeconds;
+  const error = front != null && target != null ? front - target : null;
+  const base = front != null && speed != null && hold != null ? front - speed * hold : null;
+  const next = base != null && base >= 0 && target != null && speed != null && speed > 0
+    ? Math.max(0, (target - base) / speed) : null;
+  const previous = state.profile.find(p => p.dccStep === state.speedStep && p.direction === state.direction);
+  const decel = hold === 0
+    ? front != null && speed != null ? -(speed ** 2) / (2 * front) : null
+    : previous?.estimatedDecelerationMmS2;
+
+  return <Table.ScrollContainer minWidth={790}>
+    <Table striped verticalSpacing="xs">
+      <Table.Thead><Table.Tr>
+        <Table.Th>{locoI18n.t("locoEditor.direction_dcc")} {state.speedStep}</Table.Th><Table.Th>mm/s</Table.Th>
+        <Table.Th>{locoI18n.t("locoEditor.target_mm")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.front_mm")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.error")}</Table.Th>
+        <Table.Th>{locoI18n.t("locoEditor.est_decel_mm_s")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.next_hold")}</Table.Th>
+      </Table.Tr></Table.Thead>
+      <Table.Tbody>
+        {["forward", "reverse"].map(direction => {
+          const point = state.profile.find(p => p.direction === direction && p.dccStep === state.speedStep);
+          const measured = point?.lastTargetMm != null && point.lastErrorMm != null
+            ? point.lastTargetMm + point.lastErrorMm : null;
+          return <Table.Tr key={direction}>
+            <Table.Td>{directionLabel(direction)} · {point ? "#" + point.samples : "—"}</Table.Td>
+            {point ? <>
+              <Table.Td>{point.millimetersPerSecond.toFixed(1)}</Table.Td>
+              <Table.Td>{point.lastTargetMm?.toFixed(1) ?? "—"}</Table.Td>
+              <Table.Td>{measured?.toFixed(1) ?? "—"}</Table.Td>
+              <Table.Td><StopError error={point.lastErrorMm} target={point.lastTargetMm} /></Table.Td>
+              <Table.Td>{point.estimatedDecelerationMmS2?.toFixed(2) ?? "—"}</Table.Td>
+              <Table.Td>{point.nextHold ? point.nextHold.seconds.toFixed(3) + " s" : "—"}</Table.Td>
+            </> : <Table.Td colSpan={6}>{locoI18n.t("locoEditor.no_recorded_measurement_yet")}</Table.Td>}
+          </Table.Tr>;
+        })}
+        <Table.Tr bg="var(--mantine-color-blue-light)">
+          <Table.Td><Text fw={700} size="sm">{directionLabel(state.direction)} {locoI18n.t("locoEditor.preview")}</Text></Table.Td>
+          <Table.Td>{speed?.toFixed(1) ?? "—"}</Table.Td>
+          <Table.Td>{target?.toFixed(1) ?? "—"}</Table.Td>
+          <Table.Td>{front?.toFixed(1) ?? "—"}</Table.Td>
+          <Table.Td><StopError error={error} target={target} /></Table.Td>
+          <Table.Td>{decel?.toFixed(2) ?? "—"}</Table.Td>
+          <Table.Td>{next != null ? next.toFixed(3) + " s" : "—"}</Table.Td>
+        </Table.Tr>
+      </Table.Tbody>
+    </Table>
+  </Table.ScrollContainer>;
+}
+
+const holdNotes: Record<string, string> = {
+  get missing_input() { return locoI18n.t("locoEditor.speed_could_not_be_measured_stop_the"); },
+  get speed_changed() { return locoI18n.t("locoEditor.approach_speed_changed_by_more_than_5"); },
+  get inconsistent() { return locoI18n.t("locoEditor.the_measured_position_is_shorter_than_the"); },
+  get too_fast() { return locoI18n.t("locoEditor.an_immediate_stop_overshoots_the_target_reduce"); },
+  get invalid_duration() { return locoI18n.t("locoEditor.the_calculated_delay_cannot_be_timed_check"); },
+  get invalid_geometry() { return locoI18n.t("locoEditor.the_target_would_exceed_the_available_block"); },
+};
 type SavedProfile = { validated: boolean; updatedAt: string | null; samples: number; rawSamples?: number; profile: Point[] };
 
 
@@ -22,7 +96,7 @@ async function request(path: string, data?: unknown): Promise<State> {
   }
   const response = await fetch("/api/precision-braking" + path, init);
   const value = await response.json();
-  if (!response.ok || value.ok === false) throw new Error(value.message ?? "Precision braking request failed");
+  if (!response.ok || value.ok === false) throw new Error(value.message ?? locoI18n.t("locoEditor.precision_braking_request_failed"));
   return value as State;
 }
 
@@ -35,7 +109,7 @@ async function loadSavedProfile(locoId: string): Promise<SavedProfile> {
   });
   const result = await response.json();
   if (!response.ok || result.ok === false)
-    throw new Error(result.message ?? "Could not load saved braking profile");
+    throw new Error(result.message ?? locoI18n.t("locoEditor.could_not_load_saved_braking_profile"));
   return result as SavedProfile;
 }
 
@@ -72,6 +146,7 @@ export default function PrecisionBrakingPanel({
   const [distance, setDistance] = useState<number | string>(200);
   const [measuredOverlap, setMeasuredOverlap] = useState<number | string>("");
   const [confirmed, setConfirmed] = useState(false);
+  const [useTiming, setUseTiming] = useState(false);
   // Braking trial UI preferences are local to this browser and locomotive.
   // They do not change decoder CVs, speed calibration or saved trial data.
   const prefsKey = `dcc-express-hub:precision-braking:${loco.id}`;
@@ -109,9 +184,10 @@ export default function PrecisionBrakingPanel({
     setBusy(true); setError("");
     try {
       setState(await request(path, data));
+      if (path === "/measure" || path === "/start") setMeasuredOverlap("");
       // New training invalidates the approved profile; OK persists it.
       // Refresh from the disk-backed endpoint after either transition.
-      if (path === "/start" || path === "/abort" ||
+      if (path === "/start" || path === "/abort" || path === "/approve" ||
           (path === "/measure" && !!(data as { approve?: boolean } | undefined)?.approve)) {
         setSavedProfile(null);
         setSavedLoading(true);
@@ -132,8 +208,9 @@ export default function PrecisionBrakingPanel({
   };
 
   const active = state?.locoId === loco.id &&
-    ["preparing", "armed", "braking", "measure", "saving", "return_preparing", "returning"].includes(state.status);
-  const other = state && ["preparing", "armed", "braking", "measure", "saving", "return_preparing", "returning"].includes(state.status) && state.locoId !== loco.id;
+    ["preparing", "armed", "braking", "measure", "recorded", "saving", "return_preparing", "returning"].includes(state.status);
+  const other = state && ["preparing", "armed", "braking", "measure", "recorded", "saving", "return_preparing", "returning"].includes(state.status) && state.locoId !== loco.id;
+  const recorded = active && state?.status === "recorded";
   const trainLength = (loco.locomotiveLengthMm ?? loco.length) + (loco.wagonsLengthMm ?? 0);
   const blockLength = selectedRoute?.blockLengthMm ?? 0;
   const desiredFrontGap = Number(distance);
@@ -145,31 +222,40 @@ export default function PrecisionBrakingPanel({
     length - desiredFrontGap >= trainLength &&
     length - desiredFrontGap >= 10 && length - desiredFrontGap <= 10000;
   const startBlockers: string[] = [];
-  if (!confirmed) startBlockers.push("Confirm that the test track is isolated and supervised.");
-  const sensorDistanceMm = loco.precisionBraking?.sensorDistanceMm ?? loco.calibration?.routeLengthMm ?? 0;
-  if (!Number.isFinite(sensorDistanceMm) || sensorDistanceMm <= 0)
-    startBlockers.push("Enter the physical start OFF → destination ON sensor distance.");
-  if (!selectedRoute) startBlockers.push("Select a valid A–C braking route (including its return route).");
+  if (!confirmed) startBlockers.push(locoI18n.t("locoEditor.confirm_that_the_test_track_is_isolated"));
+  if (state?.reedMode) startBlockers.push(locoI18n.t("locoEditor.reed"));
+  const calibrated = loco.calibration;
+  const hasSpeedPair = ["forward", "reverse"].includes(calibrated?.routeRef?.direction ?? "") &&
+    ["outbound", "return"].every(direction => calibrated?.results?.filter(row =>
+      row.direction === direction && row.speedStep === Number(speedStep) &&
+      row.elapsedMs > 0 && Number.isFinite(row.millimetersPerSecond) && row.millimetersPerSecond > 0).length === 1);
+  const useSpeedCalibration = hasSpeedPair && !useTiming;
+  const sensorDistanceMm = useSpeedCalibration ? 0 : loco.precisionBraking?.sensorDistanceMm ?? 0;
+  if (!useSpeedCalibration && (!Number.isFinite(sensorDistanceMm) || sensorDistanceMm <= 0))
+    startBlockers.push(locoI18n.t("locoEditor.enter_the_travel_distance_between_the_two"));
+  if (!selectedRoute) startBlockers.push(locoI18n.t("locoEditor.routeRequired"));
   if (selectedRoute && !fitsDestination(sourceBlockLength))
-    startBlockers.push(`Block A: ${sourceBlockLength || "unknown"} mm. Train ${trainLength} mm + front clearance ${desiredFrontGap} mm does not fit (or the block length is missing).`);
+    startBlockers.push(t("locoEditor.fit", {block: "A", length: sourceBlockLength || "—", train: trainLength, gap: desiredFrontGap}));
   if (selectedRoute && !fitsDestination(blockLength))
-    startBlockers.push(`Block C: ${blockLength || "unknown"} mm. Train ${trainLength} mm + front clearance ${desiredFrontGap} mm does not fit (or the block length is missing).`);
+    startBlockers.push(t("locoEditor.fit", {block: "C", length: blockLength || "—", train: trainLength, gap: desiredFrontGap}));
   if (!Number.isInteger(Number(speedStep)) || Number(speedStep) < 1 || Number(speedStep) > 126)
-    startBlockers.push("Approach speed must be a DCC step between 1 and 126.");
-  if (other) startBlockers.push("Another locomotive has an active braking trial.");
-  if (active) startBlockers.push("This locomotive already has an active braking trial.");
-  if (busy) startBlockers.push("A braking request is being processed.");
-  const arrivingAtA = state?.locoId === loco.id && !!selectedRoute &&
-    state.direction !== null && state.direction !== undefined &&
-    state.direction !== selectedRoute.routeRef.direction;
-  const measuredBlockLength = arrivingAtA ? sourceBlockLength : blockLength;
+    startBlockers.push(locoI18n.t("locoEditor.approach_speed_must_be_a_dcc_step"));
+  if (other) startBlockers.push(locoI18n.t("locoEditor.another_locomotive_has_an_active_braking_trial"));
+  if (active) startBlockers.push(locoI18n.t("locoEditor.this_locomotive_already_has_an_active_braking"));
+  if (busy) startBlockers.push(locoI18n.t("locoEditor.a_braking_request_is_being_processed"));
+  const targetEndpoint = state?.targetBlockId === selectedRoute?.routeRef.fromBlockId
+    ? selectedRoute?.fromName : state?.targetBlockId === selectedRoute?.routeRef.toBlockId
+      ? selectedRoute?.toName : undefined;
+  const targetName = state?.targetBlockName?.trim() || targetEndpoint?.trim() || "—";
+  const measuredBlockLength = state?.targetBlockLengthMm ?? 0;
   // The single measurement is the train FRONT's positive penetration into the destination block.
   const frontPosition = measuredOverlap === "" ? NaN : Number(measuredOverlap);
   const rearPosition = frontPosition - trainLength;
   const frontGap = measuredBlockLength - frontPosition;
   const rearGap = rearPosition;
   const measurementConsistent = measuredBlockLength > 0 && trainLength > 0 &&
-    Number.isFinite(frontPosition) && frontPosition > 0 && frontPosition <= 20000;
+    Number.isFinite(frontPosition) && frontPosition > 0 && frontPosition <= 20000 &&
+    (state?.speedMmPerSecond ?? 0) > 0;
   // Display persisted history, or show the previous in-memory session
   // if this Hub process still holds samples that were never approved.
   const showingTraining = active && state?.locoId === loco.id;
@@ -184,24 +270,19 @@ export default function PrecisionBrakingPanel({
       <Button component="a" variant="subtle" size="xs"
         href="https://github.com/DCCExpress/DCCExpressHub/blob/alpha3/docs/precision-braking-decoder-hu.md"
         target="_blank" rel="noopener noreferrer">
-        Fékezési CV beállítási útmutató ↗
-      </Button>
+        {locoI18n.t("locoEditor.f_kez_si_cv_be_ll_t")} </Button>
     </Group>
-    <Alert color="orange" title="Isolated test track only">
-      Trials issue physical locomotive speed commands directly. They do not reserve routes,
-      check turnout locks or replace Dispatcher safety. Use only on a clear, physically isolated test track.
-      Select the braking route; its destination-block sensor is the reference.
-      Position the locomotive in the selected route's start block. Keep an emergency stop available.
-    </Alert>
+    <Alert color="orange" title={locoI18n.t("locoEditor.isolated_test_track_only")}>
+      {locoI18n.t("locoEditor.trials_issue_physical_locomotive_speed_commands_directly")}</Alert>
     <Card withBorder p="md">
       <Stack gap="sm">
         <Group justify="space-between">
-          <Text fw={700}>Precision Braking trial</Text>
-          <Badge color={active ? "orange" : "gray"}>{state?.status ?? "offline"}</Badge>
+          <Text fw={700}>{locoI18n.t("locoEditor.precision_braking_trial")}</Text>
+          <Badge color={active ? "orange" : "gray"}>{t("locoEditor." + (state?.status ?? "offline"), { defaultValue: state?.status ?? "—" })}</Badge>
         </Group>
-        {other && <Alert color="orange">Another locomotive is being calibrated.</Alert>}
+        {other && <Alert color="orange">{locoI18n.t("locoEditor.another_locomotive_is_being_calibrated")}</Alert>}
         <Group justify="flex-end">
-          <Select label="Scale" w={160} value={scale}
+          <Select label={locoI18n.t("locoEditor.scale")} w={160} value={scale}
             data={[{ value: "H0", label: "H0 (1:87)" }, { value: "TT", label: "TT (1:120)" }, { value: "N", label: "N (1:160)" }]}
             onChange={value => {
               if (value === "H0" || value === "TT" || value === "N") {
@@ -231,16 +312,20 @@ export default function PrecisionBrakingPanel({
               });
             }
           }} />
-        <NumberInput
-          label="Distance between start and destination sensors (mm)"
-          description="Physical distance from start sensor OFF to destination sensor ON. Precision Braking measures approach speed directly; no separate speed calibration is required."
+        {hasSpeedPair && <Checkbox label={locoI18n.t("locoEditor.use_saved_speed_calibration_for_both_directions")}
+          description={locoI18n.t("locoEditor.recommended_for_adjacent_occupied_sections_make_sure")}
+          checked={useSpeedCalibration} disabled={!!active || !!other || busy}
+          onChange={event => setUseTiming(!event.currentTarget.checked)} />}
+        {!useSpeedCalibration && <NumberInput
+          label={locoI18n.t("locoEditor.travel_from_start_off_to_destination_on")}
+          description={locoI18n.t("locoEditor.use_only_if_the_start_section_clears")}
           min={1}
           max={100000}
-          value={loco.precisionBraking?.sensorDistanceMm ?? loco.calibration?.routeLengthMm ?? 1000}
+          value={sensorDistanceMm || ""}
           disabled={!!active || !!other || busy}
           onChange={value => {
             const sensorDistanceMm = Number(value);
-            if (!Number.isFinite(sensorDistanceMm) || sensorDistanceMm <= 0) return;
+            if (!Number.isFinite(sensorDistanceMm) || sensorDistanceMm < 0) return;
             onPatch({
               precisionBraking: {
                 ...loco.precisionBraking,
@@ -249,103 +334,120 @@ export default function PrecisionBrakingPanel({
               },
             });
           }}
-        />
+        />}
         <NumberInput label={t("ui.movementCruiseSpeed")} value={speedStep}
           onChange={v => { setSpeedStep(v); savePreference("speedStep", v); }}
           min={1} max={126} disabled={!!active} />
-        <Text size="xs">A block: {sourceBlockLength || "—"} mm · C block: {blockLength || "—"} mm · Train: {trainLength} mm</Text>
-        <NumberInput label="Desired front clearance to block end (mm)" value={distance}
+        <Text size="xs">{locoI18n.t("locoEditor.a_block")} {sourceBlockLength || "—"} {locoI18n.t("locoEditor.mm_c_block")} {blockLength || "—"} {locoI18n.t("locoEditor.mm_train")} {trainLength} mm</Text>
+        <NumberInput label={locoI18n.t("locoEditor.desired_front_clearance_to_block_end_mm")} value={distance}
           onChange={v => { setDistance(v); savePreference("distance", v); }}
           min={0} max={10000} disabled={!!active} />
-        {selectedRoute && fitsDestination(sourceBlockLength) && fitsDestination(blockLength) && <Text size="xs" c="dimmed">The backend detects whether the locomotive is in A or C, selects the corresponding travel direction and learned braking curve, and measures toward the opposite block.</Text>}
+        {selectedRoute && fitsDestination(sourceBlockLength) && fitsDestination(blockLength) && <Text size="xs" c="dimmed">{locoI18n.t("locoEditor.the_backend_detects_whether_the_locomotive_is")}</Text>}
         <Checkbox checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)}
-          label="I confirm the track is physically isolated, clear and supervised." disabled={!!active} />
-        {startBlockers.length > 0 && <Alert color="orange" title="Why Start Trial is disabled">
+          label={locoI18n.t("locoEditor.i_confirm_the_track_is_physically_isolated")} disabled={!!active} />
+        {!active && startBlockers.length > 0 && <Alert color="orange" title={locoI18n.t("locoEditor.why_start_trial_is_disabled")}>
           <Stack gap={4}>
             {startBlockers.map(reason => <Text size="sm" key={reason}>• {reason}</Text>)}
           </Stack>
         </Alert>}
         <Group>
-          <Button disabled={startBlockers.length > 0}
+          {!active && <Button disabled={startBlockers.length > 0}
             loading={busy} onClick={() => void action("/start", {
               locoId: loco.id, locoAddress: loco.address, routeRef: selectedRoute?.routeRef,
               speedStep: Number(speedStep), returnSpeedStep: Number(speedStep),
               targetDistanceMm: targetDistance,
               targetFrontClearanceMm: desiredFrontGap,
-              sensorDistanceMm,
+              sensorDistanceMm, useSpeedCalibration,
               isolatedTestTrackConfirmed: confirmed,
-            })}>Start trial</Button>
-          <Button color="orange" variant="outline" disabled={busy || !active}
-            onClick={() => void action("/stop")}>Stop (speed 0)</Button>
-          <Button color="green" disabled={busy || !measurementConsistent || state?.status !== "measure" || state?.locoId !== loco.id}
-            onClick={() => void action("/measure", { actualDistanceMm: frontPosition, frontFromSensorMm: frontPosition, approve: true })}>OK — approve measured braking</Button>
-          <Button color="red" variant="outline" leftSection={<IconX size={16} />} disabled={busy || (!active && state?.status !== "stopped")}
-            onClick={() => void action("/abort")}>Abort — discard training</Button>
+            })}>{locoI18n.t("locoEditor.start_trial")}</Button>}
+          {recorded && <Button disabled={busy} onClick={() => void action("/continue")}>{locoI18n.t("locoEditor.continue_trial")}</Button>}
+          {active && <>
+            <Button color="green" disabled={busy || !recorded} onClick={() => void action("/approve")}>{locoI18n.t("locoEditor.finish")}</Button>
+            <Button color="red" variant="outline" disabled={busy} onClick={() => void action("/abort")}>{locoI18n.t("locoEditor.abort")}</Button>
+          </>}
           <Button color="red" onClick={() => void action("/estop")}>E-STOP</Button>
         </Group>
-        {active && <Text size="sm">Reference sensor: {state?.sensorAddress} ·
-          Approach: {state?.speedMmPerSecond?.toFixed(1) ?? "—"} mm/s ({state?.speedMmPerSecond != null ? realSpeedKmh(state.speedMmPerSecond).toFixed(1) : "—"} km/h) ·
-          Target: {state?.targetDistanceMm} mm · Hold before speed 0: {state?.commandedRampSeconds?.toFixed(2) ?? "—"} s</Text>}
+        {active && <Text size="sm">{locoI18n.t("locoEditor.reference_sensor")} {state?.sensorAddress} {locoI18n.t("locoEditor.approach")} {state?.speedMmPerSecond?.toFixed(1) ?? "—"} mm/s ({state?.speedMmPerSecond != null ? realSpeedKmh(state.speedMmPerSecond).toFixed(1) : "—"} {locoI18n.t("locoEditor.km_h_target")} {state?.targetDistanceMm} {locoI18n.t("locoEditor.mm_hold_before_speed_0")} {state?.commandedRampSeconds?.toFixed(3) ?? "—"} s</Text>}
+        {active && state?.holdReason && holdNotes[state.holdReason] &&
+          <Alert color="orange">{holdNotes[state.holdReason]}</Alert>}
         {state?.status === "preparing" && active &&
-          <Alert color="blue">Validating selected route, locomotive and turnout positions…</Alert>}
-        {state?.status === "armed" && active && <Alert color="blue">Locomotive moving. Braking begins on sensor ON.</Alert>}
-        {state?.status === "braking" && active && <Alert color="blue">Applying braking ramp. Do not measure yet.</Alert>}
-        {state?.status === "measure" && active && <>
-          <Alert color="blue">{t("precisionBrakingMeasurement.measureHelp")}</Alert>
+          <Alert color="blue">{locoI18n.t("locoEditor.validating_selected_route_locomotive_and_turnout_positions")}</Alert>}
+        {state?.status === "armed" && active && <Alert color="blue">{locoI18n.t("locoEditor.locomotive_moving_braking_begins_on_sensor_on")}</Alert>}
+        {state?.status === "braking" && active && <Alert color="blue">{locoI18n.t("locoEditor.waiting_to_send_speed_0_do_not")}</Alert>}
+        {recorded && <Alert color="blue">{locoI18n.t("locoEditor.measurement_recorded_continue_trial_starts_the_return")}</Alert>}
+        {state?.status === "measure" && active && <AppModal opened onClose={() => {}}
+          withCloseButton={false} closeOnEscape={false} closeOnClickOutside={false}
+          title={[t("locoEditor.precision_braking_trial"), directionLabel(state.direction), targetName, state.targetDistanceMm + " mm"].join(" · ")} size="64rem" centered>
+          <Stack gap="sm">
+          <CurrentStopDiagram blockName={targetName} reverse={state.direction === "reverse"}
+            mode={loco.trainConsistMode ?? "pull"} wagons={loco.trainConsistMode === "push" || (loco.wagonsLengthMm ?? 0) > 0}
+            distance={measurementConsistent ? frontPosition : null} />
+          <Text size="sm">{locoI18n.t("locoEditor.ok_records_this_stop_and_waits_ok")}</Text>
+          {state.holdReason && holdNotes[state.holdReason] && <Alert color="orange">{holdNotes[state.holdReason]}</Alert>}
+          {error && <Alert color="red">{error}</Alert>}
           <NumberInput label={t("precisionBrakingMeasurement.distance")}
             description={t("precisionBrakingMeasurement.fieldHint")} min={1} max={20000}
-            value={measuredOverlap} onChange={setMeasuredOverlap} />
+            data-autofocus value={measuredOverlap} onChange={setMeasuredOverlap} />
+          <MeasurementComparison state={state} front={measurementConsistent ? frontPosition : null} />
           {measurementConsistent && <Text size="xs" c="dimmed">{t("precisionBrakingMeasurement.positionReport", {rear: rearPosition.toFixed(1), front: frontPosition.toFixed(1), clearance: frontGap.toFixed(1)})}</Text>}
           {measurementConsistent && rearGap < 0 && <Alert color="orange">{t("precisionBrakingMeasurement.rearOutside", {distance: Math.abs(rearGap).toFixed(1)})}</Alert>}
           {measurementConsistent && frontGap < 0 && <Alert color="orange">{t("precisionBrakingMeasurement.frontOutside", {distance: Math.abs(frontGap).toFixed(1)})}</Alert>}
-          <Button loading={busy} disabled={busy || !measurementConsistent}
-            onClick={() => void action("/measure", {actualDistanceMm: frontPosition, frontFromSensorMm: frontPosition})}>Save measurement — continue training</Button>
-        </>}
+          <Group>
+            <Button disabled={busy || !measurementConsistent} onClick={() => void action("/measure", { actualDistanceMm: frontPosition })}>OK</Button>
+            <Button color="green" disabled={busy || !measurementConsistent} onClick={() => void action("/measure", { actualDistanceMm: frontPosition, approve: true })}>{locoI18n.t("locoEditor.ok_approved")}</Button>
+            <Button color="red" variant="outline" disabled={busy} onClick={() => void action("/abort")}>{locoI18n.t("locoEditor.abort")}</Button>
+            <Button color="red" onClick={() => void action("/estop")}>E-STOP</Button>
+          </Group>
+          </Stack>
+        </AppModal>}
         {active && state?.status === "return_preparing" &&
-          <Alert color="blue">Measurement saved. Setting and checking turnouts for the return trip.</Alert>}
+          <Alert color="blue">{locoI18n.t("locoEditor.measurement_saved_setting_and_checking_turnouts_for")}</Alert>}
         {active && state?.status === "returning" &&
-          <Alert color="blue">Returning toward the starting block. The entry sensor starts adaptive braking; after stopping, measure how far the train front entered the block again.</Alert>}
+          <Alert color="blue">{locoI18n.t("locoEditor.returning_toward_the_starting_block_the_entry")}</Alert>}
         {state?.status === "completed" && state.locoId === loco.id &&
-          <Alert color="green">Operator approved braking profile is saved.</Alert>}
+          <Alert color="green">{locoI18n.t("locoEditor.operator_approved_braking_profile_is_saved")}</Alert>}
         {(error || state?.error) && <Alert color="red">{error || state?.error}</Alert>}
       </Stack>
     </Card>
     <Card withBorder p="md">
       <Group justify="space-between" mb="sm">
-        <Text fw={700}>Adaptive stopping profile</Text>
+        <Text fw={700}>{locoI18n.t("locoEditor.adaptive_stopping_profile")}</Text>
         {showingTraining
-          ? <Badge color="orange">Training — not approved</Badge>
+          ? <Badge color="orange">{locoI18n.t("locoEditor.training_not_approved")}</Badge>
           : savedProfile?.validated
-            ? <Badge color="green">Validated · {savedProfile.samples} trials</Badge>
+            ? <Badge color="green">{locoI18n.t("locoEditor.validated")} {savedProfile.samples} {locoI18n.t("locoEditor.trials")}</Badge>
             : savedProfile && savedProfile.samples > 0
-              ? <Badge color="orange">Stored measurements · not validated</Badge>
+              ? <Badge color="orange">{locoI18n.t("locoEditor.stored_measurements_not_validated")}</Badge>
               : sessionPreview
-                ? <Badge color="orange">Previous session · not saved</Badge>
+                ? <Badge color="orange">{locoI18n.t("locoEditor.previous_session_not_saved")}</Badge>
                 : null}
       </Group>
-      <Text size="xs" c="dimmed" mb="sm">Base stop (0) is the measured stopping distance when speed 0 is commanded immediately at the sensor; it is shown separately for each speed and direction. Adaptive stop is the learned result. Deceleration is estimated as −v²/(2s) from the immediate speed-zero baseline; it is unavailable without that measurement. Not applied to normal Movement runs.</Text>
-      {savedError && !showingTraining && <Alert color="red">Cannot load saved stopping profile: {savedError}</Alert>}
-      {savedLoading && !showingTraining && <Text size="sm" c="dimmed">Loading saved stopping profile…</Text>}
+      <Text size="xs" c="dimmed" mb="sm">{locoI18n.t("locoEditor.base_front_is_the_position_after_an")}</Text>
+      {savedError && !showingTraining && <Alert color="red">{locoI18n.t("locoEditor.cannot_load_saved_stopping_profile")} {savedError}</Alert>}
+      {savedLoading && !showingTraining && <Text size="sm" c="dimmed">{locoI18n.t("locoEditor.loading_saved_stopping_profile")}</Text>}
       {!savedLoading && !savedError && !showingTraining && !sessionPreview && savedProfile && !savedProfile.validated &&
         (savedProfile.samples > 0
-          ? <Alert color="orange">These measurements exist on disk, but were never approved with OK. They are shown for reference only and cannot be used for automatic braking.</Alert>
+          ? <Alert color="orange">{locoI18n.t("locoEditor.these_measurements_exist_on_disk_but_were")}</Alert>
           : (savedProfile.rawSamples ?? 0) > 0
-            ? <Alert color="orange">There are {savedProfile.rawSamples} saved measurements, but they cannot be interpreted as valid braking samples. The original data is preserved.</Alert>
-            : <Text c="dimmed" size="sm">No stored braking measurements found for this locomotive. An unfinished training session was not saved as an approved profile.</Text>)}
-      {sessionPreview && <Alert color="orange">The previous trial measurements still exist in this running Hub, but were not approved with OK or saved as a validated profile. Do not start another training session if you want to inspect these values.</Alert>}
-      {showingTraining && !displayedProfile.length && <Text c="dimmed" size="sm">No training measurements yet.</Text>}
+            ? <Alert color="orange">{locoI18n.t("locoEditor.there_are")} {savedProfile.rawSamples} {locoI18n.t("locoEditor.saved_measurements_but_they_cannot_be_interpreted")}</Alert>
+            : <Text c="dimmed" size="sm">{locoI18n.t("locoEditor.no_stored_braking_measurements_found_for_this")}</Text>)}
+      {sessionPreview && <Alert color="orange">{locoI18n.t("locoEditor.the_previous_trial_measurements_still_exist_in")}</Alert>}
+      {showingTraining && !displayedProfile.length && <Text c="dimmed" size="sm">{locoI18n.t("locoEditor.no_training_measurements_yet")}</Text>}
       {displayedProfile.length > 0 &&
-        <Table striped><Table.Thead><Table.Tr><Table.Th>Direction</Table.Th><Table.Th>DCC</Table.Th><Table.Th>mm/s</Table.Th><Table.Th>Real speed (km/h)</Table.Th><Table.Th>Deceleration (mm/s²)</Table.Th><Table.Th>Base stop (0) mm</Table.Th><Table.Th>Adaptive stop mm</Table.Th><Table.Th>Trials</Table.Th></Table.Tr></Table.Thead>
+        <Table.ScrollContainer minWidth={750}>
+        <Table striped><Table.Thead><Table.Tr><Table.Th>{locoI18n.t("locoEditor.direction")}</Table.Th><Table.Th>DCC</Table.Th><Table.Th>mm/s</Table.Th><Table.Th>{locoI18n.t("locoEditor.real_speed_km_h")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.base_front_mm")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.est_decel_mm_s_alt")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.last_error")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.next_hold")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.trials_alt")}</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>{displayedProfile.map(point => <Table.Tr key={point.direction + point.dccStep}>
-            <Table.Td>{point.direction}</Table.Td><Table.Td>{point.dccStep}</Table.Td>
+            <Table.Td>{directionLabel(point.direction)}</Table.Td><Table.Td>{point.dccStep}</Table.Td>
             <Table.Td>{point.millimetersPerSecond.toFixed(1)}</Table.Td>
             <Table.Td>{realSpeedKmh(point.millimetersPerSecond).toFixed(1)}</Table.Td>
-            <Table.Td>{point.baselineStoppingDistanceMm != null && point.baselineStoppingDistanceMm > 0
-              ? (-(point.millimetersPerSecond * point.millimetersPerSecond) / (2 * point.baselineStoppingDistanceMm)).toFixed(2)
-              : "—"}</Table.Td>
             <Table.Td>{point.baselineStoppingDistanceMm != null ? point.baselineStoppingDistanceMm.toFixed(1) : "—"}</Table.Td>
-            <Table.Td>{point.estimatedStoppingDistanceMm.toFixed(1)}</Table.Td>
-            <Table.Td>{point.samples}</Table.Td></Table.Tr>)}</Table.Tbody></Table>}
+            <Table.Td>{point.estimatedDecelerationMmS2?.toFixed(2) ?? "—"}</Table.Td>
+            <Table.Td><StopError error={point.lastErrorMm} target={point.lastTargetMm} /></Table.Td>
+            <Table.Td>{point.nextHold ? point.nextHold.seconds.toFixed(3) + " s" : "—"}</Table.Td>
+            <Table.Td>{point.samples}</Table.Td></Table.Tr>)}</Table.Tbody></Table>
+        </Table.ScrollContainer>}
+      {displayedProfile.map(point => point.nextHold && holdNotes[point.nextHold.reason] &&
+        <Alert key={point.direction + point.dccStep} color="orange">{directionLabel(point.direction)} · DCC {point.dccStep} · {holdNotes[point.nextHold.reason]}</Alert>)}
     </Card>
   </Stack>;
 }

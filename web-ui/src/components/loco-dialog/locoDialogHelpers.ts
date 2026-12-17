@@ -87,7 +87,7 @@ export const getActionSummary = (action: LocoAction): string => {
     case "momentaryFunction":
       return `F${action.functionNumber} pulse ${action.ms} ms`;
     case "playAudio":
-      return action.fileName ? `Audio ${action.fileName}` : "Audio";
+      return action.fileName ? `Audio ${action.fileName}` : i18next.t("locoEditor.audio");
     case "wait":
       return `Wait ${action.ms} ms`;
   }

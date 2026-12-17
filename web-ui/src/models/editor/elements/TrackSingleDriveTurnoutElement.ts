@@ -8,6 +8,7 @@ import { Point } from "../../../domain/Rect";
 import { drawTextWithRoundedBackground } from "../../../graphics";
 import { TURNOUT_OUTPUT_MODE_OPTIONS, sendTurnoutOutput } from "../../../services/layoutOutput";
 import {
+  canReuseTurnoutLock,
   isSwitchManModeEnabled,
   operateSwitchManTurnouts,
 } from "../../../services/switchManModeRuntime";
@@ -89,8 +90,10 @@ export abstract class TrackSingleDriveTurnoutElement extends TrackElement {
     if (!this.enabled) return;
 
     if (this.locked) {
-      showNotification({ color: "orange", title: i18next.t("ui.turnoutLocked"), message: i18next.t("ui.turnoutLockedMessage", { value1: this.turnoutAddress }) });
-      return;
+      if (!canReuseTurnoutLock(this.turnoutAddress)) {
+        showNotification({ color: "orange", title: i18next.t("ui.turnoutLocked"), message: i18next.t("ui.turnoutLockedMessage", { value1: this.turnoutAddress }) });
+        return;
+      }
     }
 
     const nextPhysicalValue = !this.turnoutClosed;

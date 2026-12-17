@@ -1227,6 +1227,7 @@ export default function LiteLayoutPage({
   ] = useState(0);
   const [tool, setTool] = useState<EditorTool>({ mode: "cursor", elementType: "general" });
   const [editMode, setEditMode] = useState(false);
+  const [cityTransferAvailable, setCityTransferAvailable] = useState(false);
   const [transfer, setTransfer] = useState<BlockTransfer | null>(null);
   const [industryDialogId, setIndustryDialogId] = useState<number | null>(null);
   const [gamePicker,setGamePicker]=useState(false);
@@ -1239,6 +1240,10 @@ export default function LiteLayoutPage({
       persistRuntimeTab("economy",tabletMode);
     }
   },[initialTab,tabletMode]);
+  const canTransferCargo = activeGame === "city" && cityTransferAvailable;
+  useEffect(() => {
+    if (!canTransferCargo) setTransfer(null);
+  }, [canTransferCargo]);
   const puzzle=useShunting(layout,activeGame==="yard" && !editMode);
   const [economyHost, setEconomyHost] = useState<HTMLDivElement | null>(null);
   const [blockSelectionActive, setBlockSelectionActive] = useState(false);
@@ -2469,12 +2474,12 @@ export default function LiteLayoutPage({
         </div>
 
         <GamePicker open={gamePicker} close={()=>setGamePicker(false)} choose={openGame}/>
-        <EconomyPanel transfer={transfer} locos={locos} layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => { setIndustryDialogId(null); setTransfer(null); }} />
+        <EconomyPanel onTransferAvailable={setCityTransferAvailable} transfer={canTransferCargo ? transfer : null} locos={locos} layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => { setIndustryDialogId(null); setTransfer(null); }} />
         <Card withBorder p={4} className="lite-track-card">
           <TrackCanvas
             editMode={editMode}
             onIndustryClick={setIndustryDialogId}
-            onTransfer={(blockId, address) => setTransfer({blockId, address})}
+            onTransfer={canTransferCargo ? (blockId, address) => setTransfer({blockId, address}) : undefined}
             onBlockSelectionChange={setBlockSelectionActive}
             cancelBlockSelectionCounter={cancelBlockSelectionCounter}
             emergencyStopActive={commandCenter.powerInfo?.emergencyStop === true}

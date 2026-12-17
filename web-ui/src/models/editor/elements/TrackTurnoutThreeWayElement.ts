@@ -7,6 +7,7 @@ import { Point } from "../../../domain/Rect";
 import { generateId } from "../../../helpers";
 import { TURNOUT_OUTPUT_MODE_OPTIONS, sendTurnoutOutput } from "../../../services/layoutOutput";
 import {
+  canReuseTurnoutLock,
   isSwitchManModeEnabled,
   operateSwitchManTurnouts,
 } from "../../../services/switchManModeRuntime";
@@ -237,8 +238,10 @@ export class TrackTurnoutThreeWayElement extends TrackMultiMotorTurnoutElement {
   setPositionAndSend(position: Exclude<ThreeWayTurnoutPosition, "invalid">): void {
     if (!this.enabled) return;
     if (this.locked) {
-      showNotification({ color: "orange", title: i18next.t("ui.turnoutLocked"), message: i18next.t("ui.turnoutLockedMessage", { value1: `${this.turnout1Address}, ${this.turnout2Address}` }) });
-      return;
+      if (!canReuseTurnoutLock(this.turnout1Address, this.turnout2Address)) {
+        showNotification({ color: "orange", title: i18next.t("ui.turnoutLocked"), message: i18next.t("ui.turnoutLockedMessage", { value1: `${this.turnout1Address}, ${this.turnout2Address}` }) });
+        return;
+      }
     }
 
     const bits = this.getBitsForPosition(position);

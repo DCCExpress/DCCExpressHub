@@ -62,6 +62,28 @@ public sealed class CityGame
     public int Imported { get; set; }
     public int Exported { get; set; }
 
+    // Apply may change several collections at once (delivery, reset). Keep the
+    // published game untouched until its replacement has been saved.
+    internal CityGame CopyForCommand()
+    {
+        var copy = (CityGame)MemberwiseClone();
+        copy.Cities = Cities.Select(t => new Town
+        {
+            Site = t.Site,
+            Stock = new(t.Stock),
+            Deadlines = new(t.Deadlines),
+            Satisfaction = t.Satisfaction
+        }).ToList();
+        // Commands replace records and wagon arrays, never edit them in place.
+        copy.Loads = [.. Loads];
+        copy.Log = [.. Log];
+        copy.Players = [.. Players];
+        copy.Scores = [.. Scores];
+        copy.Capacities = new(Capacities);
+        copy.Assignments = new(Assignments);
+        return copy;
+    }
+
     public static CitySite[] ReadSites(JsonElement root)
     {
         var elements = root.GetProperty("layers").EnumerateArray()

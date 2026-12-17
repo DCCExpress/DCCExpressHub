@@ -23,7 +23,7 @@ import AppModal from "./common/AppModal";
 import LegacyEconomy from "./EconomyPanel";
 import "./cityPanel.css";
 
-type Props = { transfer: BlockTransfer | null; locos: Loco[]; layout: LayoutView; invalidate: () => void; host: HTMLDivElement | null; industryId: number | null; onCloseIndustry: () => void };
+type Props = { onTransferAvailable: (available: boolean) => void; transfer: BlockTransfer | null; locos: Loco[]; layout: LayoutView; invalidate: () => void; host: HTMLDivElement | null; industryId: number | null; onCloseIndustry: () => void };
 type Command = { action: string; site?: number; target?: number; loco?: number; cargo?: Cargo; quantity?: number };
 const color = { Food: "teal", Goods: "blue", Fuel: "orange", terminal: "violet" };
 const icons = { Food: IconPlant2, Goods: IconPackage, Fuel: IconGasStation, terminal: IconWorld };
@@ -146,6 +146,11 @@ export default function CityPanel(props: Props) {
     setError("");
   },[transfer]);
   const g=snapshot?.game;
+  const transferAvailable = g?.status === "running" && !(old && classic) && error !== "offline";
+  const { onTransferAvailable } = props;
+  useEffect(() => {
+    onTransferAvailable(transferAvailable);
+  }, [onTransferAvailable, transferAvailable]);
   const sites=transfer && g ? transferSites(g.cities,transfer.blockId) : [];
   const transferTown=transfer && g ? chooseTransferSite(sites,g.loads,transfer.address,selected) : undefined;
   const transferSiteId=transferTown?.site.id;

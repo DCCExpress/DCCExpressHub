@@ -299,6 +299,16 @@ public sealed partial class WatsonWebServerService
                 }
             });
 
+        Add(server, WatsonHttpMethod.POST, "/api/precision-braking/continue",
+            async ctx =>
+            {
+                var runtime = Service<PrecisionBrakingRuntime>();
+                var result = runtime.ContinueTraining();
+                await SendAsync(ctx, result.Ok
+                    ? HubApiResponse.Ok(runtime.Snapshot())
+                    : HubApiResponse.Error(409, new { ok = false, message = result.Error }));
+            });
+
         Add(server, WatsonHttpMethod.POST, "/api/precision-braking/approve",
             async ctx =>
             {

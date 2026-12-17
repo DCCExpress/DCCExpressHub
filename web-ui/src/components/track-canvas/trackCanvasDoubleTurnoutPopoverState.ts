@@ -1,3 +1,4 @@
+import type { RouteTurnoutElement } from "../../models/editor/core/LayoutView";
 import type {
   Dispatch,
   SetStateAction,
@@ -16,7 +17,7 @@ export type DoubleTurnoutPopoverStateSetter =
 
 export type MultiMotorTurnout =
   | TrackTurnoutDoubleElement
-  | TrackTurnoutThreeWayElement;
+  | RouteTurnoutElement | TrackTurnoutThreeWayElement;
 
 export function openTrackCanvasDoubleTurnoutPopover(
   setDoubleTurnoutPopover: DoubleTurnoutPopoverStateSetter,

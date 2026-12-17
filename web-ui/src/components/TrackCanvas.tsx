@@ -1,3 +1,5 @@
+import type { RouteTurnoutElement } from "../models/editor/core/LayoutView";
+import { isSwitchManModeEnabled } from "../services/switchManModeRuntime";
 import { wsApi } from "../services/wsApi";
 import { Alert, Button, Group, Stack, Text, useMantineColorScheme } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
@@ -362,7 +364,7 @@ export default function TrackCanvas({
       | IndustryElement
       | TrackSignalElement
       | TrackTurnoutDoubleElement
-      | TrackTurnoutThreeWayElement;
+      | RouteTurnoutElement | TrackTurnoutThreeWayElement;
     startX: number;
     startY: number;
     moved: boolean;
@@ -435,7 +437,7 @@ export default function TrackCanvas({
   };
 
   const openDoubleTurnoutPopover = (
-    turnout: TrackTurnoutDoubleElement | TrackTurnoutThreeWayElement,
+    turnout: TrackTurnoutDoubleElement | RouteTurnoutElement | TrackTurnoutThreeWayElement,
     clientX: number,
     clientY: number
   ) => {
@@ -452,7 +454,7 @@ export default function TrackCanvas({
   };
 
   const reopenDoubleTurnoutPopover = (
-    turnout: TrackTurnoutDoubleElement | TrackTurnoutThreeWayElement,
+    turnout: TrackTurnoutDoubleElement | RouteTurnoutElement | TrackTurnoutThreeWayElement,
     clientX: number,
     clientY: number
   ) => {
@@ -534,6 +536,9 @@ export default function TrackCanvas({
 
       // Every physical turnout/accessory event may change which legacy
       // RouteButton is active. Recalculate immediately and redraw.
+      if (doubleTurnoutPopoverRef.current.opened) {
+        setDoubleTurnoutPopover(previous => previous.opened ? { ...previous } : previous);
+      }
       if (!displayOnly) layout.checkRoutes();
       invalidate();
     };
@@ -558,11 +563,17 @@ export default function TrackCanvas({
     const unsubscribeDisplay = wsClient.on("turnoutDisplayRestored", data => {
       applyTurnoutRuntime(data.address, data.closed, data.outputMode, true);
     });
+    const unsubscribeStatus = wsClient.subscribeStatus(status => {
+      if (status !== "connected" && doubleTurnoutPopoverRef.current.opened) {
+        closeDoubleTurnoutPopover();
+      }
+    });
 
     return () => {
       unsubscribeTurnout();
       unsubscribeAccessory();
       unsubscribeDisplay();
+      unsubscribeStatus();
     };
   }, [layout, invalidate]);
 
@@ -1246,7 +1257,7 @@ export default function TrackCanvas({
 
         if (
           hitElement instanceof TrackTurnoutDoubleElement ||
-          hitElement instanceof TrackTurnoutThreeWayElement
+          hitElement instanceof TrackTurnoutThreeWayElement || (isTurnoutElement(hitElement) && isSwitchManModeEnabled())
         ) {
           if (signalAspectPopoverRef.current.opened) {
             closeSignalAspectPopover();

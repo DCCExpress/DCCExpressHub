@@ -220,6 +220,60 @@ internal static class CityTests
         var other = attempts[0].StatusCode==409 ? 7 : 8;
         Check(yardServer.Request(last with {Revision=YardRevision(), Loco=other}).StatusCode==409,
             "a fresh request cannot take the missing wagon either");
+        CheckFailedWrites(layoutJson, load, unload);
         Console.WriteLine("City economy: trade, capacity, competition, synchronization and restore PASS");
+    }
+
+    static void CheckFailedWrites(string layoutJson, CityCommand load, CityCommand unload)
+    {
+        using var temp = new TempLayout();
+        var paths = new AppPaths(temp.Root);
+        File.WriteAllText(Path.Combine(paths.ConfigRootPath, "layout.json"), layoutJson);
+        var hub = new HubState();
+        var layout = new LayoutRuntime(paths, hub);
+        CityEconomyRuntime Open() => new(paths, layout, hub, null!, NullLogger<CityEconomyRuntime>.Instance);
+        var server = Open();
+        var path = Path.Combine(paths.StateRootPath, "city-economy.json");
+        JsonElement Read() => (JsonElement)server.Request().Body;
+        long Revision() => Read().GetProperty("game").GetProperty("revision").GetInt64();
+        void Accept(CityCommand cmd) =>
+            Check(server.Request(cmd with { Revision = Revision() }).StatusCode == 200, cmd.Action);
+        string State(JsonElement snapshot)
+        {
+            var game = System.Text.Json.Nodes.JsonNode.Parse(snapshot.GetProperty("game").GetRawText())!.AsObject();
+            game.Remove("status"); // The clock pauses on a storage failure.
+            game.Remove("revision"); // Reloading advances the revision.
+            return game.ToJsonString();
+        }
+        void RejectAndRecover(CityCommand cmd)
+        {
+            var before = State(Read());
+            var revision = Revision();
+            var saved = File.ReadAllText(path);
+            Directory.CreateDirectory(path + ".tmp"); // deterministic write failure on Windows and Linux
+            Check(server.Request(cmd with { Revision = revision }).StatusCode == 500, "reject " + cmd.Action);
+            Check(File.ReadAllText(path) == saved && Revision() == revision, "unchanged save and revision");
+            var failed = Read();
+            Check(failed.GetProperty("error").GetString() == "storage" &&
+                failed.GetProperty("game").GetProperty("status").GetString() == "paused" &&
+                State(failed) == before, "GET keeps error and original game after " + cmd.Action);
+            Directory.Delete(path + ".tmp");
+            Accept(new("pause"));
+            Check(Read().GetProperty("error").ValueKind == JsonValueKind.Null, "successful write clears error");
+            server = Open();
+            Check(State(Read()) == before, "rejected command never persisted: " + cmd.Action);
+            Accept(new("start"));
+        }
+
+        layout.SetBlock(1, "", 7);
+        Accept(new("start"));
+        RejectAndRecover(load);
+        Accept(load);
+        layout.SetBlock(1, "", 0);
+        layout.SetBlock(2, "", 7);
+        RejectAndRecover(unload);
+        Accept(unload);
+        RejectAndRecover(new("reset"));
+        Check(Read().GetProperty("game").GetProperty("revenue").GetInt64() == 1000, "paid exactly once");
     }
 }

@@ -32,6 +32,9 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
                 game.Revision++;
             }
             loaded = true;
+            // A successful initial read clears a prior read error. A later
+            // write error can only be cleared by a successful Save.
+            error = null;
         }
         var stamp = File.GetLastWriteTimeUtc(layoutPath);
         if (stamp == lastLayout) return;
@@ -50,12 +53,14 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
         lastLayout = stamp;
     }
 
-    void Save()
+    void Save(CityGame candidate)
     {
         Directory.CreateDirectory(paths.StateRootPath);
-        File.WriteAllText(savePath + ".tmp", JsonSerializer.Serialize(game, Json));
+        File.WriteAllText(savePath + ".tmp", JsonSerializer.Serialize(candidate, Json));
         File.Move(savePath + ".tmp", savePath, true);
+        game = candidate;
         dirty = false;
+        error = null;
     }
 
     JsonElement Snapshot() => JsonSerializer.SerializeToElement(new { instance, sequence = ++sequence, game, error }, Json);
@@ -65,6 +70,9 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
         if (error == null) log.LogError(ex, "City economy paused");
         error = "storage";
         game.Status = "paused";
+        // Retry only the last accepted game, never the rejected command.
+        // A failed initial read must not overwrite an unreadable save.
+        if (loaded) dirty = true;
     }
 
     public HubApiResponse Request(CityCommand? cmd = null)
@@ -76,21 +84,24 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
                 Refresh();
                 if (cmd != null)
                 {
+                    var candidate = game.CopyForCommand();
                     string? reason;
                     lock (state.PositionGate)
                     {
-                        reason = game.Apply(cmd, layout.BlocksForPersistence(), a =>
+                        reason = candidate.Apply(cmd, layout.BlocksForPersistence(), a =>
                             state.Locos.TryGetValue(a, out var loco) ? loco.Speed == 0 : !state.TrackPower);
                     }
                     if (reason != null) return HubApiResponse.Error(409, new { error = reason, snapshot = Snapshot() });
-                    game.Revision++;
-                    dirty = true;
-                    Save();
+                    candidate.Revision++;
+                    Save(candidate);
                 }
-                error = null;
                 var snapshot = Snapshot();
                 // Publish the exact committed response immediately, without waiting for a clock tick.
-                if (cmd != null) ws?.QueueCityEconomy(snapshot);
+                if (cmd != null)
+                {
+                    try { ws?.QueueCityEconomy(snapshot); }
+                    catch (Exception ex) { log.LogWarning(ex, "City economy broadcast failed"); }
+                }
                 return HubApiResponse.Ok(snapshot);
             }
             catch (Exception ex)
@@ -121,10 +132,10 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
                             game.Advance(game.Speed);
                             dirty = true;
                         }
-                        if (dirty && ++ticks >= 5) { Save(); ticks = 0; }
-                        if (published == game.Revision && game.Status != "running" && error == null) continue;
+                        var recovering = error != null;
+                        if (dirty && ++ticks >= 5) { ticks = 0; Save(game); }
+                        if (published == game.Revision && game.Status != "running" && !recovering) continue;
                         published = game.Revision;
-                        error = null;
                     }
                     catch (Exception ex) { Failed(ex); }
                     snapshot = Snapshot();
@@ -136,7 +147,13 @@ public sealed class CityEconomyRuntime(AppPaths paths, LayoutRuntime layout, Hub
         finally
         {
             lock (gate)
-                if (dirty) Save();
+            {
+                if (dirty)
+                {
+                    try { Save(game); }
+                    catch (Exception ex) { log.LogError(ex, "City economy shutdown save failed"); }
+                }
+            }
         }
     }
 }

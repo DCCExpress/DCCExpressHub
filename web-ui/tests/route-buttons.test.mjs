@@ -15,8 +15,24 @@ const { TrackSensorElement: Sensor } = await load("models/editor/elements/TrackS
 const { default: Double } = await load("models/editor/elements/TrackTurnoutDoubleElement");
 const { TrackTurnoutThreeWayElement: ThreeWay } = await load("models/editor/elements/TrackTurnoutThreeWayElement");
 const { wsApi } = await load("services/wsApi");
+const { wsClient } = await load("services/wsClient");
 const { executeRouteButton } = await load("components/track-canvas/trackCanvasRouteActions");
 const { executeLegacyRouteButton } = await load("services/routeButtonExecutor");
+
+// Route execution requests the Hub's timing before sending the first motor command.
+function mockTurnoutTiming(t) {
+  t.mock.method(wsClient, "send", message => {
+    assert.equal(message.type, "sensorSettings");
+    assert.equal(message.data.action, "get");
+    const data = { turnoutCommandIntervalMs: 0, turnoutSettlingTimeMs: 0 };
+    queueMicrotask(() => {
+      for (const listener of wsClient.typedListeners.get("sensorSettings") ?? []) {
+        listener(data, { type: "sensorSettings", data });
+      }
+    });
+    return true;
+  });
+}
 
 function layoutWith(...elements) {
   const layout = new LayoutView();
@@ -215,10 +231,19 @@ test("Next station geometry: A1 to C1 is continuous and independent of turnout l
 
 test("a block's visual bounds do not mask an adjacent standalone sensor", () => {
   const turnout = new Left(0, 0), block = new Block(1, 0), sensor = new Sensor(2, 0), rail = new Straight(3, 0);
-  const layout = layoutWith(turnout, block, sensor, rail);
+  // The block and sensor are overlays. Only real rails connect the route.
+  const layout = layoutWith(turnout, new Straight(1, 0), new Straight(2, 0), block, sensor, rail);
   button(layout, turnout);
   layout.checkRoutes();
   assert.ok([block, sensor, rail].every(element => element.isRoute));
+});
+
+test("block and sensor overlays cannot bridge a gap in the rails", () => {
+  const turnout = new Left(0, 0), block = new Block(1, 0), sensor = new Sensor(2, 0), rail = new Straight(3, 0);
+  const layout = layoutWith(turnout, block, sensor, rail);
+  button(layout, turnout);
+  layout.checkRoutes();
+  assert.ok([block, sensor, rail].every(element => !element.isRoute));
 });
 
 test("crossing drawing colors only the traversed line", () => {
@@ -236,7 +261,8 @@ test("crossing drawing colors only the traversed line", () => {
   assert.equal(crossing.getStateColor(true), "#ff3333");
 });
 
-test("failed output does not activate the route and always releases the busy state", async () => {
+test("failed output does not activate the route and always releases the busy state", async t => {
+  mockTurnoutTiming(t);
   const turnout = new Left(0, 0);
   turnout.turnoutAddress = 10;
   const layout = layoutWith(turnout);
@@ -247,9 +273,10 @@ test("failed output does not activate the route and always releases the busy sta
   const busy = [];
   wsApi.routeLock = () => true;
   wsApi.routeUnlock = () => { unlocks++; return true; };
-  wsApi.setTurnout = () => false;
+  wsApi.setTurnout = t.mock.fn(() => false);
   try {
     assert.equal(await executeLegacyRouteButton({ routeButton: route, layout, commandCenterLocked: false, setBusy: value => busy.push(value) }), false);
+    assert.equal(wsApi.setTurnout.mock.callCount(), 1);
     assert.equal(turnout.turnoutClosed, false);
     assert.equal(route.active, false);
     assert.equal(unlocks, 1);
@@ -259,7 +286,8 @@ test("failed output does not activate the route and always releases the busy sta
   }
 });
 
-test("two-motor commands preserve both saved physical bits; incomplete routes send nothing", async () => {
+test("two-motor commands preserve both saved physical bits; incomplete routes send nothing", async t => {
+  mockTurnoutTiming(t);
   const turnout = new ThreeWay(0, 0);
   turnout.turnout1Address = 8;
   turnout.turnout2Address = 9;
@@ -292,7 +320,8 @@ test("two-motor commands preserve both saved physical bits; incomplete routes se
   }
 });
 
-test("live HUB A1-C1: recover the missing second motor and highlight its configured physical path", async () => {
+test("live HUB A1-C1: recover the missing second motor and highlight its configured physical path", async t => {
+  mockTurnoutTiming(t);
   const fixture = JSON.parse(await readFile(new URL("./fixtures/hub-layout.json", import.meta.url), "utf8"));
   const layout = LayoutView.fromJSON(fixture);
   const route = layout.getElementByName("A1-C1");
@@ -362,7 +391,8 @@ for (const Turnout of [Double, ThreeWay]) {
   });
 }
 
-test("canvas and editor test send the same configured extended accessory aspect", async () => {
+test("canvas and editor test send the same configured extended accessory aspect", async t => {
+  mockTurnoutTiming(t);
   const turnout = new Left(0, 0);
   turnout.outputMode = "extended";
   turnout.turnoutAddress = 23;

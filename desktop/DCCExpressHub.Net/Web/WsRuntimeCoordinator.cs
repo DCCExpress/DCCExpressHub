@@ -77,8 +77,7 @@ public sealed class WsRuntimeCoordinator : BackgroundService
                 _powerOn = null;
                 _powerResyncDue = null;
                 _runtime.InvalidateSensorStates();
-                if (_cc.Type.StartsWith("dcc-ex", StringComparison.OrdinalIgnoreCase))
-                    _runtime.InvalidateDccExTurnoutStates();
+                _runtime.InvalidateTurnoutFeedback();
             }
             _log.LogWarning(
                 "Command center disconnected: previous sensor states are UNKNOWN pending fresh power and sensor feedback");

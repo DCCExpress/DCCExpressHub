@@ -87,12 +87,12 @@ export default function LocoActionsTab({
 
       if (data.running) {
         setTestingHook(data.hook);
-        setTestMessage(`Teszt fut: ${data.currentIndex}/${data.total}`);
+        setTestMessage(`${i18next.t("locoEditor.testRunning")}: ${data.currentIndex}/${data.total}`);
         return;
       }
 
       setTestingHook(null);
-      setTestMessage(data.error ? `Hiba: ${data.error}` : "Teszt kész.");
+      setTestMessage(data.error ? `${i18next.t("locoEditor.error")}: ${data.error}` : i18next.t("locoEditor.teszt_k_sz"));
     });
   }, [selectedLoco.id]);
 
@@ -140,12 +140,12 @@ export default function LocoActionsTab({
     const actions = getLocoActions(selectedLoco, hook);
 
     if (actions.length === 0) {
-      setTestMessage("Nincs mit tesztelni ebben a listában.");
+      setTestMessage(i18next.t("locoEditor.nincs_mit_tesztelni_ebben_a_list_ban"));
       return;
     }
 
     setTestingHook(hook);
-    setTestMessage("Teszt indítása a szerveren...");
+    setTestMessage(i18next.t("locoEditor.teszt_ind_t_sa_a_szerveren"));
 
     wsApi.send("taskManagerCommand" as any, {
       requestId: generateId(),
@@ -167,7 +167,7 @@ export default function LocoActionsTab({
             <Stack gap={2}>
               <Text fw={600}>{selectedHookInfo.label}</Text>
               <Text size="sm" c="dimmed">{selectedHookInfo.description}</Text>
-              {testMessage && <Text size="xs" c={testMessage.includes("Hiba") ? "red" : "dimmed"}>{testMessage}</Text>}
+              {testMessage && <Text size="xs" c={testMessage.includes(i18next.t("locoEditor.hiba")) ? "red" : "dimmed"}>{testMessage}</Text>}
             </Stack>
 
             <Group gap="xs">

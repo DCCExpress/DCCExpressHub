@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import { useEffect, useRef, useState } from "react";
 import {
   Alert, Badge, Button, Group, NumberInput, Progress, ScrollArea,
@@ -16,14 +17,14 @@ const CURVE = Array.from({ length: 28 }, (_, index) => index + 67);
 const ALL = [...CORE, ...CURVE];
 
 const CV_NAMES: Record<number, string> = {
-  2: "Start voltage",
-  3: "Acceleration delay",
-  4: "Braking delay",
-  5: "Maximum speed",
-  6: "Mid speed",
-  29: "Decoder configuration",
-  66: "Forward trim",
-  95: "Reverse trim",
+  get 2() { return locoI18n.t("locoEditor.start_voltage"); },
+  get 3() { return locoI18n.t("locoEditor.acceleration_delay"); },
+  get 4() { return locoI18n.t("locoEditor.braking_delay"); },
+  get 5() { return locoI18n.t("locoEditor.maximum_speed"); },
+  get 6() { return locoI18n.t("locoEditor.mid_speed"); },
+  get 29() { return locoI18n.t("locoEditor.decoder_configuration"); },
+  get 66() { return locoI18n.t("locoEditor.forward_trim"); },
+  get 95() { return locoI18n.t("locoEditor.reverse_trim"); },
 };
 
 export default function DecoderProfilePanel({ loco, onPatch }: Props) {
@@ -81,7 +82,7 @@ export default function DecoderProfilePanel({ loco, onPatch }: Props) {
           if (!result.ok || typeof result.value !== "number" ||
               !Number.isInteger(result.value) || result.value < 0 ||
               result.value > 255) {
-            throw new Error(result.message ?? "Decoder did not acknowledge CV");
+            throw new Error(result.message ?? locoI18n.t("locoEditor.decoder_did_not_acknowledge_cv"));
           }
           if (cancel.current || locoIdRef.current !== loco.id) break;
           next[String(cv)] = result.value;
@@ -102,7 +103,7 @@ export default function DecoderProfilePanel({ loco, onPatch }: Props) {
       }
       setErrors(failed);
       setMessage(
-        `Read ${succeeded} CV(s)${failed.length ? `; failed: ${failed.join(", ")}` : ""}${cancel.current ? " (stopped)" : ""}. Press Save in the locomotive editor to persist.`
+        locoI18n.t("locoEditor.readResult", { total: succeeded, failed: failed.join(", ") || "—" }) + (cancel.current ? " · " + locoI18n.t("locoEditor.stopped") : "")
       );
     } finally {
       setBusy(false);
@@ -114,47 +115,41 @@ export default function DecoderProfilePanel({ loco, onPatch }: Props) {
       <Stack p="sm" gap="md">
         <Group justify="space-between" align="center">
           <div>
-            <Title order={4}>Decoder CV Profile</Title>
+            <Title order={4}>{locoI18n.t("locoEditor.decoder_cv_profile")}</Title>
             <Text size="sm" c="dimmed">
-              Read decoder settings on the programming track, then Save the locomotive.
-            </Text>
+              {locoI18n.t("locoEditor.read_decoder_settings_on_the_programming_track")} </Text>
           </div>
-          <Badge variant="light">PROG read only</Badge>
+          <Badge variant="light">{locoI18n.t("locoEditor.prog_read_only")}</Badge>
         </Group>
         <Alert color="orange">
-          Place only this locomotive on the isolated PROG output before reading.
-          The decoder values are not physical speed (mm/s) or stopping distance (mm).
-          No CVs are written from this panel.
-        </Alert>
+          {locoI18n.t("locoEditor.place_only_this_locomotive_on_the_isolated")}</Alert>
         <Group>
           <Button disabled={busy} onClick={() => void read(CORE)}>
-            Read core CVs
-          </Button>
+            {locoI18n.t("locoEditor.read_core_cvs")} </Button>
           <Button variant="light" disabled={busy} onClick={() => void read(ALL)}>
-            Read complete speed curve
-          </Button>
+            {locoI18n.t("locoEditor.read_complete_speed_curve")} </Button>
           <NumberInput label="CV" min={1} max={1024} w={100}
             value={customCv} onChange={setCustomCv} disabled={busy}/>
           <Button variant="subtle" disabled={busy || !Number.isInteger(Number(customCv)) ||
             Number(customCv) < 1 || Number(customCv) > 1024}
-            onClick={() => void read([Number(customCv)])}>Read CV</Button>
+            onClick={() => void read([Number(customCv)])}>{locoI18n.t("locoEditor.read_cv")}</Button>
           {busy && <Button color="red" variant="light"
-            onClick={() => { cancel.current = true; }}>Stop after current CV</Button>}
+            onClick={() => { cancel.current = true; }}>{locoI18n.t("locoEditor.stop_after_current_cv")}</Button>}
         </Group>
         {busy && <Progress value={progress.total ? 100 * progress.done / progress.total : 0} />}
         {message && <Text size="sm">{message}</Text>}
         {errors.length > 0 && <Alert color="yellow">
-          Unreadable CVs are omitted, never replaced by zero: {errors.join(", ")}.
+          {locoI18n.t("locoEditor.unreadable_cvs_are_omitted_never_replaced_by")} {errors.join(", ")}.
         </Alert>}
         <Group>
-          <Text size="sm">Last saved read: {readAt ?? "Not yet saved"}</Text>
-          <Text size="sm">Curve mode: {curveEnabled === null
-            ? "CV29 not read" : curveEnabled ? "28-point curve enabled" : "3-point speed curve"}</Text>
+          <Text size="sm">{locoI18n.t("locoEditor.last_saved_read")} {readAt ?? locoI18n.t("locoEditor.not_yet_saved")}</Text>
+          <Text size="sm">{locoI18n.t("locoEditor.curve_mode")} {curveEnabled === null
+            ? locoI18n.t("locoEditor.cv29_not_read") : curveEnabled ? locoI18n.t("locoEditor.28_point_curve_enabled") : locoI18n.t("locoEditor.3_point_speed_curve")}</Text>
         </Group>
-        <Title order={5}>Decoder speed curve (CV output, 0–255)</Title>
+        <Title order={5}>{locoI18n.t("locoEditor.decoder_speed_curve_cv_output_0_255")}</Title>
         {curve.length > 0 ? (
           <svg viewBox="0 0 730 240" role="img"
-            aria-label="Decoder speed table CV67 to CV94">
+            aria-label={locoI18n.t("locoEditor.decoder_speed_table_cv67_to_cv94")}>
             {[0, 64, 128, 192, 255].map(level =>
               <g key={level}>
                 <line x1="16" x2="706" y1={218 - level / 255 * 198}
@@ -170,38 +165,31 @@ export default function DecoderProfilePanel({ loco, onPatch }: Props) {
                 cy={218 - point.y / 255 * 198} r="3" fill="#228be6" />
             )}
             <text x="16" y="237" fontSize="11" fill="currentColor">
-              Step 1 (CV67)
-            </text>
+              {locoI18n.t("locoEditor.step_1_cv67")} </text>
             <text x="620" y="237" fontSize="11" fill="currentColor">
-              Step 28 (CV94)
-            </text>
+              {locoI18n.t("locoEditor.step_28_cv94")} </text>
           </svg>
         ) : (
           <Text c="dimmed" size="sm">
-            Read the complete curve to display CV67–94. CV29 determines
-            whether that curve is actually enabled.
-          </Text>
+            {locoI18n.t("locoEditor.read_the_complete_curve_to_display_cv67")}</Text>
         )}
-        <Title order={5}>Read CV values</Title>
+        <Title order={5}>{locoI18n.t("locoEditor.read_cv_values")}</Title>
         <Table striped highlightOnHover>
           <Table.Thead><Table.Tr>
-            <Table.Th>CV</Table.Th><Table.Th>Setting</Table.Th><Table.Th>Value</Table.Th>
+            <Table.Th>CV</Table.Th><Table.Th>{locoI18n.t("locoEditor.setting")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.value")}</Table.Th>
           </Table.Tr></Table.Thead>
           <Table.Tbody>
             {ALL.filter(cv => values[String(cv)] !== undefined).map(cv =>
               <Table.Tr key={cv}>
                 <Table.Td>{cv}</Table.Td>
-                <Table.Td>{CV_NAMES[cv] ?? `Speed point ${cv - 66}`}</Table.Td>
+                <Table.Td>{CV_NAMES[cv] ?? locoI18n.t("locoEditor.speedPoint", { step: cv - 66 })}</Table.Td>
                 <Table.Td>{values[String(cv)]}</Table.Td>
               </Table.Tr>
             )}
           </Table.Tbody>
         </Table>
         <Text size="xs" c="dimmed">
-          CV3/CV4 describe decoder acceleration/braking delay. Some decoders
-          use manufacturer-specific constant-braking-distance settings,
-          which require their own decoder definition.
-        </Text>
+          {locoI18n.t("locoEditor.cv3_cv4_describe_decoder_acceleration_braking_delay")}</Text>
       </Stack>
     </ScrollArea>
   );

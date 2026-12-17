@@ -16,6 +16,8 @@ export type LocoStateChangedPayload = {
 export type TurnoutChangedPayload = {
   address: number;
   closed: boolean;
+  /** Current controller feedback or a successful command, never a startup drawing. */
+  confirmed?: boolean;
   logicalClosed?: boolean | null;
   outputMode?: "accessory" | "extended" | "vpin" | "dccex-turnout";
   aspect?: number | null;

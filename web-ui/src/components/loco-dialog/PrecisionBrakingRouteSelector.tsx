@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import {
   Alert, Button, Group, ScrollArea, Stack, Table, Text, TextInput,
 } from "@mantine/core";
@@ -85,11 +86,14 @@ export default function PrecisionBrakingRouteSelector({
       const loaded = buildMovementRouteCandidates(layout, createEmptyMovementDocument());
       const sensors = new Map<number, number>();
       const lengths = new Map<number, number>();
+      const names = new Map<number, string>();
       for (const layer of layout.layers ?? []) {
         for (const rawElement of layer.elements ?? []) {
           const element = rawElement as unknown as {
-            type?: string; id?: number; sensorAddress?: number; length?: number;
+            type?: string; id?: number; sensorAddress?: number; length?: number; name?: string;
           };
+          if (element.type === "trackblock" && element.id != null && element.name?.trim())
+            names.set(element.id, element.name.trim());
           if (element.type === "trackblock" && Number.isFinite(element.length) && Number(element.length) > 0 && Number.isInteger(element.id))
             lengths.set(Number(element.id), Number(element.length));
           if (element.type === "trackblock" &&
@@ -99,6 +103,13 @@ export default function PrecisionBrakingRouteSelector({
             sensors.set(Number(element.id), Number(element.sensorAddress));
           }
         }
+      }
+      for (const route of loaded) {
+        route.fromBlockName = names.get(route.fromBlockId) ?? route.fromBlockName;
+        route.toBlockName = names.get(route.toBlockId) ?? route.toBlockName;
+        route.blockPath = route.blockPath.map(block => ({
+          ...block, name: names.get(block.id) ?? block.name,
+        }));
       }
       setCandidates(loaded);
       setSensorByBlock(sensors);
@@ -123,7 +134,7 @@ export default function PrecisionBrakingRouteSelector({
           });
         } else {
           onSelect(null);
-          setError("The previously selected route is invalid, lacks a reverse route or target block sensor.");
+          setError(locoI18n.t("locoEditor.the_previously_selected_route_is_invalid_lacks"));
         }
       }
     } catch (cause) {
@@ -166,19 +177,16 @@ export default function PrecisionBrakingRouteSelector({
       <Button variant="light" onClick={() => {
         setFromFilter(""); setToFilter(""); setOpened(true);
         void load();
-      }} disabled={disabled}>Select Route</Button>
-      <Text size="sm">{selected?.label ?? "No braking route selected"}</Text>
+      }} disabled={disabled}>{locoI18n.t("locoEditor.select_route")}</Button>
+      <Text size="sm">{selected?.label ?? locoI18n.t("locoEditor.no_braking_route_selected")}</Text>
     </Group>
     {selected && <Text c="dimmed" size="sm">
-      Start: {selected.fromName} · Target: {selected.toName} ·
-      Direction: {selected.routeRef.direction} ·
-      ARRIVED reference: sensor #{selected.sensorAddress} (target block)
-    </Text>}
+      {locoI18n.t("locoEditor.start")} {selected.fromName} {locoI18n.t("locoEditor.target")} {selected.toName} {locoI18n.t("locoEditor.direction_alt")} {tDirection(selected.routeRef.direction)} {locoI18n.t("locoEditor.arrived_reference_sensor")}{selected.sensorAddress} {locoI18n.t("locoEditor.target_block")} </Text>}
     {error && <Alert color="red">{error}</Alert>}
     <AppModal
       opened={opened}
       onClose={() => setOpened(false)}
-      title="Select Precision Braking route"
+      title={locoI18n.t("locoEditor.select_precision_braking_route")}
       size="min(1200px, 94vw)"
       centered draggable
       styles={{
@@ -188,25 +196,23 @@ export default function PrecisionBrakingRouteSelector({
     >
       <Stack h="100%" gap="sm" style={{ minHeight: 0 }}>
         <Text size="sm" c="dimmed">
-          Select the real route, including its direction. A unique reverse
-          route and target-block occupancy sensor are required.
-        </Text>
+          {locoI18n.t("locoEditor.select_the_real_route_including_its_direction")}</Text>
         <Group grow align="flex-end">
-          <TextInput label="From block" value={fromFilter}
+          <TextInput label={locoI18n.t("locoEditor.from_block")} value={fromFilter}
             onChange={event => setFromFilter(event.currentTarget.value)} />
-          <TextInput label="To block" value={toFilter}
+          <TextInput label={locoI18n.t("locoEditor.to_block")} value={toFilter}
             onChange={event => setToFilter(event.currentTarget.value)} />
         </Group>
         <ScrollArea style={{ flex: 1, minHeight: 0 }} type="auto" offsetScrollbars>
           <Table striped highlightOnHover withTableBorder withColumnBorders>
             <Table.Thead><Table.Tr>
-              <Table.Th>From</Table.Th><Table.Th>Via</Table.Th>
-              <Table.Th>To</Table.Th><Table.Th>Direction</Table.Th>
-              <Table.Th>ARRIVED sensor</Table.Th><Table.Th>Return</Table.Th>
+              <Table.Th>{locoI18n.t("locoEditor.from")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.via")}</Table.Th>
+              <Table.Th>{locoI18n.t("locoEditor.to")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.direction")}</Table.Th>
+              <Table.Th>{locoI18n.t("locoEditor.arrived_sensor")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.return")}</Table.Th>
               <Table.Th />
             </Table.Tr></Table.Thead>
             <Table.Tbody>
-              {loading ? <Table.Tr><Table.Td colSpan={7}>Loading routes…</Table.Td></Table.Tr>
+              {loading ? <Table.Tr><Table.Td colSpan={7}>{locoI18n.t("locoEditor.loading_routes")}</Table.Td></Table.Tr>
                 : filtered.map(candidate => {
                   const sensor = sensorByBlock.get(candidate.toBlockId);
                   const reverse = hasReturn(candidate, candidates);
@@ -214,13 +220,12 @@ export default function PrecisionBrakingRouteSelector({
                     <Table.Td>{candidate.fromBlockName}</Table.Td>
                     <Table.Td>{candidate.blockPath.slice(1, -1).map(block => block.name).join(" → ") || "—"}</Table.Td>
                     <Table.Td>{candidate.toBlockName}</Table.Td>
-                    <Table.Td>{candidate.locoDirection}</Table.Td>
-                    <Table.Td>{sensor ? `#${sensor}` : "Missing"}</Table.Td>
-                    <Table.Td>{reverse ? "Available" : "Missing"}</Table.Td>
+                    <Table.Td>{tDirection(candidate.locoDirection)}</Table.Td>
+                    <Table.Td>{sensor ? `#${sensor}` : locoI18n.t("locoEditor.missing")}</Table.Td>
+                    <Table.Td>{reverse ? locoI18n.t("locoEditor.available") : locoI18n.t("locoEditor.missing")}</Table.Td>
                     <Table.Td><Button size="compact-xs" variant="light"
                       disabled={!reverse || !sensor} onClick={() => choose(candidate)}>
-                      Select
-                    </Button></Table.Td>
+                      {locoI18n.t("locoEditor.select")} </Button></Table.Td>
                   </Table.Tr>;
                 })}
             </Table.Tbody>
@@ -230,3 +235,5 @@ export default function PrecisionBrakingRouteSelector({
     </AppModal>
   </>;
 }
+
+function tDirection(value: unknown) { return value === "forward" ? locoI18n.t("locoEditor.forward") : value === "reverse" ? locoI18n.t("locoEditor.reverse") : "—"; }

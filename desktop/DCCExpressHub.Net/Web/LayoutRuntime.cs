@@ -169,7 +169,11 @@ public sealed class LayoutRuntime
     // DCC-EX native <T id> is a separate namespace from DCC accessories.
     // Only received <H id state> / <jT id C|T> or successful local commands
     // populate this cache. Unknown state is represented by a missing key.
-    Dictionary<ushort, bool> _dccExTurnoutStates = new();
+    readonly Dictionary<ushort, bool> _dccExTurnoutStates = new();
+
+    // The other output maps contain topology defaults even before the first
+    // command or feedback. Only live values qualify for SwitchMan lock-only.
+    readonly HashSet<(ushort Address, string Mode)> _liveOutputs = new();
 
     // Startup-only canvas hints from the previous session. These are NEVER
     // returned by TryGetTurnoutClosed or the authoritative physical snapshot.
@@ -445,6 +449,8 @@ public sealed class LayoutRuntime
                 _basicAccessoryStates.Clear();
                 _extendedAccessoryStates.Clear();
                 _vpinStates.Clear();
+                _liveOutputs.Clear();
+                _restoredTurnoutDisplayStates.Clear();
                 // Native <H> state belongs to the connected command center,
                 // not to a saved layout. An unsaved editor must still receive it.
             }
@@ -458,21 +464,6 @@ public sealed class LayoutRuntime
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             var root = doc.RootElement;
             var ids = MigrateIds(root, out var migrated);
-
-            List<RuntimeAccessory> oldBindings;
-            Dictionary<ushort, bool> oldBasic;
-            Dictionary<ushort, byte> oldExtended;
-            Dictionary<ushort, bool> oldVpins;
-            Dictionary<ushort, bool> oldDccExTurnouts;
-
-            lock (_gate)
-            {
-                oldBindings = _accessories;
-                oldBasic = new(_basicAccessoryStates);
-                oldExtended = new(_extendedAccessoryStates);
-                oldVpins = new(_vpinStates);
-                oldDccExTurnouts = new(_dccExTurnoutStates);
-            }
 
             var bindings = new List<RuntimeAccessory>();
             var sensors = new List<RuntimeSensor>();
@@ -537,12 +528,17 @@ public sealed class LayoutRuntime
                 // This is the key rule: layout topology owns DCC output existence.
                 // Removed endpoints disappear. Protocol changes do not carry state
                 // across Basic <-> Extended because they live in different maps.
-                _basicAccessoryStates = Reconcile(oldBasic, basicTopology, false);
-                _extendedAccessoryStates = Reconcile(oldExtended, extendedTopology, (byte)0);
-                _vpinStates = Reconcile(oldVpins, vpinTopology, false);
+                _basicAccessoryStates = Reconcile(_basicAccessoryStates, basicTopology, false);
+                _extendedAccessoryStates = Reconcile(_extendedAccessoryStates, extendedTopology, (byte)0);
+                _vpinStates = Reconcile(_vpinStates, vpinTopology, false);
+                _liveOutputs.RemoveWhere(key => key.Mode switch
+                {
+                    "extended" => !extendedTopology.Contains(key.Address),
+                    "vpin" => !vpinTopology.Contains(key.Address),
+                    _ => !basicTopology.Contains(key.Address)
+                });
                 // Keep native <H>/<jT> state even when a turnout has not yet
                 // been saved to layout.json. Disconnect invalidates it separately.
-                _dccExTurnoutStates = oldDccExTurnouts;
                 _restoredTurnoutDisplayStates.Clear();
             }
 
@@ -1068,19 +1064,15 @@ public sealed class LayoutRuntime
             }).ToArray();
     }
 
-    void EmitTurnoutDerivedEventsForAddress(ushort address)
+    // Incremental events and snapshots must agree about both the drawing
+    // and whether the value comes from this controller session.
+    object TurnoutEvent(RuntimeAccessory turnout)
     {
-        RuntimeAccessory[] turnouts;
-
         lock (_gate)
         {
-            turnouts = _accessories
-                .Where(x => x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address)
-                .ToArray();
-        }
-
-        foreach (var turnout in turnouts)
-        {
+            var address = turnout.Address;
+            var outputMode = turnout.TurnoutExtended ? "extended" : turnout.TurnoutVPin ? "vpin"
+                : turnout.TurnoutDccExId ? "dccex-turnout" : "accessory";
             bool logicalKnown = TryGetTurnoutClosedForBinding(turnout, out var logicalClosed);
             bool physicalValue = logicalKnown
                 ? logicalClosed ? turnout.ClosedValue : !turnout.ClosedValue
@@ -1090,23 +1082,27 @@ public sealed class LayoutRuntime
             if (turnout.TurnoutExtended && TryGetExtendedAccessoryState(address, out var ext))
                 aspect = ext;
 
-            Changed?.Invoke("turnoutChanged", new
+            return new
             {
                 address,
                 closed = physicalValue,
                 logicalClosed = logicalKnown ? logicalClosed : (bool?)null,
-                outputMode = turnout.TurnoutExtended
-                    ? "extended"
-                    : turnout.TurnoutVPin
-                        ? "vpin"
-                        : turnout.TurnoutDccExId
-                            ? "dccex-turnout"
-                            : "accessory",
+                confirmed = logicalKnown && (turnout.TurnoutDccExId || _liveOutputs.Contains((address, outputMode))),
+                outputMode,
                 aspect,
                 closedAspect = turnout.TurnoutClosedAspect,
                 openedAspect = turnout.TurnoutOpenedAspect
-            });
+            };
         }
+    }
+
+    void EmitTurnoutDerivedEventsForAddress(ushort address)
+    {
+        RuntimeAccessory[] turnouts;
+        lock (_gate)
+            turnouts = _accessories.Where(x => x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address).ToArray();
+        foreach (var turnout in turnouts)
+            Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout));
     }
 
     public bool SetTurnout(ushort address, bool physicalValue)
@@ -1176,6 +1172,7 @@ public sealed class LayoutRuntime
                 address = id,
                 closed = thrown,
                 logicalClosed = (bool?)null,
+                confirmed = true,
                 outputMode = "dccex-turnout",
                 aspect = (byte?)null
             });
@@ -1183,18 +1180,7 @@ public sealed class LayoutRuntime
         else
         {
             foreach (var turnout in bindings)
-            {
-                Changed?.Invoke("turnoutChanged", new
-                {
-                    address = id,
-                    closed = thrown,
-                    logicalClosed = (bool?)(thrown == turnout.ClosedValue),
-                    outputMode = "dccex-turnout",
-                    aspect = (byte?)null,
-                    closedAspect = turnout.TurnoutClosedAspect,
-                    openedAspect = turnout.TurnoutOpenedAspect
-                });
-            }
+                Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout));
         }
         return true;
     }
@@ -1207,13 +1193,17 @@ public sealed class LayoutRuntime
                 .Select(x => x.Address).Distinct().OrderBy(x => x).ToArray();
     }
 
-    public void InvalidateDccExTurnoutStates()
+    public void InvalidateDccExTurnoutStates() => InvalidateTurnoutFeedback(nativeOnly: true);
+
+    public void InvalidateTurnoutFeedback(bool nativeOnly = false)
     {
         ushort[] ids;
         lock (_gate)
         {
-            ids = _dccExTurnoutStates.Keys.ToArray();
+            ids = nativeOnly ? _dccExTurnoutStates.Keys.ToArray()
+                : _dccExTurnoutStates.Keys.Union(_liveOutputs.Select(key => key.Address)).ToArray();
             _dccExTurnoutStates.Clear();
+            if (!nativeOnly) _liveOutputs.Clear();
         }
         foreach (var id in ids)
             EmitTurnoutDerivedEventsForAddress(id);
@@ -1233,6 +1223,7 @@ public sealed class LayoutRuntime
 
             changed = _extendedAccessoryStates[address] != (byte)aspect;
             _extendedAccessoryStates[address] = (byte)aspect;
+            _liveOutputs.Add((address, "extended"));
             _restoredTurnoutDisplayStates.Remove((address, "extended"));
         }
 
@@ -1254,6 +1245,7 @@ public sealed class LayoutRuntime
 
             changed = _basicAccessoryStates[address] != active;
             _basicAccessoryStates[address] = active;
+            _liveOutputs.Add((address, "accessory"));
             _restoredTurnoutDisplayStates.Remove((address, "accessory"));
         }
 
@@ -1264,7 +1256,7 @@ public sealed class LayoutRuntime
         return true;
     }
 
-    public bool SetVPin(ushort address, bool active)
+    public bool SetVPin(ushort address, bool active, bool restored = false)
     {
         bool changed;
 
@@ -1275,6 +1267,8 @@ public sealed class LayoutRuntime
 
             changed = _vpinStates[address] != active;
             _vpinStates[address] = active;
+            if (restored) _liveOutputs.Remove((address, "vpin"));
+            else _liveOutputs.Add((address, "vpin"));
         }
 
         if (changed)
@@ -1803,33 +1797,7 @@ public sealed class LayoutRuntime
 
             // Semantic turnout rows are derived from topology + physical state.
             foreach (var turnout in _accessories.Where(x => x.Kind == RuntimeAccessoryKind.Turnout))
-            {
-                bool logicalKnown = TryGetTurnoutClosedForBinding(turnout, out var logicalClosed);
-                bool physicalValue = logicalKnown
-                    ? logicalClosed ? turnout.ClosedValue : !turnout.ClosedValue
-                    : false;
-
-                byte? aspect = null;
-                if (turnout.TurnoutExtended && _extendedAccessoryStates.TryGetValue(turnout.Address, out var ext))
-                    aspect = ext;
-
-                items.Add(new("turnoutChanged", new
-                {
-                    address = turnout.Address,
-                    closed = physicalValue,
-                    logicalClosed = logicalKnown ? logicalClosed : (bool?)null,
-                    outputMode = turnout.TurnoutExtended
-                        ? "extended"
-                        : turnout.TurnoutVPin
-                            ? "vpin"
-                            : turnout.TurnoutDccExId
-                                ? "dccex-turnout"
-                                : "accessory",
-                    aspect,
-                    closedAspect = turnout.TurnoutClosedAspect,
-                    openedAspect = turnout.TurnoutOpenedAspect
-                }));
-            }
+                items.Add(new("turnoutChanged", TurnoutEvent(turnout)));
 
             // Feedback for a native DCC-EX turnout may arrive before its
             // element has been saved. Rehydrate these live Turnout IDs too.
@@ -1846,6 +1814,7 @@ public sealed class LayoutRuntime
                     address = native.Key,
                     closed = native.Value,
                     logicalClosed = (bool?)null,
+                    confirmed = true,
                     outputMode = "dccex-turnout",
                     aspect = (byte?)null
                 }));

@@ -1,3 +1,5 @@
+import { isTurnoutElement } from "../../models/editor/core/LayoutView";
+import { createTurnoutPreview } from "../../layout/property-panel/previewFactories";
 import i18next from "i18next";
 import { showNotification } from "@mantine/notifications";
 import {
@@ -20,7 +22,9 @@ import {
   sendTurnoutOutput,
 } from "../../services/layoutOutput";
 import {
+  canReuseTurnoutLock,
   isSwitchManModeEnabled,
+  isTurnoutConfirmed,
   operateSwitchManTurnouts,
 } from "../../services/switchManModeRuntime";
 
@@ -205,8 +209,10 @@ function setDoubleTurnoutPosition(
   position: DoubleTurnoutPosition
 ): void {
   if (turnout.locked) {
-    showNotification({ color: "orange", title: i18next.t("ui.turnoutLocked"), message: i18next.t("ui.turnoutLockedMessage", { value1: `${turnout.turnout1Address}, ${turnout.turnout2Address}` }) });
-    return;
+    if (!canReuseTurnoutLock(turnout.turnout1Address, turnout.turnout2Address)) {
+      showNotification({ color: "orange", title: i18next.t("ui.turnoutLocked"), message: i18next.t("ui.turnoutLockedMessage", { value1: `${turnout.turnout1Address}, ${turnout.turnout2Address}` }) });
+      return;
+    }
   }
 
   const bits =
@@ -412,6 +418,14 @@ function getPanelPosition(
   };
 }
 
+function positionStyle(current: boolean) {
+  return {
+    padding: 4, cursor: "pointer", borderRadius: 6,
+    border: current ? "2px solid #339af0" : "2px solid transparent",
+    background: current ? "rgba(51,154,240,.2)" : "transparent",
+  };
+}
+
 export function TrackCanvasDoubleTurnoutPopover({
   state,
   onClose,
@@ -425,6 +439,16 @@ export function TrackCanvasDoubleTurnoutPopover({
 
   const turnout =
     state.turnout;
+
+  const motorsConfirmed = !isTurnoutElement(turnout) &&
+    isTurnoutConfirmed(turnout.outputMode, turnout.turnout1Address, turnout.turnout1Closed) &&
+    isTurnoutConfirmed(turnout.outputMode, turnout.turnout2Address, turnout.turnout2Closed);
+  const activeDouble = motorsConfirmed && turnout instanceof TrackTurnoutDoubleElement
+    ? DOUBLE_TURNOUT_POSITIONS.find(position => {
+        const bits = getConfiguredBits(turnout, position);
+        return bits.first === turnout.turnout1Closed && bits.second === turnout.turnout2Closed;
+      })
+    : undefined;
 
   const mobileCentered =
     isMobileLikePointer();
@@ -490,16 +514,35 @@ export function TrackCanvasDoubleTurnoutPopover({
             gap={4}
             wrap="nowrap"
           >
-            {turnout instanceof TrackTurnoutThreeWayElement
+            {isTurnoutElement(turnout) ? [true, false].map(closed => {
+              const matches = () => turnout.isClosed === closed &&
+                isTurnoutConfirmed(turnout.outputMode, turnout.turnoutAddress, turnout.turnoutClosed);
+              const current = matches();
+              return <button type="button" key={String(closed)}
+                aria-label={i18next.t(closed ? "ui.closed" : "ui.opened")}
+                aria-pressed={current}
+                disabled={turnout.locked && !canReuseTurnoutLock(turnout.turnoutAddress)}
+                className="signal-aspect-button"
+                style={positionStyle(current)}
+                onPointerDown={event=>event.stopPropagation()}
+                onClick={()=>{
+                  if(isSwitchManModeEnabled() && turnout.enabled){
+                    void operateSwitchManTurnouts(
+                      [{ address: turnout.turnoutAddress, closed }],
+                      current && matches
+                    );
+                  }
+                  onClose();
+                }}>
+                <ElementPreview element={createTurnoutPreview(turnout,closed)} label="" width={48} height={40}/>
+              </button>
+            }) : turnout instanceof TrackTurnoutThreeWayElement
               ? THREE_WAY_POSITIONS.map(
                   turnoutPosition => (
                     <Box
                       key={turnoutPosition.position}
                       className="signal-aspect-button"
-                      style={{
-                        cursor: "pointer",
-                        touchAction: "manipulation",
-                      }}
+                      style={positionStyle(motorsConfirmed && turnout.position === turnoutPosition.position)}
                       onPointerDown={event => {
                         event.stopPropagation();
                       }}
@@ -532,11 +575,7 @@ export function TrackCanvasDoubleTurnoutPopover({
                     <Box
                       key={turnoutPosition.id}
                       className="signal-aspect-button"
-                      style={{
-                        cursor: "pointer",
-                        touchAction:
-                          "manipulation",
-                      }}
+                      style={positionStyle(activeDouble === turnoutPosition)}
                       onPointerDown={
                         event => {
                           event.stopPropagation();
