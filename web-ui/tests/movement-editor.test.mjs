@@ -1167,7 +1167,7 @@ test("Movement block actions support before-depart and after-leave lifecycle pha
   assert.ok(beforeDepart >= 0 && acquire > beforeDepart);
 
   const sourceRelease =
-    backend.indexOf("_layout.RemoveBlock");
+    backend.indexOf("_layout.CommitMovementArrival(");
   const afterLeave =
     backend.indexOf('"afterLeave"', sourceRelease);
   assert.ok(sourceRelease >= 0 && afterLeave > sourceRelease);

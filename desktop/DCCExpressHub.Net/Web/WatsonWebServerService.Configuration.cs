@@ -9,6 +9,33 @@ public sealed partial class WatsonWebServerService
     void RegisterConfigurationRoutes(
         Webserver server)
     {
+        Add(server, WatsonHttpMethod.GET, "/api/city-economy", async ctx =>
+            await SendAsync(ctx, Service<CityEconomyRuntime>().Request()));
+        Add(server, WatsonHttpMethod.POST, "/api/city-economy", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            CityCommand? command;
+            try
+            {
+                command = await System.Text.Json.JsonSerializer.DeserializeAsync<CityCommand>(input,
+                    System.Text.Json.JsonSerializerOptions.Web, ctx.Token);
+            }
+            catch (System.Text.Json.JsonException) { command = null; }
+            await SendAsync(ctx, command == null
+                ? HubApiResponse.Error(400, new { error = "invalid" })
+                : Service<CityEconomyRuntime>().Request(command));
+        });
+
+        Add(server, WatsonHttpMethod.GET, "/api/economy-state", async ctx =>
+        {
+            await SendAsync(ctx, await this.GetEconomyStateAsync(ctx.Token));
+        });
+        Add(server, WatsonHttpMethod.POST, "/api/economy-state", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            await SendAsync(ctx, await this.SaveEconomyStateAsync(input, ctx.Token));
+        });
+
         Add(server, WatsonHttpMethod.GET, "/api/settings/automation", async ctx =>
         {
             var mode = Service<LayoutRuntime>().ReedDetectionMode ? "reed" : "occupancy";
@@ -270,6 +297,16 @@ public sealed partial class WatsonWebServerService
                     await SendAsync(ctx, HubApiResponse.Error(400,
                         new { ok = false, message = "invalid_braking_measurement" }));
                 }
+            });
+
+        Add(server, WatsonHttpMethod.POST, "/api/precision-braking/continue",
+            async ctx =>
+            {
+                var runtime = Service<PrecisionBrakingRuntime>();
+                var result = runtime.ContinueTraining();
+                await SendAsync(ctx, result.Ok
+                    ? HubApiResponse.Ok(runtime.Snapshot())
+                    : HubApiResponse.Error(409, new { ok = false, message = result.Error }));
             });
 
         Add(server, WatsonHttpMethod.POST, "/api/precision-braking/approve",

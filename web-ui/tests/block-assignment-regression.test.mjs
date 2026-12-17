@@ -28,7 +28,7 @@ test(
 
     assert.match(
       source,
-      /wsApi\.setBlock\s*\(\s*blockId\s*,\s*loco\.id\s*,\s*loco\.address\s*\)/
+      /wsApi\.setBlock\s*\(\s*blockId\s*,\s*loco\.id\s*,\s*loco\.address\s*,\s*orientation\s*===\s*"reversed"\s*\)/
     );
 
     assert.match(

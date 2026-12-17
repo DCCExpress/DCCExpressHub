@@ -311,7 +311,12 @@ test("ESP32 runtime snapshot matches the Windows authoritative state contract", 
 
   assert.match(
     nativeWs,
-    /foreach \(var l in HubState\.Locos\.Values\)[\s\S]*"locoState"/
+    /HubState\.Locos\.Keys\.Concat\(HubState\.ReversedLocoAddresses\(\)\)[\s\S]*?LayoutRuntime\.BlocksForPersistence\(\)[\s\S]*?\.Distinct\(\)/
+  );
+
+  assert.match(
+    nativeWs,
+    /foreach \(var address in locoAddresses\)\s*\{\s*var l = HubState\.Locos\.GetValueOrDefault\(address,[^\n]+\s*await Send\(ws, "locoState",[\s\S]*?address = l\.Address,[\s\S]*?orientationReversed = HubState\.IsLocoOrientationReversed\(l\.Address\)/
   );
 
   assert.match(

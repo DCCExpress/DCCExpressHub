@@ -7,6 +7,8 @@ import type {
   RouteGraphDto,
 } from "@domain/railway/routeGraphDto";
 
+import { advanceRouteDirection } from "@domain/railway/graph";
+
 import type {
   Edge,
   GraphNode,
@@ -44,6 +46,7 @@ export type PersistedRouteBlockEntry = {
 export type PersistedRouteEdgeEntry = {
   from: string;
   to: string;
+  referenceDirections?: NonNullable<Edge["referenceDirections"]>;
   turnoutStates: TurnoutStateRequirement[];
   turnoutPath: RouteTurnoutPassage[];
   locoDirection:
@@ -69,6 +72,10 @@ export type PersistedRouteTableEntry = {
   blockPath: PersistedRouteBlockEntry[];
   nodes: string[];
   edgePath: PersistedRouteEdgeEntry[];
+  /** Explicit route identity for reference-aware selection. */
+  variantId?: string;
+  referenceOnly?: boolean;
+  arrivalDirection?: "unknown" | "forward" | "reverse";
   turnoutStates: TurnoutStateRequirement[];
   locoDirection:
     | "unknown"
@@ -382,6 +389,7 @@ function graphToDto(
             ),
           locoDirection:
             edge.locoDirection,
+          ...(edge.referenceDirections ? { referenceDirections: edge.referenceDirections } : {}),
         })
       ),
     trackRuntime:
@@ -395,23 +403,6 @@ function graphToDto(
 
 const MAX_ROUTE_VARIANTS_PER_BLOCK_PAIR = 128;
 const MAX_PERSISTED_ROUTE_TABLE_ENTRIES = 10000;
-
-function mergeRouteDirection(
-  current: "unknown" | "forward" | "reverse",
-  next: "unknown" | "forward" | "reverse"
-): "unknown" | "forward" | "reverse" | null {
-  if (current === "unknown") {
-    return next;
-  }
-
-  if (next === "unknown") {
-    return current;
-  }
-
-  return current === next
-    ? current
-    : null;
-}
 
 function mergeRouteTurnoutRequirements(
   current: Map<number, boolean>,
@@ -542,7 +533,8 @@ function buildPersistedBlockPath(
 function enumerateRouteVariantsForBlockPair(
   graph: ClientRouteGraphBuildResult["graph"],
   fromBlock: SectionBlock,
-  toBlock: SectionBlock
+  toBlock: SectionBlock,
+  allowReferenceFlips = false
 ): PersistedRouteTableEntry[] {
   const fromNode =
     graph.nodes.find(
@@ -614,6 +606,7 @@ function enumerateRouteVariantsForBlockPair(
       | "unknown"
       | "forward"
       | "reverse";
+    currentDirection: "unknown" | "forward" | "reverse";
   };
 
   const stack:
@@ -632,6 +625,7 @@ function enumerateRouteVariantsForBlockPair(
         new Map(),
       locoDirection:
         "unknown",
+      currentDirection: "unknown",
     }];
 
   while (
@@ -665,20 +659,12 @@ function enumerateRouteVariantsForBlockPair(
         continue;
       }
 
-      const locoDirection =
-        mergeRouteDirection(
-          current.locoDirection,
-          edge.locoDirection
-        );
-
-      /*
-       * A complete route may never require forward on one part and reverse on
-       * another. This is also the block-to-block direction consistency gate
-       * used by Dispatcher checkpoint routes.
-       */
-      if (!locoDirection) {
-        continue;
-      }
+      const direction = advanceRouteDirection({
+        departure: current.locoDirection,
+        current: current.currentDirection,
+      }, edge, allowReferenceFlips);
+      if (!direction) continue;
+      const locoDirection = direction.departure;
 
       const nodes = [
         ...current.nodes,
@@ -807,10 +793,14 @@ function enumerateRouteVariantsForBlockPair(
                   ),
                 locoDirection:
                   routeEdge.locoDirection,
+                ...(allowReferenceFlips && routeEdge.referenceDirections ? {
+                  referenceDirections: routeEdge.referenceDirections,
+                } : {}),
               })
             ),
           turnoutStates,
           locoDirection,
+          ...(allowReferenceFlips ? { arrivalDirection: direction.current } : {}),
         });
 
         if (
@@ -843,6 +833,7 @@ function enumerateRouteVariantsForBlockPair(
         visited,
         turnoutRequirements,
         locoDirection,
+        currentDirection: direction.current,
       });
     }
   }
@@ -851,7 +842,8 @@ function enumerateRouteVariantsForBlockPair(
 }
 
 function routeTableFromResult(
-  result: ClientRouteGraphBuildResult
+  result: ClientRouteGraphBuildResult,
+  allowReferenceFlips = false
 ): PersistedRouteTableEntry[] {
   const blocks =
     result.graph.nodes.flatMap(
@@ -875,7 +867,8 @@ function routeTableFromResult(
         enumerateRouteVariantsForBlockPair(
           result.graph,
           fromBlock,
-          toBlock
+          toBlock,
+          allowReferenceFlips
         );
 
       table.push(
@@ -905,6 +898,132 @@ function routeTableFromResult(
   );
 }
 
+/** Compare both searches without publishing experimental routes to Dispatcher. */
+// Use the physical route identity independently of its calculated direction.
+function routeInspectionPhysicalKey(route: PersistedRouteTableEntry): string {
+  const states = (items: TurnoutStateRequirement[]) =>
+    [...items].sort((a, b) => a.address - b.address || Number(a.closed) - Number(b.closed))
+      .map(item => [item.address, item.closed]);
+  return JSON.stringify([
+    route.fromBlockId, route.toBlockId, route.nodes,
+    route.blockPath.map(block => [block.id, block.nodeIndex]),
+    route.edgePath.map(edge => [
+      edge.from, edge.to, states(edge.turnoutStates),
+      edge.turnoutPath.map(passage => [passage.elementId, states(passage.turnoutStates)]),
+    ]),
+    states(route.turnoutStates),
+  ]);
+}
+
+function routeInspectionKey(route: PersistedRouteTableEntry): string {
+  return JSON.stringify([routeInspectionPhysicalKey(route), route.locoDirection]);
+}
+
+export function getReferenceAwareRoutePreview(result: ClientRouteGraphBuildResult) {
+  const legacy = routeTableFromResult(result);
+  const experimental = routeTableFromResult(result, true);
+  const keys = new Set(legacy.map(routeInspectionKey));
+  return experimental.map(route => ({
+    ...route,
+    added: !keys.has(routeInspectionKey(route)),
+  }));
+}
+
+function inspectReferenceAwareRoutes(
+  result: ClientRouteGraphBuildResult,
+  legacyTable: PersistedRouteTableEntry[]
+): void {
+  if (!result.graph.edges.some(edge => edge.referenceDirections)) return;
+  const experimental = routeTableFromResult(result, true);
+  const legacyPairs = new Set(legacyTable.map(route => `${route.fromBlockId}:${route.toBlockId}`));
+  const pairs = new Set(experimental.map(route => `${route.fromBlockId}:${route.toBlockId}`));
+  const legacyKeys = new Set(legacyTable.map(routeInspectionKey));
+  const experimentalKeys = new Set(experimental.map(routeInspectionKey));
+  const legacyPhysicalKeys = new Set(legacyTable.map(routeInspectionPhysicalKey));
+  const experimentalPhysicalKeys = new Set(experimental.map(routeInspectionPhysicalKey));
+  const retained = legacyTable.filter(route => experimentalKeys.has(routeInspectionKey(route)));
+  const lost = legacyTable.filter(route => !experimentalKeys.has(routeInspectionKey(route)));
+  const added = experimental.filter(route => !legacyKeys.has(routeInspectionKey(route)));
+  const addedPhysical = added.filter(route => !legacyPhysicalKeys.has(routeInspectionPhysicalKey(route)));
+  const lostPhysical = lost.filter(route => !experimentalPhysicalKeys.has(routeInspectionPhysicalKey(route)));
+  const flippedArrival = experimental.filter(route =>
+    route.arrivalDirection !== undefined &&
+    route.arrivalDirection !== "unknown" &&
+    route.locoDirection !== "unknown" &&
+    route.arrivalDirection !== route.locoDirection);
+  const changedArrivalOnRetained = experimental.filter(route =>
+    legacyKeys.has(routeInspectionKey(route)) &&
+    route.arrivalDirection !== undefined &&
+    route.arrivalDirection !== "unknown" &&
+    route.locoDirection !== "unknown" &&
+    route.arrivalDirection !== route.locoDirection);
+  const graphMissingPairs = [];
+  const checkedPairs = new Set<string>();
+  for (const route of experimental) {
+    const pair = `${route.fromBlockId}:${route.toBlockId}`;
+    if (checkedPairs.has(pair)) continue;
+    checkedPairs.add(pair);
+    const from = route.nodes[0];
+    const to = route.nodes[route.nodes.length - 1];
+    if (from && to && !result.graph.findRoute(from, to, true)) {
+      graphMissingPairs.push({ from: route.fromBlockName, to: route.toBlockName });
+    }
+  }
+  console.info("Reference-aware route inspection (not executable)", {
+    legacyPairs: legacyPairs.size,
+    experimentalPairs: pairs.size,
+    additionalPairs: [...pairs].filter(pair => !legacyPairs.has(pair)).length,
+    lostPairs: [...legacyPairs].filter(pair => !pairs.has(pair)).length,
+    legacyVariants: legacyTable.length,
+    experimentalVariants: experimental.length,
+    retainedVariants: retained.length,
+    lostVariants: lost.length,
+    addedVariants: added.length,
+    addedPhysicalVariants: new Set(addedPhysical.map(routeInspectionPhysicalKey)).size,
+    lostPhysicalVariants: new Set(lostPhysical.map(routeInspectionPhysicalKey)).size,
+    legacyDuplicateVariants: legacyTable.length - legacyKeys.size,
+    experimentalDuplicateVariants: experimental.length - experimentalKeys.size,
+    legacyDuplicatePhysicalPaths: legacyTable.length - legacyPhysicalKeys.size,
+    experimentalDuplicatePhysicalPaths: experimental.length - experimentalPhysicalKeys.size,
+    flippedArrivalVariants: flippedArrival.length,
+    retainedWithFlippedArrival: changedArrivalOnRetained.length,
+    graphMissingPairs: graphMissingPairs.length,
+  });
+  const describe = (route: PersistedRouteTableEntry) => ({
+    from: route.fromBlockName, to: route.toBlockName,
+    departure: route.locoDirection, arrival: route.arrivalDirection ?? "legacy",
+    path: route.nodes.join(" → "),
+    turnouts: route.turnoutStates.map(state => `${state.address}:${state.closed ? "C" : "T"}`).join(", "),
+    turnoutPath: route.edgePath.map(edge => edge.turnoutPath.map(p => p.elementId).join(" → ")).join(" | "),
+  });
+  console.info("Lost legacy variants", lost.length);
+  console.table(lost.map(describe));
+  console.info("Added reference-aware variants", added.length);
+  console.table(added.map(describe));
+  console.info("Retained variants with flipped arrival", changedArrivalOnRetained.length);
+  console.table(changedArrivalOnRetained.map(describe));
+  if (graphMissingPairs.length) console.table(graphMissingPairs);
+}
+
+// Preserve old checkpoint-based selections. New physical variants require
+// an explicit variant ID; they cannot silently replace a saved movement.
+function referenceAwareRouteTable(result: ClientRouteGraphBuildResult): PersistedRouteTableEntry[] {
+  const legacy = routeTableFromResult(result);
+  if (!result.graph.edges.some(edge => edge.referenceDirections)) return legacy;
+  const experimental = routeTableFromResult(result, true);
+  const legacyKeys = new Set(legacy.map(routeInspectionKey));
+  const experimentalKeys = new Set(experimental.map(routeInspectionKey));
+  if (legacy.some(route => !experimentalKeys.has(routeInspectionKey(route)))) {
+    console.warn("Reference-aware generation would lose legacy routes; keeping the legacy table.");
+    return legacy;
+  }
+  return experimental.map(route => ({
+    ...route,
+    variantId: routeInspectionKey(route),
+    referenceOnly: !legacyKeys.has(routeInspectionKey(route)),
+  }));
+}
+
 function createPersistedState(
   result: ClientRouteGraphBuildResult,
   fingerprint: string,
@@ -919,10 +1038,7 @@ function createPersistedState(
       topologyRevision,
     graph:
       graphToDto(result),
-    routeTable:
-      routeTableFromResult(
-        result
-      ),
+    routeTable: referenceAwareRouteTable(result),
   };
 }
 
@@ -1226,6 +1342,14 @@ export function ensureClientRouteGraph(
       persisted,
     }
   );
+
+  if (options.force) {
+    try {
+      inspectReferenceAwareRoutes(result, routeTableFromResult(result));
+    } catch (error) {
+      console.warn("Reference-aware route inspection failed; legacy routes retained.", error);
+    }
+  }
 
   return {
     result,

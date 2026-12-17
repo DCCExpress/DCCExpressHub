@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import { ActionIcon, Button, ColorInput, FileButton, Group, ScrollArea, SegmentedControl, Select, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { IconPhoto, IconTrash, IconUpload, IconX } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -96,22 +97,22 @@ export default function FunctionIconPicker({ opened, value, onClose, onSelect }:
     : custom.map(icon => ({ key: icon.value, label: icon.name, custom: icon }));
 
   return <AppModal opened={opened} onClose={onClose} draggable centered headerHeight={40}
-    title="Function icon" size="min(610px, calc(100vw - 24px))" zIndex={4000}
+    title={locoI18n.t("locoEditor.function_icon")} size="min(610px, calc(100vw - 24px))" zIndex={4000}
     styles={{ content: { height: 530, maxHeight: "calc(100dvh - 24px)", display: "flex", flexDirection: "column" },
       body: { flex: 1, minHeight: 0, overflow: "hidden" } }}>
     <Stack gap="xs" h="100%" style={{ minHeight: 0 }}>
       <SegmentedControl fullWidth value={tab} onChange={setTab}
-        data={[{ label: "Built-in", value: "builtin" }, { label: "My icons", value: "custom" }]}/>
+        data={[{ label: locoI18n.t("locoEditor.builtIn"), value: "builtin" }, { label: locoI18n.t("locoEditor.my_icons"), value: "custom" }]}/>
       {tab === "custom" && <Group gap="xs">
         <FileButton accept="image/png,image/webp,image/svg+xml,.svg" onChange={file => void upload(file)}>
-          {props => <Button {...props} loading={busy} size="xs" variant="light" leftSection={<IconUpload size={14}/>}>Upload icon</Button>}
+          {props => <Button {...props} loading={busy} size="xs" variant="light" leftSection={<IconUpload size={14}/>}>{locoI18n.t("locoEditor.upload_icon")}</Button>}
         </FileButton>
         <Text size="xs" c="dimmed">PNG / WebP / SVG · max. 256 KB</Text>
       </Group>}
       <ScrollArea style={{ flex: 1, minHeight: 0 }} type="auto">
         <Table striped highlightOnHover stickyHeader verticalSpacing={5} horizontalSpacing="xs">
           <Table.Thead>
-            <Table.Tr><Table.Th>Icon</Table.Th><Table.Th w={230}>Colors</Table.Th><Table.Th w={44} ta="center"><IconTrash size={15}/></Table.Th></Table.Tr>
+            <Table.Tr><Table.Th>{locoI18n.t("locoEditor.icon")}</Table.Th><Table.Th w={230}>{locoI18n.t("locoEditor.colors")}</Table.Th><Table.Th w={44} ta="center"><IconTrash size={15}/></Table.Th></Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {rows.map(row => {
@@ -133,14 +134,14 @@ export default function FunctionIconPicker({ opened, value, onClose, onSelect }:
                 <Table.Td>
                   {canTint && <Group gap={5} wrap="nowrap">
                     <Select size="xs" w={105} comboboxProps={{ withinPortal: true, zIndex: 5500 }}
-                      value={style.mode} data={[{ value: "original", label: "Original" }, { value: "tint", label: "Tint" }]}
+                      value={style.mode} data={[{ value: "original", label: locoI18n.t("locoEditor.original") }, { value: "tint", label: locoI18n.t("locoEditor.tint") }]}
                       onChange={v => changeStyle(row.key, { mode: v === "tint" ? "tint" : "original" })}/>
                     {style.mode === "tint" && <ColorInput size="xs" w={110} value={style.color} onChange={color => changeStyle(row.key, { color })}
                       format="hex" withEyeDropper={false} popoverProps={{ withinPortal: true, zIndex: 5500 }}/>}
                   </Group>}
                 </Table.Td>
                 <Table.Td ta="center">
-                  {row.custom && <Tooltip label={usedIcons.has(row.key) ? "Icon in use" : "Delete icon"}>
+                  {row.custom && <Tooltip label={usedIcons.has(row.key) ? locoI18n.t("locoEditor.icon_in_use") : locoI18n.t("locoEditor.delete_icon")}>
                     <span><ActionIcon color="red" size="sm" variant="light" disabled={busy || usedIcons.has(row.key)}
                       onClick={() => void remove(row.custom!)} aria-label={`Delete ${row.label}`}><IconTrash size={16}/></ActionIcon></span>
                   </Tooltip>}
@@ -150,11 +151,11 @@ export default function FunctionIconPicker({ opened, value, onClose, onSelect }:
           </Table.Tbody>
         </Table>
       </ScrollArea>
-      <Group gap="xs"><IconPhoto size={17}/><Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{selection || "No icon selected"}</Text></Group>
+      <Group gap="xs"><IconPhoto size={17}/><Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{selection || locoI18n.t("locoEditor.no_icon_selected")}</Text></Group>
       {error && <Text c="red" size="xs">{error}</Text>}
       <Group justify="flex-end" gap="xs">
-        <Button size="xs" color="gray" variant="light" onClick={onClose}>Cancel</Button>
-        <Button size="xs" color="red" variant="light" disabled={busy || !value} onClick={() => { onSelect("", "original", "#ffffff"); onClose(); }}>Clear icon</Button>
+        <Button size="xs" color="gray" variant="light" onClick={onClose}>{locoI18n.t("locoEditor.cancel")}</Button>
+        <Button size="xs" color="red" variant="light" disabled={busy || !value} onClick={() => { onSelect("", "original", "#ffffff"); onClose(); }}>{locoI18n.t("locoEditor.clear_icon")}</Button>
         <Button size="xs" loading={busy} onClick={() => void commit()}>OK</Button>
       </Group>
     </Stack>

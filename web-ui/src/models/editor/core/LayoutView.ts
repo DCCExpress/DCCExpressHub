@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../elements/TrackTurnoutDoubleSingleElement";
 import { normalizeStationRoutes, type StationRouteDefinition } from "@/domain/layout/stationRoutes";
 import type {
   Loco,
@@ -72,6 +73,7 @@ import { resolveRouteSecondClosed } from "../turnout/routeTurnoutState";
 
 
 export type RouteTurnoutElement =
+  | TrackTurnoutDoubleSingleElement
   | TrackTurnoutLeftElement
   | TrackTurnoutRightElement
   | TrackTurnoutTwoWayElement;
@@ -80,6 +82,7 @@ export function isTurnoutElement(
   element: BaseElement | null | undefined
 ): element is RouteTurnoutElement {
   return (
+    element instanceof TrackTurnoutDoubleSingleElement ||
     element instanceof TrackTurnoutLeftElement ||
     element instanceof TrackTurnoutRightElement ||
     element instanceof TrackTurnoutTwoWayElement
@@ -204,6 +207,11 @@ function getActiveConnectionPairs(
   element: TrackElement,
   routeStates?: RouteStateMap
 ): NeighborPointPair[] {
+  if (element instanceof TrackTurnoutDoubleSingleElement) {
+    const physicalClosed = routeStates?.get(element.id)?.closed ?? element.turnoutClosed;
+    return element.getActiveConnectionPairs(physicalClosed === element.turnoutClosedValue);
+  }
+
   if (
     element instanceof
     TrackTurnoutDoubleElement
@@ -566,6 +574,7 @@ export class LayoutView
         element.isRoute = false;
         element.routeConnectionIndices = [];
         element.section = 0;
+        element.directionConflictIds = [];
       }
     );
   }
@@ -920,6 +929,7 @@ export class LayoutView
     for (const element of trackElements) {
       element.section = 0;
       element.partSegment = "";
+      element.directionConflictIds = [];
       element.travelDirection = "unknown";
     }
 
@@ -947,6 +957,8 @@ export class LayoutView
 
       element.partSegment =
         runtime.partSegment ?? "";
+
+      element.directionConflictIds = [...(runtime.directionConflictIds ?? [])];
 
       element.travelDirection =
         runtime.travelDirection;

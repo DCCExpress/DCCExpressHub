@@ -11,6 +11,8 @@ export type PropertyEditorType =
   | "audioList"
   | "routeBlockSelect"
   | "blockTypeSelect"
+  | "industryCargoSelect"
+  | "industryBlockSelect"
   | "stationSelect"
   | "scriptEditor"
   | "select";

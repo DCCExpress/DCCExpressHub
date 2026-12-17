@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import type { BaseElement } from "../../models/editor/core/BaseElement";
 import { TrackSignalElement } from "../../models/editor/elements/TrackSignalElement";
@@ -20,11 +21,14 @@ export function createTurnoutPreview(
   closed: boolean
 ): BaseElement {
   let turnout:
+    | TrackTurnoutDoubleSingleElement
     | TrackTurnoutLeftElement
     | TrackTurnoutRightElement
     | TrackTurnoutTwoWayElement;
 
-  if (selectedElement.type === ELEMENT_TYPES.TRACK_TURNOUT_LEFT) {
+  if (selectedElement.type === ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE) {
+    turnout = new TrackTurnoutDoubleSingleElement(0, 0);
+  } else if (selectedElement.type === ELEMENT_TYPES.TRACK_TURNOUT_LEFT) {
     turnout = new TrackTurnoutLeftElement(0, 0);
   } else if (selectedElement.type === ELEMENT_TYPES.TRACK_TURNOUT_RIGHT) {
     turnout = new TrackTurnoutRightElement(0, 0);
@@ -35,6 +39,7 @@ export function createTurnoutPreview(
   }
 
   const source = selectedElement as
+    | TrackTurnoutDoubleSingleElement
     | TrackTurnoutLeftElement
     | TrackTurnoutRightElement
     | TrackTurnoutTwoWayElement;

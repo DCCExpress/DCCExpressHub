@@ -20,7 +20,9 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Version: 0.1.0-alpha.10**
+**Version: 0.1.0-alpha.13**
+
+🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
 **DCCExpressHub** is a model railway control and automation application supporting the **DCC-EX**, **Z21 + R-BUS**, and **LocoNet** protocols.
 
@@ -55,7 +57,9 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **Locomotive control** — speed, direction, and functions.
 - **Turnouts and signals** — operate accessories from the control panel or track layout.
 - **Visual layout editor** — create and manage your model railway track plan.
-- **Occupancy and train tracking** — built-in locomotive tracking with continuous occupancy sensors or Alpha10's Reed / Point contacts, including manual driving.
+- **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
+- **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
+- **[Shunting puzzle](#playing-the-shunting-puzzle)** — rearrange real wagons to match a target order and track your time, pulls and coupling operations.
 - **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts.
 - **Timetables** — schedule automatic operations.
 - **Flows and scripts** — set up event-driven automation; generate a starter script from a saved route graph.
@@ -64,6 +68,61 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **External devices** — DCCExpress S88 Adapter and ROCO Z21 WLANMAUS newGen handheld integration.
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
+
+## What's new in Alpha13
+
+### Choosing a game
+
+Open the **gamepad** in the layout toolbar and select **City Economy**, **Shunting puzzle** or **Timetable**. The Games tab in the side panel shows the selected controls. Use **Choose game** to switch. The browser remembers your selection locally. Switching panels does not stop a running timetable.
+
+### Playing the shunting puzzle
+
+1. Select the locomotive by picture and name. In settings, match the headshunt and sidings to the real layout. Enter the wagons in their current order, set their colours and save. Letters distinguish wagons of the same colour.
+2. Start a new target. The puzzle picks a reachable order from your current arrangement. With three to five wagons you use all of them. With more, the target contains five.
+3. Drive the locomotive yourself and confirm each coupling or release in the panel. Each confirmation counts as one operation. Each tracked return from a siding to the headshunt counts as one pull, even with no wagons.
+4. Put the wagons in the requested order on the target track and leave the locomotive uncoupled. The stopwatch stops automatically. **End game** stops the counters early. Stop the locomotive separately. Start the next round from the positions you just reached.
+
+### Running a timetable
+
+In **Games → Timetable**, use **Edit timetable** on a PC to schedule a script or Movement. For a test, jump to just before the first departure, start the timetable and check that FastClock is advancing. A departure at `08:15` follows FastClock. A delay of `+00:02:00` fires two real minutes after starting the timetable, even if FastClock is paused.
+
+**Finish** stops new scheduled departures for all clients. Check running scripts, movements and the clock separately.
+
+### Using a tablet as a browser client
+
+On the same local network, open the Hub's server address including its port in a browser such as Fully Kiosk Browser. Use the Hub computer's LAN address instead of localhost. Drag with one finger to pan and pinch with two to zoom. The track canvas keeps its native resolution throughout the gesture and saves the view when you release. In City Economy, tap crates and wagons to transfer cargo.
+
+### Driving through a reversing loop
+
+Assign the locomotive to its starting block and select its orientation relative to the block's Forward direction. Save the route graph after changing track directions. If a route enters the next block with the opposite reference direction, the Hub updates the locomotive's orientation on confirmed arrival. The decoder can keep driving in the same direction. Two successive reference changes restore the original orientation.
+
+For manual driving, enable train tracking and check the [detection mode](#occupancy-vs-reed--point). In Reed / Point mode, the destination pulse must identify a unique block and a matching locomotive. Check the starting assignment, direction and turnout positions if tracking cannot identify the train. A repeated pulse at the current block should leave its orientation unchanged.
+
+### Playing City Economy
+
+**City Economy** runs on the .NET Hub. Open the Cities palette and place two cities with different products, or a city and an external terminal. Give each block a unique name, select freight tracks in each city's properties and save the layout. The same tracks serve loading and unloading.
+
+1. Open City Economy and press Start. Default speed is 5×. The server continues while the browser is closed and pauses on restart. Pause or stop preserves progress. Reset clears the shared game.
+2. Stop on a freight track. Choose a destination and tap a crate to fill the first empty wagon. Switch destinations between taps to split a load. Tap a yellow-marked wagon at the origin to return its cargo. Drive to each destination manually and tap a green-marked wagon to deliver. Use Bulk transfer for several wagons. The default train holds four wagons. Adjust capacity in Trains.
+3. Watch the countdowns. When incoming goods fall below 30% of storage capacity or outgoing goods reach 80% or more, the city can hire a competitor after three simulated minutes. You can disable external trade per city. Deliveries to or from the terminal earn 70% of the base rate.
+4. Save changes to the layout before playing. Finish deliveries before removing or replacing cities. The city game uses data/state/city-economy.json separately from legacy industry saves. Old factories remain readable but cannot be placed from the editor.
+
+**Shared stock.** All players see the same warehouse. When two trains request the last crate, the Hub accepts only one transfer. A city showing **3 +1** has three wagonloads in stock and one inbound. The inbound wagon takes up space but becomes available for consumption only after unloading. The smile shows satisfaction. Demand and satisfaction do not change the freight rate.
+
+**Scoring.** Assign players to locomotives to compare deliveries. Freight revenue goes to the player assigned at unloading. The Trains tab keeps each locomotive's total across drivers. Missed earnings from external carriers remain a shared statistic.
+
+## What's new in Alpha12
+
+- **Movement arrival** — the locomotive transfers to its reserved destination together with its orientation. Stopping during arrival or departure actions preserves the confirmed block.
+- **Reed detection** — the destination contact applies the reserved orientation immediately, even before the Movement loop resumes.
+
+## What's new in Alpha11
+
+- **Experimental reversing-loop support** — route generation can distinguish departure and arrival reference directions across reversing track topology. Movement execution converts the selected layout direction into a decoder command using the locomotive's current orientation.
+- **Locomotive orientation** — assign or correct the A-end orientation relative to the block's Forward direction; display it on locomotive panels, occupied blocks and Movement destination previews. Orientation is included in the saved block runtime state.
+- **Route variants** — explicit physical route identifiers allow Movements to distinguish alternative paths with the same endpoints and departure direction.
+
+Reversing-loop support is under development. Electrical polarity switching remains the responsibility of the layout hardware. Continuous routes returning to the same block without an intermediate stop and explicit selection of ambiguous Sequential Movement paths are not yet supported. Test all routes and safety behavior before unattended operation.
 
 ## What's new in Alpha10
 
@@ -102,7 +161,7 @@ The rotary knob increases speed when turned right, decreases it when turned left
 
 ### DCCExpress S88 Adapter for DCC-EX
 
-![DCCExpressHub Gamepad](doc/images/20261030_182549.jpg)
+![DCCExpress S88 Adapter for DCC-EX](doc/images/20261030_182549.jpg)
 
 The [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter) adds **S88 / s88-N occupancy feedback** to a DCC-EX CommandStation-EX setup. An Arduino Uno-based adapter reads S88 feedback modules and makes their states available to DCC-EX through an I2C HAL driver. The command station then reports ordinary DCC-EX sensor events (`<Q>` / `<q>`), which DCCExpressHub can use for occupancy monitoring and automation. Direct USB serial feedback is also supported.
 
@@ -181,7 +240,7 @@ There is no prepackaged Linux release yet. Install the prerequisites if needed (
 ```bash
 git clone https://github.com/DCCExpress/DCCExpressHub.git
 cd DCCExpressHub
-git switch alpha10
+git switch main
 ./run-linux.sh --build
 ./run-linux.sh
 ```
@@ -298,7 +357,7 @@ Log out and back in for the group change to take effect.
 ## Links
 
 - [Download releases](https://github.com/DCCExpress/DCCExpressHub/releases)
-- [Project website](https://dccexpress.github.io/DCCExpressHubWeb/)
+- [Project website](https://dccexpress.github.io/DCCExpressHubWeb/?lang=en)
 - [DCC-EX](https://dcc-ex.com/)
 - [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter)
 

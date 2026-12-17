@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import { useEffect, useState } from "react";
 import { Alert, Badge, Button, Card, Group, NumberInput, Stack, Table, Text, Title } from "@mantine/core";
 import type { Loco } from "../../domain/domainTypes";
@@ -21,7 +22,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     setEditing({});
     setMessage("");
     void fetch("/api/decoder-profiles", { cache: "no-store" })
-      .then(async r => { if (!r.ok) throw Error("Could not load saved decoder profiles"); return r.json() as Promise<Saved[]>; })
+      .then(async r => { if (!r.ok) throw Error(locoI18n.t("locoEditor.could_not_load_saved_decoder_profiles")); return r.json() as Promise<Saved[]>; })
       .then(list => {
         if (!alive) return;
         setProfile(list.find(item => item.address === loco.address) ?? null);
@@ -33,9 +34,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     if (!Number.isInteger(value) || value < 0 || value > 255) return;
     const original = profile?.cvValues[String(cv)];
     if (!window.confirm(
-      `POM write CV${cv} = ${value} to locomotive DCC address ${loco.address} on MAIN?\n` +
-      `Profile baseline: ${original ?? "unknown"}\n` +
-      `This command has NO decoder read-back verification. Verify the address and ensure only the intended locomotive responds.`
+      locoI18n.t("locoEditor.pomConfirm", { cv, value, address: loco.address, base: original ?? "—" })
     )) return;
     setBusy(true);
     setMessage("");
@@ -45,8 +44,8 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
         `loco-profile-${loco.address}-${cv}-${Date.now()}`,
         "pomWriteCv", { address: loco.address, cv, value }
       );
-      if (!result.ok) throw Error(result.message ?? "POM command rejected");
-      setMessage(`POM CV${cv} = ${value} command sent to #${loco.address}${restore ? " (saved profile baseline)" : ""}. Unverified; stored baseline unchanged.`);
+      if (!result.ok) throw Error(result.message ?? locoI18n.t("locoEditor.pom_command_rejected"));
+      setMessage(locoI18n.t("locoEditor.pomSent", { cv, value, address: loco.address }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -54,34 +53,34 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     }
   };
   return <Stack gap="md" p="sm">
-    <Title order={4}>Decoder profile · locomotive #{loco.address}</Title>
-    {!profile ? <Alert color="yellow">No saved decoder CV profile for this DCC address. Read the decoder on Programming → Profile and use Save to Hub profiles.</Alert> :
+    <Title order={4}>{locoI18n.t("locoEditor.decoder_profile_locomotive")}{loco.address}</Title>
+    {!profile ? <Alert color="yellow">{locoI18n.t("locoEditor.no_saved_decoder_cv_profile_for_this")}</Alert> :
       <>
-        <Alert color="blue">Profile matched by DCC address only, not a verified hardware serial number. CV8 manufacturer and CV7 version are not unique. A POM write is not proof that the CV changed.</Alert>
+        <Alert color="blue">{locoI18n.t("locoEditor.profile_matched_by_dcc_address_only_not")}</Alert>
         <Group>
-          <Badge>CV8 manufacturer: {profile.identity?.manufacturerId ?? "unknown"}</Badge>
-          <Badge>CV7 version: {profile.identity?.decoderVersion ?? "unknown"}</Badge>
+          <Badge>{locoI18n.t("locoEditor.cv8_manufacturer")} {profile.identity?.manufacturerId ?? "unknown"}</Badge>
+          <Badge>{locoI18n.t("locoEditor.cv7_version")} {profile.identity?.decoderVersion ?? "unknown"}</Badge>
           <Badge>CV105/106: {profile.identity?.userId1 ?? "?"}/{profile.identity?.userId2 ?? "?"}</Badge>
         </Group>
         <Card withBorder>
-          <Title order={5} mb="xs">Motor momentum · POM controls</Title>
-          <Text size="sm" mb="sm">Higher CV3 means slower acceleration. Higher CV4 means longer braking delay and generally longer stopping distance. The baseline comes from the saved PROG read; Reset CV writes that value back by POM.</Text>
+          <Title order={5} mb="xs">{locoI18n.t("locoEditor.motor_momentum_pom_controls")}</Title>
+          <Text size="sm" mb="sm">{locoI18n.t("locoEditor.higher_cv3_means_slower_acceleration_higher_cv4")}</Text>
           <Table>
-            <Table.Thead><Table.Tr><Table.Th>CV</Table.Th><Table.Th>Stored baseline</Table.Th><Table.Th>New value</Table.Th><Table.Th>Actions</Table.Th></Table.Tr></Table.Thead>
+            <Table.Thead><Table.Tr><Table.Th>CV</Table.Th><Table.Th>{locoI18n.t("locoEditor.stored_baseline")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.new_value")}</Table.Th><Table.Th>{locoI18n.t("locoEditor.actions")}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {([3,4] as const).map(cv => {
                 const baseline = profile.cvValues[String(cv)];
                 const value = editing[String(cv)] ?? baseline ?? 0;
                 return <Table.Tr key={cv}>
-                  <Table.Td>CV{cv} · {cv===3 ? "Acceleration" : "Braking"}</Table.Td>
-                  <Table.Td>{baseline ?? "Not read"}</Table.Td>
+                  <Table.Td>CV{cv} · {cv===3 ? locoI18n.t("locoEditor.acceleration") : locoI18n.t("locoEditor.braking")}</Table.Td>
+                  <Table.Td>{baseline ?? locoI18n.t("locoEditor.not_read")}</Table.Td>
                   <Table.Td><NumberInput min={0} max={255} disabled={busy} w={110} value={value} onChange={v => setEditing(old => ({...old,[String(cv)]:v}))}/></Table.Td>
                   <Table.Td>
                     <Group gap="xs">
                       <Button size="xs" disabled={busy || !Number.isInteger(Number(value)) || Number(value)<0 || Number(value)>255}
-                        onClick={() => void write(cv, Number(value), false)}>Write POM</Button>
+                        onClick={() => void write(cv, Number(value), false)}>{locoI18n.t("locoEditor.write_pom")}</Button>
                       <Button size="xs" variant="outline" disabled={busy || baseline === undefined}
-                        onClick={() => void write(cv, baseline!, true)}>Reset CV</Button>
+                        onClick={() => void write(cv, baseline!, true)}>{locoI18n.t("locoEditor.reset_cv")}</Button>
                     </Group>
                   </Table.Td>
                 </Table.Tr>;

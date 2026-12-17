@@ -23,6 +23,7 @@ const TURNOUT_TYPES = new Set([
   "trackturnoutright",
   "trackturnouttwoway",
   "trackturnouttreeway",
+  "trackturnoutdoublesingle",
   "trackturnoutdouble",
 ]);
 

@@ -130,9 +130,9 @@ export default function LocoDialogContent({
               {/* Actions tab is intentionally hidden for alpha8; keep its panel and implementation intact. */}
               {/* <Tabs.Tab value="actions">{t("locodialog.tabs.actions")}</Tabs.Tab> */}
               <Tabs.Tab value="extended">{t("locodialog.extended_params")}</Tabs.Tab>
-              <Tabs.Tab value="counters">Mechanical counters</Tabs.Tab>
-              <Tabs.Tab value="calibration">Precision Braking (Experimental)</Tabs.Tab>
-              <Tabs.Tab value="decoder">Decoder CV</Tabs.Tab>
+              <Tabs.Tab value="counters">{i18next.t("locoEditor.mechanical_counters")}</Tabs.Tab>
+              <Tabs.Tab value="calibration">{i18next.t("locoEditor.precision_braking_experimental")}</Tabs.Tab>
+              <Tabs.Tab value="decoder">{i18next.t("locoEditor.decoder_cv")}</Tabs.Tab>
               <Tabs.Tab value="statistics" style={{ marginLeft: "auto" }}>
                 {t("locodialog.tabs.statistics")}
               </Tabs.Tab>
@@ -191,7 +191,7 @@ export default function LocoDialogContent({
                 />
 
                 <NumberInput
-                  label="Locomotive length (mm)"
+                  label={i18next.t("locoEditor.locomotive_length_mm")}
                   value={selectedLoco.locomotiveLengthMm ?? selectedLoco.length}
                   min={1}
                   onChange={value => {
@@ -201,7 +201,7 @@ export default function LocoDialogContent({
                   }}
                 />
                 <NumberInput
-                  label="Total wagon length (mm)"
+                  label={i18next.t("locoEditor.total_wagon_length_mm")}
                   value={selectedLoco.wagonsLengthMm ?? 0}
                   min={0}
                   onChange={value => {
@@ -210,25 +210,24 @@ export default function LocoDialogContent({
                     updateSelectedLoco({ locomotiveLengthMm, wagonsLengthMm, length: locomotiveLengthMm + wagonsLengthMm });
                   }}
                 />
-                <Text size="xs" c="dimmed">Total train length: {selectedLoco.length} mm</Text>
+                <Text size="xs" c="dimmed">{i18next.t("locoEditor.total_train_length")} {selectedLoco.length} mm</Text>
 
                 <Checkbox
-                  label="Entire train electrically detectable"
-                  description="Enable only when the last vehicle also reliably maintains block occupancy (for example, current-consuming coaches). Otherwise the sensor sees only the locomotive."
+                  label={i18next.t("locoEditor.entire_train_electrically_detectable")}
+                  description={i18next.t("locoEditor.enable_only_when_the_last_vehicle_also")}
                   checked={selectedLoco.entireTrainDetectable ?? false}
                   onChange={event => updateSelectedLoco({ entireTrainDetectable: event.currentTarget.checked })}
                 />
                 <NumberInput
-                  label="Train clearance margin (mm)"
-                  description="Additional distance reserved around the train envelope. Used by future block release safety logic."
+                  label={i18next.t("locoEditor.train_clearance_margin_mm")}
+                  description={i18next.t("locoEditor.additional_distance_reserved_around_the_train_envelope")}
                   value={selectedLoco.trainClearanceMarginMm ?? 30}
                   min={0}
                   max={2000}
                   onChange={value => updateSelectedLoco({ trainClearanceMarginMm: Math.max(0, Number(value) || 0) })}
                 />
                 <Text size="xs" c="dimmed">
-                  A block detects electrical occupancy along its entire length. If only the locomotive is detectable, the cars may remain in a block after its occupancy signal goes OFF. Never use that OFF signal alone to release the train tail.
-                </Text>
+                  {i18next.t("locoEditor.a_block_detects_electrical_occupancy_along_its")} </Text>
 
 
                   </Stack>
@@ -306,8 +305,8 @@ export default function LocoDialogContent({
       opened={deleteConfirmationOpen}
       onCancel={() => { setDeleteConfirmationOpen(false); setPendingDeleteId(null); }}
       onConfirm={confirmLocoDeletion}
-      title={i18next.t("locodialog.confirmDeleteTitle", { defaultValue: "Delete locomotive?" })}
-      message={i18next.t("locodialog.confirmDeleteMessage", {
+      title={i18next.t("locoEditor.deleteTitle", { defaultValue: "Delete locomotive?" })}
+      message={i18next.t("locoEditor.deleteMessage", {
         defaultValue: "Remove locomotive {{name}} (DCC address {{address}}) from the editor? Save to apply the deletion.",
         name: pendingDeleteLoco?.name || t("locodialog.unknownloco"),
         address: pendingDeleteLoco?.address ?? "—",

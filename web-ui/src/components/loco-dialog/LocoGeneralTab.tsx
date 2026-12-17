@@ -84,24 +84,25 @@ export default function LocoGeneralTab({
 
         <Checkbox
           label={t("locodialog.loco_direction_invert")}
+          description={t("locodialog.loco_direction_invert_description")}
           checked={loco.invert}
           onChange={event => onPatch({ invert: event.currentTarget.checked })}
         />
         </Stack>
         <Stack gap="md">
-          <Text fw={600}>Speed profile</Text>
-          <Text c="dimmed" size="xs">DCC speed steps.</Text>
+          <Text fw={600}>{i18next.t("locoEditor.speed_profile")}</Text>
+          <Text c="dimmed" size="xs">{i18next.t("locoEditor.dcc_speed_steps")}</Text>
           <NumberInput
-            label="Minimum speed"
-            description="Lowest stable running speed · DCC step"
+            label={i18next.t("locoEditor.minimum_speed")}
+            description={i18next.t("locoEditor.lowest_stable_running_speed_dcc_step")}
             value={loco.minimumSpeed ?? 8}
             min={1}
             max={126}
             onChange={value => onPatch({ minimumSpeed: Math.max(1, Math.min(126, Number(value) || 1)) })}
           />
           <NumberInput
-            label="Medium speed"
-            description="Reduced running speed · DCC step"
+            label={i18next.t("locoEditor.medium_speed")}
+            description={i18next.t("locoEditor.reduced_running_speed_dcc_step")}
             value={loco.mediumSpeed ?? 24}
             min={1}
             max={126}

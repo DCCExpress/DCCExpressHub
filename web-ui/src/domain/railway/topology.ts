@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import {
   getDirection,
   getDirectionXy,
@@ -264,6 +265,7 @@ export type TopologyTurnoutElement =
   | TrackTurnoutRightElement
   | TrackTurnoutTwoWayElement
   | TrackTurnoutThreeWayElement
+  | TrackTurnoutDoubleSingleElement
   | TrackTurnoutDoubleElement;
 
 export type TopologyTrackElement =
@@ -291,6 +293,7 @@ export function isTopologyTurnoutElement(
     element instanceof TrackTurnoutRightElement ||
     element instanceof TrackTurnoutTwoWayElement ||
     element instanceof TrackTurnoutThreeWayElement ||
+    element instanceof TrackTurnoutDoubleSingleElement ||
     element instanceof TrackTurnoutDoubleElement
   );
 }
@@ -372,6 +375,11 @@ function createTopologyElement(data: SerializedLayoutElementDto): RailwayTopolog
     case ELEMENT_TYPES.TRACK_TURNOUT_RIGHT: return createTurnoutRightElement(data);
     case ELEMENT_TYPES.TRACK_TURNOUT_TWO_WAY: return createTurnoutTwoWayElement(data);
     case ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY: return createTurnoutThreeWayElement(data);
+    case ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE: {
+      const element = applyTrackData(new TrackTurnoutDoubleSingleElement(numberValue(data.x, 0), numberValue(data.y, 0)), data);
+      element.turnoutAddress = numberValue(data.turnoutAddress, 0);
+      return element;
+    }
     case ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE: return createTurnoutDoubleElement(data);
     case ELEMENT_TYPES.TRACK_BLOCK: return createBlockElement(data);
     case ELEMENT_TYPES.TRACK_SENSOR: return createSensorElement(data);

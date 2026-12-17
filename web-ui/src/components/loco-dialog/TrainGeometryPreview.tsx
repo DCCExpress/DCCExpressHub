@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import { Card, Group, SegmentedControl, Stack, Text } from "@mantine/core";
 
 type ConsistMode = "pull" | "push";
@@ -34,23 +35,23 @@ export default function TrainGeometryPreview({
   return (
     <Stack gap="sm">
       <Group justify="space-between" align="center" wrap="wrap">
-        <Text fw={600}>Train geometry</Text>
+        <Text fw={600}>{locoI18n.t("locoEditor.train_geometry")}</Text>
         <SegmentedControl
           size="xs"
           value={mode}
           onChange={value => onModeChange(value as ConsistMode)}
-          data={[{ label: "Pull", value: "pull" }, { label: "Push", value: "push" }]}
+          data={[{ label: locoI18n.t("locoEditor.pull"), value: "pull" }, { label: locoI18n.t("locoEditor.push"), value: "push" }]}
         />
       </Group>
       <Card withBorder p="sm">
         <svg viewBox="0 0 650 225" width="100%" role="img"
-          aria-label={mode === "pull" ? "Train pulling to the right within a marked block" : "Train pushing to the right within a marked block"}>
+          aria-label={mode === "pull" ? locoI18n.t("locoEditor.train_pulling_to_the_right_within_a") : locoI18n.t("locoEditor.train_pushing_to_the_right_within_a")}>
           <defs>
             <marker id="train-geometry-forward-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto">
               <path d="M0 0 L8 4 L0 8 Z" fill="currentColor" />
             </marker>
           </defs>
-          <text x="325" y="17" textAnchor="middle" fill="currentColor" fontSize="14">Forward</text>
+          <text x="325" y="17" textAnchor="middle" fill="currentColor" fontSize="14">{locoI18n.t("locoEditor.forward")}</text>
           <path d="M170 33 H480" fill="none" stroke="currentColor" strokeWidth="3" markerEnd="url(#train-geometry-forward-arrow)" />
 
           {/* The consist sits about 80 px below the direction arrow. */}
@@ -72,17 +73,16 @@ export default function TrainGeometryPreview({
             stroke="#ef4444" strokeWidth="7" strokeLinecap="butt" />
           <path d={`M${blockLeft} ${trackY - 23} V${trackY + 30} M${blockRight} ${trackY - 23} V${trackY + 30}`}
             stroke="#ef4444" strokeWidth="3" strokeDasharray="5 3" fill="none" />
-          <text x="325" y="205" textAnchor="middle" fill="#ef4444" fontSize="13">Block</text>
+          <text x="325" y="205" textAnchor="middle" fill="#ef4444" fontSize="13">{locoI18n.t("locoEditor.block")}</text>
         </svg>
       </Card>
       <Text size="xs" c="dimmed">
-        Locomotive: {locomotiveLengthMm} mm · Wagons: {wagonsLengthMm} mm ·
-        Total: {trainLengthMm} mm · Clearance: {clearanceMarginMm} mm
+        {locoI18n.t("locoEditor.locomotive")} {locomotiveLengthMm} {locoI18n.t("locoEditor.mm_wagons")} {wagonsLengthMm} {locoI18n.t("locoEditor.mm_total")} {trainLengthMm} {locoI18n.t("locoEditor.mm_clearance")} {clearanceMarginMm} mm
       </Text>
       <Text size="xs" c="dimmed">
         {entireTrainDetectable
-          ? "Entire train electrically detectable: occupancy can remain ON until the last detectable wagon leaves."
-          : "Locomotive-only detection: an OFF sensor does not prove the wagons have cleared the block."}
+          ? locoI18n.t("locoEditor.entire_train_electrically_detectable_occupancy_can_remain")
+          : locoI18n.t("locoEditor.locomotive_only_detection_an_off_sensor_does")}
       </Text>
     </Stack>
   );

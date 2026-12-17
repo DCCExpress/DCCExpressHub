@@ -290,7 +290,7 @@ function HomePage({
   const { t } = useTranslation();
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" data-hub-home="ready">
       <Card className="hero-card" radius={5} p="lg">
         <Stack gap="sm">
           <AppHeader

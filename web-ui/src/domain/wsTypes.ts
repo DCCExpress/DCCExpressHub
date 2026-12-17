@@ -371,6 +371,8 @@ export type MovementRuntimeStatePayload = {
   moving: boolean;
   currentBlockId: number | null;
   targetBlockId: number | null;
+  targetReferenceDirection?: "forward" | "reverse" | null;
+  targetOrientationReversed?: boolean | null;
   currentResourceKey: string | null;
   activeRouteResourceKey: string | null;
   info: string | null;
@@ -541,6 +543,7 @@ export type AutomationResponsePayload = WsCommandResponseMeta & {
 };
 
 export type ServerWsPayloadMap = {
+  cityEconomy: import("./cityEconomy").CitySnapshot;
   "ws:welcome": { message: string };
   heartbeatAck: Record<string, never>;
   rawInfo: { raw: string };
@@ -676,6 +679,13 @@ export type ServerWsPayloadMap = {
   movementResponse: MovementResponsePayload;
   trainDriverStateChanged: TrainDriverStatePayload;
   trainDriverResponse: TrainDriverResponsePayload;
+  trainTrackingResponse: {
+    requestId: string;
+    action: string;
+    ok: boolean;
+    message?: string | null;
+    snapshot: unknown;
+  };
   safetyEmergencyStop: SafetyEmergencyStopPayload;
 
   automationScriptStateChanged: AutomationScriptRuntimeStatePayload;

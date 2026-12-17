@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import { Card, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
@@ -8,6 +9,39 @@ type Props = {
   blockLengthMm: number;
   sourceBlockLengthMm: number;
 };
+
+export function CurrentStopDiagram({ blockName, reverse, mode, wagons, distance }: {
+  blockName: string; reverse: boolean; mode: "pull" | "push"; wagons: boolean; distance: number | null;
+}) {
+  const { t } = useTranslation();
+  // Same schematic axis as TrainGeometryPreview. Decoder inversion is handled by the station.
+  const sign = reverse ? -1 : 1;
+  const entry = 310;
+  const front = entry + sign * (wagons ? 122 : 40);
+  const engineWidth = 72;
+  const wagonWidth = wagons ? 185 : 0;
+  const left = reverse ? front : front - engineWidth - wagonWidth;
+  const engineRight = mode === "pull";
+  const label = distance == null ? t("precisionBrakingMeasurement.distance") : distance + " mm";
+  const heading = (reverse ? t("locoEditor.reverse") : t("locoEditor.forward")) + " · " + blockName;
+  return <svg viewBox="0 0 620 120" width="100%" style={{ maxHeight: 160 }} role="img"
+    aria-label={heading + " · " + label}>
+    <rect x={reverse ? 10 : entry} y="4" width="300" height="111" rx="6" fill="#3b82f6" opacity=".1" />
+    <text x={entry - sign * 150} y="26" textAnchor="middle" fill="currentColor" fontWeight="bold">{heading}</text>
+    <path d={`M${entry - sign * 218} 39 h${sign * 135} l${-sign * 9} -5 m0 10 l${sign * 9} -5`}
+      stroke="#3b82f6" strokeWidth="2" fill="none" />
+    <path d="M310 6 V115" stroke="currentColor" strokeDasharray="5 4" strokeWidth="2" />
+    <path d="M10 97 H610" stroke="#8292a5" strokeWidth="3" />
+    <image href="/images/bobo.png" x={left + (engineRight ? wagonWidth : 0)} y="68" width={engineWidth} height="28" />
+    {wagons && <image href="/images/vagon.png" x={left + (engineRight ? 0 : engineWidth)} y="68" width={wagonWidth} height="28" />}
+    <text x={entry + sign * 83} y="32" fill="#ef4444" fontWeight="bold" textAnchor="middle">{label}</text>
+    <g stroke="#ef4444" strokeWidth="2" fill="none">
+      <path d={`M310 48 H${front}`} />
+      <path d={`M${front} 48 V96`} strokeDasharray="3 3" />
+      {[entry, front].map((x, i) => <path key={x} d={`M${x} 48 l${(i ? -1 : 1) * sign * 8} -4 v8 Z`} fill="#ef4444" />)}
+    </g>
+  </svg>;
+}
 
 /** Dynamic SVG: the two train positions explain A -> B -> C, not live tracking. */
 export default function PrecisionBrakingDiagram({

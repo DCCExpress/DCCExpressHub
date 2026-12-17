@@ -1299,6 +1299,15 @@ function renderLeg(
     );
   }
 
+  lines.push(
+    ...indent([
+      "COMMIT LOCO TO TARGET_BLOCK " +
+        q(
+          leg.to.name
+        ),
+    ])
+  );
+
   if (
     isFinal
   ) {
@@ -1326,10 +1335,6 @@ function renderLeg(
         0
         ? "SOURCE_BLOCK_LEAVE_BARRIER = SKIPPED"
         : "WAIT SOURCE_BLOCK_LEAVE_WATCH TO FIRE",
-      "REMOVE SOURCE_BLOCK_RUNTIME " +
-        q(
-          leg.from.name
-        ),
     ])
   );
 
@@ -1359,15 +1364,6 @@ function renderLeg(
         "AFTER_LEAVE_ACTIONS"
       )
     )
-  );
-
-  lines.push(
-    ...indent([
-      "COMMIT LOCO TO TARGET_BLOCK " +
-        q(
-          leg.to.name
-        ),
-    ])
   );
 
   if (!isFinal) {

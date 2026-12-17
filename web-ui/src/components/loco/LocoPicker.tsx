@@ -196,6 +196,7 @@ export default function LocoPicker({
                 <Group wrap="nowrap" align="center">
                   <LocoImage
                     locoId={loco.id}
+                    locoAddress={loco.address}
                     image={loco.image}
                     name={loco.name}
                     width={120}

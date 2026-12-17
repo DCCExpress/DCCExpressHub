@@ -127,11 +127,11 @@ test("Movement execution script mirrors the core runtime leg order", () => {
       "await WaitForHeldLegReady(",
       "execution.Moving = true",
       "await ApplySpeed",
-      "leg.ArrivedWhen",
+      "while (!ArrivalSatisfied(",
+      "_layout.CommitMovementArrival(",
+      '"arrived"',
       "await WaitForBlockLeave(",
-      "_layout.RemoveBlock(",
       '"afterLeave"',
-      "_layout.SetBlock(",
     ],
     "backend TraverseLeg"
   );
@@ -156,10 +156,9 @@ test("Movement execution script mirrors the core runtime leg order", () => {
       '"APPLY_LOCO_SPEED -> "',
       "renderSourceBlockLeaveWatch(",
       '"WAIT ARRIVED"',
-      '"WAIT SOURCE_BLOCK_LEAVE_WATCH TO FIRE"',
-      '"REMOVE SOURCE_BLOCK_RUNTIME "',
-      '"afterLeave"',
       '"COMMIT LOCO TO TARGET_BLOCK "',
+      '"WAIT SOURCE_BLOCK_LEAVE_WATCH TO FIRE"',
+      '"afterLeave"',
     ],
     "execution script renderLeg"
   );

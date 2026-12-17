@@ -23,7 +23,9 @@ public sealed record MovementRuntimeState(
     string? Error,
     string? RouteDescription = null,
     string? CurrentBlockName = null,
-    string? TargetBlockName = null);
+    string? TargetBlockName = null,
+    string? TargetReferenceDirection = null,
+    bool? TargetOrientationReversed = null);
 
 public sealed record MovementAudioRequest(
     string RequestId,
@@ -92,6 +94,7 @@ public sealed class MovementRouteRefModel
     public int ToBlockId { get; set; }
     public string Direction { get; set; } = "";
     public int[] ViaBlockIds { get; set; } = [];
+    public string? VariantId { get; set; }
 }
 
 public sealed class MovementPageModel
@@ -124,6 +127,8 @@ public sealed class MovementPlanResourceModel
 public sealed class MovementPlanLegModel
 {
     public int Index { get; set; }
+    public string? DepartureReferenceDirection { get; set; }
+    public string? ArrivalReferenceDirection { get; set; }
     public MovementPlanResourceModel From { get; set; } = new();
     public MovementPlanResourceModel To { get; set; } = new();
     public MovementPlanResourceModel[] Resources { get; set; } = [];
@@ -341,8 +346,8 @@ public sealed class MovementRuntime
 
     RuntimeBlock? FindUnknownOccupiedBlock()
     {
-        foreach (var block in
-                 _layout.BlocksForPersistence())
+        var blocks = _layout.BlocksForPersistence();
+        foreach (var block in blocks)
         {
             if (block.SensorAddress == 0 ||
                 !_layout.TryGetSensorState(
@@ -351,10 +356,12 @@ public sealed class MovementRuntime
                 !occupied)
                 continue;
 
-            // A live block sensor is only known/safe when a real locomotive is
-            // already assigned to that block, or Dispatcher has explicitly
-            // reserved it for a target locomotive.
+            // A confirmed transfer can leave the same train over its source
+            // sensor. OFF or loss of feedback invalidates this evidence.
             if (block.Occupied)
+                continue;
+
+            if (block.TrailingLoco != 0 && blocks.Any(b => b.LocoAddress == block.TrailingLoco))
                 continue;
 
             if (block.TargetOnly &&
@@ -758,7 +765,7 @@ public sealed class MovementRuntime
             execution.State with
             {
                 LocoAddress = execution.LocoAddress,
-                Direction = execution.Forward
+                Direction = _hubState.ToLayoutForward(execution.LocoAddress, execution.Forward)
                     ? "forward"
                     : "reverse"
             },
@@ -777,7 +784,7 @@ public sealed class MovementRuntime
                 LocoAddress =
                     execution.LocoAddress,
                 Direction =
-                    execution.Forward
+                    _hubState.ToLayoutForward(execution.LocoAddress, execution.Forward)
                         ? "forward"
                         : "reverse"
             },
@@ -968,10 +975,22 @@ public sealed class MovementRuntime
             id is null ? null :
             execution.Plan.Blocks.FirstOrDefault(block => block.BlockId == id)?.Name;
 
+        var targetLeg = state.TargetBlockId is null ? null :
+            execution.Plan.Legs.FirstOrDefault(leg =>
+                leg.From.BlockId == state.CurrentBlockId &&
+                leg.To.BlockId == state.TargetBlockId);
+        var targetDirection = targetLeg is null ? null :
+            targetLeg.ArrivalReferenceDirection ?? execution.Plan.Direction;
+        if (targetDirection is not ("forward" or "reverse"))
+            targetDirection = null;
+
         state = state with
         {
             CurrentBlockName = BlockName(state.CurrentBlockId),
-            TargetBlockName = BlockName(state.TargetBlockId)
+            TargetBlockName = BlockName(state.TargetBlockId),
+            TargetReferenceDirection = targetDirection,
+            TargetOrientationReversed = targetDirection is null ? null :
+                execution.Forward != (targetDirection == "forward")
         };
         // Polling may recompute the same waiting state many times per second.
         // Suppress identical publications before they fan out to Driver/Timetable/WS.
@@ -2591,6 +2610,8 @@ public sealed class MovementRuntime
         MovementPlanLegModel candidate) =>
         completed.From.BlockId == candidate.From.BlockId &&
         completed.To.BlockId == candidate.To.BlockId &&
+        completed.DepartureReferenceDirection == candidate.DepartureReferenceDirection &&
+        completed.ArrivalReferenceDirection == candidate.ArrivalReferenceDirection &&
         completed.Resources.Select(item => item.Key)
             .SequenceEqual(candidate.Resources.Select(item => item.Key)) &&
         completed.TurnoutStates.SequenceEqual(candidate.TurnoutStates);
@@ -2657,6 +2678,24 @@ public sealed class MovementRuntime
                 candidate.Plan.Blocks[^1].Name
         });
         return alternateLeg;
+    }
+
+    static bool ResolveArrivalOrientation(bool decoderForward, bool departureReversed,
+        string? arrivalDirection) => arrivalDirection switch
+    {
+        "forward" => !decoderForward,
+        "reverse" => decoderForward,
+        null => departureReversed,
+        _ => throw new InvalidOperationException("movement_invalid_reference_direction")
+    };
+
+    // Reed promotion can win the race with cancellation, including a prepared leg.
+    void ReconcileStoppedPosition(Execution execution)
+    {
+        var assigned = _layout.BlocksForPersistence()
+            .FirstOrDefault(block => block.LocoAddress == execution.LocoAddress);
+        execution.CurrentBlockId = assigned?.Id;
+        execution.TargetBlockId = null;
     }
 
     async Task<MovementPlanLegModel> WaitPreDepartureAvailability(
@@ -2789,6 +2828,10 @@ public sealed class MovementRuntime
             leg.To.BlockId is null)
             throw new InvalidOperationException("movement_leg_block_missing");
 
+        var arrivalReversed = ResolveArrivalOrientation(execution.Forward,
+            _hubState.IsLocoOrientationReversed(execution.LocoAddress),
+            leg.ArrivalReferenceDirection);
+
         var ownerId =
             "movement:" +
             execution.Page.Id +
@@ -2827,7 +2870,7 @@ public sealed class MovementRuntime
                             .OrderBy(
                                 token => token)
                             .ToArray(),
-                        0),
+                        0, ArrivalOrientationReversed: arrivalReversed),
                     execution.Cancellation.Token);
 
             if (result.Ok && result.Lease is not null)
@@ -3288,6 +3331,14 @@ public sealed class MovementRuntime
                     execution.Cancellation.Token);
             }
 
+            // Commit the physical arrival before any cancellable ARRIVED/LEAVE work.
+            // A reed pulse may already have promoted this exact reservation.
+            if (!_layout.CommitMovementArrival(lease.ToBlockId, lease.LocoAddress, lease.TargetMarker))
+                throw new InvalidOperationException("movement_destination_commit_failed");
+            execution.CurrentBlockId = lease.ToBlockId;
+            execution.TargetBlockId = null;
+            Patch(execution, currentResourceKey: leg.To.Key, setCurrentResource: true);
+
             await WaitBlockEventDelay(
                 execution,
                 leg.ArrivedDelayMs,
@@ -3324,9 +3375,6 @@ public sealed class MovementRuntime
                 activeRouteResourceKey: leg.To.Key,
                 setActiveRoute: true);
 
-            var destinationCommitted =
-                false;
-
             var finalLeg =
                 execution.FinishAtNextBlock ||
                 ReferenceEquals(
@@ -3351,41 +3399,6 @@ public sealed class MovementRuntime
             await Task.Delay(
                 50,
                 execution.Cancellation.Token);
-
-            // An ARRIVED point event is authoritative in reed mode even at
-            // the FINAL block. Commit the destination before any final-stop
-            // command or user ARRIVED action can delay completion. Previously
-            // only intermediate legs committed here, leaving the last target
-            // orange (reserved) until all the final actions and LEAVE steps
-            // completed.
-            if (_layout.ReedDetectionMode &&
-                leg.To.BlockId is >= 1 and <= 65535)
-            {
-                if (!_layout.SetBlock(
-                        (ushort)leg.To.BlockId.Value,
-                        "",
-                        (ushort)execution.LocoAddress))
-                    throw new InvalidOperationException(
-                        "movement_destination_commit_failed");
-
-                execution.CurrentBlockId = leg.To.BlockId;
-                execution.TargetBlockId = null;
-                destinationCommitted = true;
-
-                _log.LogInformation(
-                    "Reed arrival committed: loco #{Loco} {From}->{To}, destination sensor #{Sensor}, finalLeg={FinalLeg}",
-                    execution.LocoAddress,
-                    leg.From.Name,
-                    leg.To.Name,
-                    leg.To.SensorAddress,
-                    finalLeg);
-
-                if (leg.From.BlockId is >= 1 and <= 65535 &&
-                    leg.From.BlockId != leg.To.BlockId)
-                    _layout.RemoveBlock(
-                        (ushort)leg.From.BlockId.Value,
-                        expectedLocoAddress: (ushort)execution.LocoAddress);
-            }
 
             if (finalLeg)
             {
@@ -3419,54 +3432,7 @@ public sealed class MovementRuntime
                     execution.Plan.Legs.ElementAtOrDefault(
                         leg.Index + 1);
 
-                /*
-                 * Commit ARRIVED immediately. This deliberately decouples
-                 * next-leg preparation from the previous block's LEAVE edge:
-                 * the train may already be safely inside B1 while A1's leave
-                 * detector/action is still catching up.
-                 */
-                if (!destinationCommitted &&
-                    leg.To.BlockId is >= 1 and <= 65535)
-                {
-                    if (!_layout.SetBlock(
-                            (ushort)leg.To.BlockId.Value,
-                            "",
-                            (ushort)execution.LocoAddress))
-                        throw new InvalidOperationException(
-                            "movement_destination_commit_failed");
-
-                    execution.CurrentBlockId = leg.To.BlockId;
-                    execution.TargetBlockId = null;
-                    destinationCommitted = true;
-                }
-
-                /*
-                 * The committed destination is now the source of the next leg,
-                 * so release the old leg before trying to reserve it again.
-                 */
-                // Diagnostic: ARRIVED means the destination detector is ON.
-                // It does not guarantee that the trailing train has cleared
-                // the source block or its turnout section.
-                if (leg.From.SensorAddress is >= 1 and <= 65535 &&
-                    _layout.TryGetSensorState(
-                        (ushort)leg.From.SensorAddress.Value,
-                        out var sourceStillOccupied) &&
-                    sourceStillOccupied)
-                {
-                    _log.LogWarning(
-                        "Movement {Movement} loco #{Loco}: Dispatcher leg {From}->{To} is being released at ARRIVED while SOURCE sensor #{Sensor} remains ON; source LEAVE completed={LeaveFired}; owner={Owner}; turnouts={Turnouts}",
-                        execution.Page.Name,
-                        execution.LocoAddress,
-                        leg.From.Name,
-                        leg.To.Name,
-                        leg.From.SensorAddress.Value,
-                        blockLeaveState.Fired,
-                        lease.OwnerId,
-                        string.Join(",", lease.TurnoutAddresses));
-                }
-
-                _dispatcher.ReleaseLeg(
-                    lease.OwnerId);
+                _dispatcher.ReleaseMovementLeg(lease);
 
                 var held =
                     IsHeld(
@@ -3638,11 +3604,6 @@ public sealed class MovementRuntime
                     blockLeaveState);
             }
 
-            if (leg.From.BlockId is >= 1 and <= 65535)
-                _layout.RemoveBlock(
-                    (ushort)leg.From.BlockId.Value,
-                    expectedLocoAddress: (ushort)execution.LocoAddress);
-
             EmitTrainEvent(
                 execution,
                 "afterLeave",
@@ -3652,23 +3613,6 @@ public sealed class MovementRuntime
                 execution,
                 leg.From.Key,
                 "afterLeave");
-
-            if (!destinationCommitted &&
-                leg.To.BlockId is >= 1 and <= 65535)
-            {
-                if (!_layout.SetBlock(
-                        (ushort)leg.To.BlockId.Value,
-                        "",
-                        (ushort)execution.LocoAddress))
-                    throw new InvalidOperationException(
-                        "movement_destination_commit_failed");
-
-                execution.CurrentBlockId =
-                    leg.To.BlockId;
-
-                execution.TargetBlockId =
-                    null;
-            }
 
             Patch(
                 execution,
@@ -3727,8 +3671,7 @@ public sealed class MovementRuntime
                     execution.ActiveLegOwnerId =
                         null;
 
-                _dispatcher.ReleaseLeg(
-                    lease.OwnerId);
+                _dispatcher.ReleaseMovementLeg(lease);
             }
             else
             {
@@ -3861,6 +3804,7 @@ public sealed class MovementRuntime
                     execution.LocoAddress, execution.Page.Name);
             }
 
+            ReconcileStoppedPosition(execution);
             var safetyError =
                 execution.SafetyError;
 
@@ -3905,6 +3849,7 @@ public sealed class MovementRuntime
             {
             }
 
+            ReconcileStoppedPosition(execution);
             _log.LogError(
                 ex,
                 "Movement {Movement} failed",
@@ -4431,7 +4376,9 @@ public sealed class MovementRuntime
                 LocoAddress =
                     sourceBlock.LocoAddress,
                 Forward =
-                    plan.Direction == "forward",
+                    _hubState.ToDecoderForward(
+                        sourceBlock.LocoAddress,
+                        plan.Direction == "forward"),
                 Cancellation =
                     new CancellationTokenSource(),
                 DesiredSpeed =

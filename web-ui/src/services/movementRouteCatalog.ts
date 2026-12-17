@@ -21,6 +21,7 @@ import {
 
 export type MovementRouteCandidate = {
   key: string;
+  variantId?: string;
   fromBlockId: number;
   fromBlockName: string;
   toBlockId: number;
@@ -52,6 +53,8 @@ type RawRouteEntry =
     "blockPath" |
     "nodes"
   > & {
+    variantId?: unknown;
+    referenceOnly?: unknown;
     fromBlockName?: unknown;
     toBlockName?: unknown;
     blockPath?: Array<{
@@ -432,6 +435,7 @@ export function buildMovementRouteCandidates(
 
             if (
               !routeRef ||
+              (routeRef.variantId ? routeRef.variantId !== raw.variantId : raw.referenceOnly === true) ||
               routeRef.direction !==
                 routeDirection(
                   raw.locoDirection
@@ -544,6 +548,7 @@ export function buildMovementRouteCandidates(
 
     candidates.push({
       key,
+      ...(typeof raw.variantId === "string" ? { variantId: raw.variantId } : {}),
       fromBlockId,
       fromBlockName:
         String(
@@ -684,6 +689,7 @@ export function applyMovementRouteCandidate(
               ]!,
             direction:
               candidate.locoDirection,
+            ...(candidate.variantId ? { variantId: candidate.variantId } : {}),
             viaBlockIds:
               blockIds.length >
                 2

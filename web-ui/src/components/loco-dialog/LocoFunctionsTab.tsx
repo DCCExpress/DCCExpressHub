@@ -185,10 +185,10 @@ export default function LocoFunctionsTab({
   return (
     <Stack h="100%">
       <Group gap="xs" wrap="wrap">
-        <Text size="xs" fw={600}>LocoPanel function buttons</Text>
+        <Text size="xs" fw={600}>{i18next.t("locoEditor.locopanel_function_buttons")}</Text>
         <SegmentedControl size="xs" value={displayMode} onChange={value => setFunctionButtonDisplayMode(value as typeof displayMode)}
-          data={[{ label: "Default (F0–F28)", value: "default" }, { label: "Icon", value: "icon" },
-            { label: "Icon + text", value: "icon-text" }, { label: "Text", value: "text" }]} />
+          data={[{ label: i18next.t("locoEditor.defaultButtons"), value: "default" }, { label: i18next.t("locoEditor.icon"), value: "icon" },
+            { label: i18next.t("locoEditor.iconText"), value: "icon-text" }, { label: i18next.t("locoEditor.text"), value: "text" }]} />
       </Group>
       <Group
         justify="space-between"
@@ -198,7 +198,7 @@ export default function LocoFunctionsTab({
             "locodialog.loco_functions"
           )}
         </Text>
-        <Text size="xs" c="dimmed">Loco Card: {cardFunctionCount} / 5</Text>
+        <Text size="xs" c="dimmed">{i18next.t("locoEditor.loco_card")} {cardFunctionCount} / 5</Text>
 
 
       </Group>
@@ -240,7 +240,7 @@ export default function LocoFunctionsTab({
                   "ui.icon"
                 )}
               </Table.Th>
-              <Table.Th w={88} ta="center">Loco Card</Table.Th>
+              <Table.Th w={88} ta="center">{i18next.t("locoEditor.loco_card_alt")}</Table.Th>
               <Table.Th
                 w={120}
                 ta="center"
@@ -358,7 +358,7 @@ export default function LocoFunctionsTab({
                     <Group gap={4} wrap="nowrap">
                       {(() => {
                         return <ActionIcon size="lg" variant="light" color="gray"
-                          title="Select function icon" aria-label="Select function icon"
+                          title={i18next.t("locoEditor.select_function_icon")} aria-label={i18next.t("locoEditor.select_function_icon")}
                           onClick={() => setIconFunctionId(fn.id)}>
                           {fn.icon ? <FunctionIconAsset fn={fn} size={22} /> : <IconDots size={18} />}
                         </ActionIcon>;

@@ -48,6 +48,17 @@ function followsCheckpoints(route: SavedRoute, checkpoints: number[]): boolean {
   return pos === checkpoints.length;
 }
 
+function referenceDirectionAt(route: SavedRoute, blockId: number): "forward" | "reverse" | "unknown" {
+  const block = route.blockPath.find(item => item.id === blockId);
+  let direction = route.locoDirection;
+  if (!block) return "unknown";
+  for (const edge of route.edgePath.slice(0, block.nodeIndex)) {
+    const next = edge.referenceDirections?.arrival ?? edge.locoDirection;
+    if (next !== "unknown") direction = next;
+  }
+  return direction;
+}
+
 function compileSegments(
   routeTable: SavedRoute[],
   steps: SequentialMovementStep[],
@@ -75,8 +86,6 @@ function compileSegments(
     const direction = steps[start]!.direction;
     let end = start + 1;
     while (end < steps.length - 1 && steps[end]!.waitMode === "pass") {
-      if (steps[end]!.direction !== direction)
-        throw new Error(`Row ${end + 1} (${blockName(steps[end]!.blockId)}): direction changes inside a Pass section. Select Fixed 0 s (valid stop, no waiting) or a longer wait.`);
       end++;
     }
 
@@ -92,7 +101,9 @@ function compileSegments(
       route.fromBlockId === checkpoints[0] &&
       route.toBlockId === checkpoints[checkpoints.length - 1] &&
       route.locoDirection === direction &&
-      followsCheckpoints(route, checkpoints)
+      followsCheckpoints(route, checkpoints) &&
+      steps.slice(start + 1, end).every(step =>
+        referenceDirectionAt(route, step.blockId) === step.direction)
     );
     if (matching.length !== 1) {
       throw new Error(matching.length === 0
@@ -105,6 +116,7 @@ function compileSegments(
         fromBlockId: selected.fromBlockId,
         toBlockId: selected.toBlockId,
         direction,
+        ...(selected.variantId ? { variantId: selected.variantId } : {}),
         viaBlockIds: selected.blockPath.slice(1, -1).map(block => block.id),
       },
       endStepIndex: end,

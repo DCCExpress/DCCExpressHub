@@ -259,6 +259,10 @@ export interface TrackTurnoutTwoWayElementDto extends TrackTurnoutElementDto {
   type: "trackturnouttwoway";
 }
 
+export interface TrackTurnoutDoubleSingleElementDto extends TrackTurnoutElementDto {
+  type: "trackturnoutdoublesingle";
+}
+
 export interface TrackTurnoutDoubleElementDto extends TrackElementDto {
   type: "trackturnoutdouble";
   outputMode?: TurnoutOutputModeDto;
@@ -461,7 +465,39 @@ export interface TrackSignalElementDto extends TrackElementDto {
   valueWhite?: number;
 }
 
+export interface IndustryElementDto extends BaseElementDto {
+  cityDisplay?: Partial<import("../cityEconomy").CityDisplay>;
+  citySize?: string;
+  externalTrade?: boolean;
+  cityGoodsQuantity?: number;
+  cityGoodsCapacity?: number;
+  cityInitialGoods?: number;
+  type: "industry";
+  cardSize?: string;
+  preset: string;
+  simulationEnabled: boolean;
+  inputCargo: string;
+  outputCargo: string;
+  inputQuantity: number;
+  outputQuantity: number;
+  inputCapacity: number;
+  outputCapacity: number;
+  initialInputStock: number;
+  initialOutputStock: number;
+  cycleMinutes: number;
+  freightTracks?: string[];
+  loadingBlock?: string;
+  unloadingBlock?: string;
+  loadingBlocks?: string[];
+  unloadingBlocks?: string[];
+  loadingMinutes: number;
+  unloadingMinutes: number;
+  operatingCostPerHour: number;
+  idleCostPerHour: number;
+}
+
 export type LayoutElementDto =
+  | IndustryElementDto
   | TrackStraightElementDto
   | TrackBridgeElementDto
   | TrackLevelCrossingElementDto
@@ -473,6 +509,7 @@ export type LayoutElementDto =
   | TrackTurnoutLeftElementDto
   | TrackTurnoutRightElementDto
   | TrackTurnoutTwoWayElementDto
+  | TrackTurnoutDoubleSingleElementDto
   | TrackTurnoutDoubleElementDto
   | TrackTurnoutThreeWayElementDto
   | TrackSensorElementDto

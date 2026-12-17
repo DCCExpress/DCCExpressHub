@@ -495,6 +495,32 @@ export class BlockElement extends TrackElement {
           withReadableOverlayAt180(() => {
             drawBlockName();
             ctx.drawImage(img, imgX, imgY, imgW, imgH);
+            {
+              const preview = getMovementBlockRuntime(this.id);
+              const orientation = hasAssignedLoco
+                ? wsClient.getLatestLocoState(displayLocoAddress)?.orientationReversed
+                : preview?.targetPreview && preview.locoAddress === displayLocoAddress
+                  ? preview.orientationReversed
+                  : undefined;
+              if (options?.showOrientation !== false && orientation !== undefined) {
+                const relativeRotation = (this.runtimeForwardRotation ?? this.rotation) - this.rotation
+                  + (this.rotation === 180 ? 180 : 0) + (orientation ? 180 : 0);
+                const right = Math.cos(relativeRotation * Math.PI / 180) >= 0;
+                const size = Math.min(10, Math.max(6, imgH * 0.55));
+                const paddingX = imgW * 0.02;
+                const badgeX = right ? imgX + imgW - size - paddingX : imgX + paddingX;
+                const badgeY = imgY + imgH - size;
+                ctx.save();
+                ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+                ctx.fillRect(badgeX, badgeY, size, size);
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold " + (size * 0.8) + "px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("A", badgeX + size / 2, badgeY + size / 2);
+                ctx.restore();
+              }
+            }
             ctx.fillStyle = fg;
             ctx.font = "8px Arial";
             ctx.textAlign = "center";
@@ -555,16 +581,22 @@ export class BlockElement extends TrackElement {
      * Movement, while locoState is broadcast by the backend to every client.
      */
     const liveDirection =
-      liveLocoState?.direction ??
-      null;
+      liveLocoState
+        ? (liveLocoState.orientationReversed
+          ? (liveLocoState.direction === "forward" ? "reverse" : "forward")
+          : liveLocoState.direction)
+        : null;
 
     const fallbackDirection =
       movementRuntime?.direction ??
       null;
 
-    const direction =
-      liveDirection ??
-      fallbackDirection;
+    const isTargetPreview = this.locoAddress <= 0 &&
+      movementRuntime?.targetPreview === true &&
+      movementRuntime.locoAddress === displayLocoAddress;
+    const direction = isTargetPreview
+      ? movementRuntime.direction
+      : liveDirection ?? fallbackDirection;
 
     if (!direction) {
       return;

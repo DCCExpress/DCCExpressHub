@@ -1,3 +1,4 @@
+import locoI18n from "i18next";
 import {
   Button,
   Card,
@@ -74,7 +75,7 @@ export default function LocoListPanel({
                   <Text fw={600} truncate>{loco.name || t("locodialog.unknownloco")}</Text>
                   <Text size="sm" c={loco.active === false ? "orange" : "dimmed"}>{t("locodialog.locoaddress")}: {loco.address}{loco.active === false ? " · Inactive" : ""}</Text>
                   <Text size="sm" c="dimmed">{t("locodialog.loco_speed_max")}: {loco.maxSpeed}</Text>
-                  <Checkbox size="xs" mt={4} label="Active on layout" checked={loco.active !== false}
+                  <Checkbox size="xs" mt={4} label={locoI18n.t("locoEditor.active_on_layout")} checked={loco.active !== false}
                     onClick={event => event.stopPropagation()}
                     onChange={event => onActiveChange(loco.id, event.currentTarget.checked)} />
                 </Stack>

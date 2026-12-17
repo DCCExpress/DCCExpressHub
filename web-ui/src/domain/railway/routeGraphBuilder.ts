@@ -1,3 +1,4 @@
+import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import {
   Edge,
   Graph,
@@ -78,6 +79,18 @@ export class RouteGraphBuilder {
     this.discoverSectionsFromDirectionElements();
     this.discoverRemainingTrackConnectionSections();
     this.createRouteEdges();
+
+    const flips = this.graph.edges.filter(edge => edge.referenceDirections);
+    if (flips.length > 0) {
+      console.table(flips.map(edge => ({
+        from: edge.from.name,
+        to: edge.to.name,
+        departure: edge.referenceDirections!.departure,
+        arrival: edge.referenceDirections!.arrival,
+        legacyDirection: edge.locoDirection,
+        turnouts: edge.turnoutPath.map(passage => passage.elementId).join(" → "),
+      })));
+    }
 
     return this.graph;
   }
@@ -436,7 +449,8 @@ export class RouteGraphBuilder {
           direction = elem.travelDirection === "forward" ? "reverse" :
             elem.travelDirection === "reverse" ? "forward" : "unknown";
         }
-        this.addRouteEdgeIfMissing(fromNode, toNode, [], [], direction);
+        this.addRouteEdgeIfMissing(fromNode, toNode, [], [], direction,
+          this.getArrivalReferenceDirection(next, elem.pos));
       }
     }
   }
@@ -888,8 +902,19 @@ export class RouteGraphBuilder {
       toNode,
       turnoutStates,
       turnoutPath,
-      locoDirection
+      locoDirection,
+      this.getArrivalReferenceDirection(targetElem, connectedFrom)
     );
+  }
+
+  private getArrivalReferenceDirection(
+    element: TopologyTrackElement,
+    connectedFrom: TopologyPoint
+  ): TravelDirection {
+    const side = this.getLinearConnectionSideTowards(element, connectedFrom);
+    if (!side || element.travelDirection === "unknown") return "unknown";
+    return side === "prev" ? element.travelDirection :
+      element.travelDirection === "forward" ? "reverse" : "forward";
   }
 
   private addRouteEdgeIfMissing(
@@ -897,8 +922,13 @@ export class RouteGraphBuilder {
     to: GraphNode,
     turnoutStates: TurnoutStateRequirement[],
     turnoutPath: RouteTurnoutPassage[],
-    locoDirection: TravelDirection
+    locoDirection: TravelDirection,
+    arrivalDirection: TravelDirection = "unknown"
   ): void {
+    const referenceDirections = locoDirection !== "unknown" &&
+      arrivalDirection !== "unknown" && locoDirection !== arrivalDirection
+      ? { departure: locoDirection, arrival: arrivalDirection }
+      : undefined;
     const normalizedStates =
       this.normalizeTurnoutStates(turnoutStates);
 
@@ -933,7 +963,8 @@ export class RouteGraphBuilder {
         to,
         normalizedStates,
         locoDirection,
-        turnoutPath
+        turnoutPath,
+        referenceDirections
       )
     );
 
@@ -942,16 +973,24 @@ export class RouteGraphBuilder {
     // independently guessing its direction from the track at the other end.
     // This also preserves the ordered chain of turnouts on the return trip.
     if (turnoutPath.length > 0) {
+      // The reverse crossing starts at the original arrival side.
+      // Without a reference flip, preserve the existing inverse direction.
+      const reverseReferenceDirection =
+        referenceDirections?.arrival ?? locoDirection;
       const oppositeDirection: TravelDirection =
-        locoDirection === "forward" ? "reverse" :
-        locoDirection === "reverse" ? "forward" : "unknown";
+        reverseReferenceDirection === "forward" ? "reverse" :
+        reverseReferenceDirection === "reverse" ? "forward" : "unknown";
       const oppositePath = [...turnoutPath].reverse();
       const oppositeKey =
         `${to.name}->${from.name}:${turnoutKey}:${oppositePath.map(p => String(p.elementId)).join(">")}:${oppositeDirection}`;
       if (!this.createdEdgeKeys.has(oppositeKey)) {
         this.createdEdgeKeys.add(oppositeKey);
         this.graph.addEdge(
-          new Edge(to, from, normalizedStates, oppositeDirection, oppositePath)
+          new Edge(to, from, normalizedStates, oppositeDirection, oppositePath,
+            referenceDirections ? {
+              departure: referenceDirections.arrival === "forward" ? "reverse" : "forward",
+              arrival: referenceDirections.departure === "forward" ? "reverse" : "forward",
+            } : undefined)
         );
       }
     }
@@ -993,6 +1032,12 @@ export class RouteGraphBuilder {
     turnout: TopologyTurnoutElement,
     enteredSide: TurnoutSide
   ): TurnoutExit[] {
+    if (turnout instanceof TrackTurnoutDoubleSingleElement) {
+      return turnout.getAllowedRoutes().flatMap(route => {
+        const exitSide = route.from === enteredSide ? route.to : route.to === enteredSide ? route.from : undefined;
+        return exitSide ? [{ exitSide, turnoutStates: route.turnoutStates }] : [];
+      });
+    }
     if (turnout instanceof TrackTurnoutDoubleElement) {
       return turnout
         .getOppositeRoutesFromSide(enteredSide as any)

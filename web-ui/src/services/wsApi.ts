@@ -560,11 +560,12 @@ class WebSocketApi {
     );
   }
 
-  setBlock(blockId: string, locoId: string | null, locoAddress?: number): boolean {
+  setBlock(blockId: string, locoId: string | null, locoAddress?: number, orientationReversed?: boolean): boolean {
     return this.send("setBlock", {
       blockId,
       locoId,
       ...(locoAddress === undefined ? {} : { locoAddress }),
+      ...(orientationReversed === undefined ? {} : { orientationReversed }),
     });
   }
 

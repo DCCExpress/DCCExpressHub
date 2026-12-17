@@ -1,3 +1,4 @@
+import type { RouteTurnoutElement } from "../../models/editor/core/LayoutView";
 import type {
   Dispatch,
   SetStateAction,
@@ -43,6 +44,8 @@ import type {
 
 export type TrackCanvasProps = {
   editMode?: boolean;
+  onTransfer?: ((blockId: number, address: number) => void) | undefined;
+  onIndustryClick?: (id: number) => void;
   onBlockSelectionChange?: (active: boolean) => void;
   cancelBlockSelectionCounter?: number;
   emergencyStopActive?: boolean;
@@ -147,7 +150,7 @@ export type DoubleTurnoutPopoverState = {
   y: number;
   turnout:
     | TrackTurnoutDoubleElement
-    | TrackTurnoutThreeWayElement
+    | RouteTurnoutElement | TrackTurnoutThreeWayElement
     | null;
 };
 

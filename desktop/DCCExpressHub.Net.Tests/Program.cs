@@ -28,6 +28,7 @@ Ignore("<H 32768 0>");              // out of range
 Ignore("<a 1 1>");                  // DCC accessory command
 Ignore("<l 1 2 3 4>");              // locomotive feedback
 Console.WriteLine("DCC-EX native turnout parser regression: PASS");
+PrecisionBrakingTests.Run();
 
 
 
@@ -61,6 +62,21 @@ var runtime = new DCCExpressHub.Net.Web.LayoutRuntime(new DCCExpressHub.Net.Web.
 Check(runtime.DccExTurnoutIds().SequenceEqual(new ushort[] { 7, 3001 }),
     "Native turnout IDs are discovered from saved topology");
 Check(!runtime.TryGetTurnoutClosed(7, out _), "Native state starts UNKNOWN");
+bool Confirmed(int address, string mode) => runtime.RuntimeSnapshot()
+    .Where(row => row.Type == "turnoutChanged")
+    .Select(row => System.Text.Json.JsonSerializer.SerializeToElement(row.Data))
+    .Single(row => row.GetProperty("address").GetInt32() == address &&
+        row.GetProperty("outputMode").GetString() == mode)
+    .GetProperty("confirmed").GetBoolean();
+Check(!Confirmed(7, "dccex-turnout") && !Confirmed(7, "accessory") &&
+    !Confirmed(9, "extended") && !Confirmed(10, "vpin"), "No initial drawing authorizes lock-only");
+runtime.RestoreTurnoutDisplayStates(new Dictionary<ushort, bool> { [7] = true },
+    new Dictionary<ushort, byte> { [9] = 1 });
+runtime.SetVPin(10, true, restored: true);
+Check(!Confirmed(7, "accessory") && !Confirmed(9, "extended") && !Confirmed(10, "vpin"),
+    "Restored drawings and saved VPIN are unconfirmed");
+Check(runtime.SetAccessory(7, false) && Confirmed(7, "accessory") && !Confirmed(7, "dccex-turnout"),
+    "Feedback matching a default confirms just that protocol");
 Check(runtime.SetAccessory(7, true), "Basic DCC feedback on shared numeric address");
 Check(!runtime.TryGetTurnoutClosed(7, out _),
     "Basic feedback must not make native turnout known");
@@ -72,6 +88,10 @@ Check(runtime.TryGetTurnoutClosed(3001, out var highClosed) && highClosed,
     "High native turnout state resolves correctly");
 Check(runtime.SetSignal(9, 2), "Extended accessory remains operational");
 Check(runtime.SetVPin(10, true), "Legacy Vpin remains operational");
+Check(Confirmed(7, "dccex-turnout") && Confirmed(10, "vpin") && !Confirmed(9, "extended"),
+    "An unmapped extended aspect cannot confirm a position");
+Check(runtime.SetSignal(9, 0) && Confirmed(9, "extended") && runtime.SetSignal(9, 2),
+    "A valid extended aspect confirms the motor");
 Check(runtime.TryGetBasicAccessoryState(7, out var basicActive) && basicActive,
     "Native turnout command does not override same-numbered Basic output");
 var rows = runtime.RuntimeSnapshot()
@@ -95,6 +115,15 @@ Check(runtime.TryGetExtendedAccessoryState(9, out var aspect) && aspect == 2,
     "Reconnect does not clear Extended accessory state");
 Check(runtime.TryGetVPinState(10, out var vpinActive) && vpinActive,
     "Reconnect does not clear Vpin output state");
+var invalidated = new List<System.Text.Json.JsonElement>();
+runtime.Changed += (type, data) =>
+{
+    if (type == "turnoutChanged") invalidated.Add(System.Text.Json.JsonSerializer.SerializeToElement(data));
+};
+runtime.InvalidateTurnoutFeedback();
+Check(!Confirmed(7, "accessory") && !Confirmed(10, "vpin") &&
+    invalidated.Count >= 3 && invalidated.All(row => !row.GetProperty("confirmed").GetBoolean()),
+    "Disconnect clears confirmations in both events and snapshots");
 Console.WriteLine("DCC-EX native turnout runtime isolation: PASS");
 
 // Reproduce the reported Console path: <T 20 0> -> <H 20 0> while
@@ -159,6 +188,9 @@ finally
 {
     try { Directory.Delete(unsavedRoot, recursive: true); } catch { /* best effort */ }
 }
+
+CityTests.Run();
+await ArrivalTests.Run();
 
 static void Check(bool actual, string message)
 {

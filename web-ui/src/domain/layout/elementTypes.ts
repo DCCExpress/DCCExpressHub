@@ -15,6 +15,7 @@ export const ELEMENT_TYPES = {
   TRACK_TURNOUT_LEFT: "trackturnoutleft",
   TRACK_TURNOUT_RIGHT: "trackturnoutright",
   TRACK_TURNOUT_DOUBLE: "trackturnoutdouble",
+  TRACK_TURNOUT_DOUBLE_SINGLE: "trackturnoutdoublesingle",
   TRACK_TURNOUT_TWO_WAY: "trackturnouttwoway",
   TRACK_TURNOUT_THREE_WAY: "trackturnouttreeway",
 
@@ -42,6 +43,7 @@ export const ELEMENT_TYPES = {
   STATION_BUILDING: "stationbuilding",
   SWITCHMAN_HUT: "switchmanhut",
   GARDEN_HOUSE: "gardenhouse",
+  INDUSTRY: "industry",
   LABEL: "label",
 } as const;
 

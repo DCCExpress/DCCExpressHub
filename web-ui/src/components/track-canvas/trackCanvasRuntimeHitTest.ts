@@ -1,6 +1,7 @@
 import type { BaseElement } from "../../models/editor/core/BaseElement";
 import type { LayoutView } from "../../models/editor/core/LayoutView";
 import { BlockElement } from "../../models/editor/elements/BlockElement";
+import { IndustryElement } from "../../models/editor/elements/IndustryElement";
 import { LabelElement } from "../../models/editor/elements/LabelElement";
 
 /** Labels are visual decorations in runtime mode, never interaction targets.
@@ -34,6 +35,8 @@ export function getTrackCanvasHitElement(
       element.visible && element.hitTest(x, y),
   );
   if (block) return block;
+  const industry = visibleElements.find(element => element instanceof IndustryElement && element.hitTest(x, y));
+  if (industry) return industry;
 
   return visibleElements.find(
     element => !(element instanceof LabelElement) && element.hitTest(x, y),

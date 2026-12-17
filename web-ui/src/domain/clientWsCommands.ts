@@ -113,6 +113,7 @@ export type SetBlockCommandPayload = {
   blockId: string;
   locoId: string | null;
   locoAddress?: number;
+  orientationReversed?: boolean;
 };
 
 export type SetBlockRemoveCommandPayload =
@@ -370,12 +371,15 @@ export type TrainTrackingCommandAction =
   | "setEnabled"
   | "refresh"
   | "reset"
-  | "clearLogs";
+  | "clearLogs"
+  | "setOrientation";
 
 export type TrainTrackingCommandPayload = {
   requestId: string;
   action: TrainTrackingCommandAction;
   enabled?: boolean;
+  locoAddress?: number;
+  orientationReversed?: boolean;
 };
 
 export type TimetableCommandAction =

@@ -6,13 +6,15 @@ public sealed class RuntimeStateStore
 {
     readonly SemaphoreSlim _saveGate = new(1, 1);
     readonly LayoutRuntime _runtime;
+    readonly HubState hubState;
     readonly string _path;
     readonly ILogger<RuntimeStateStore> _log;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public RuntimeStateStore(LayoutRuntime runtime, AppPaths env, ILogger<RuntimeStateStore> log)
+    public RuntimeStateStore(LayoutRuntime runtime, AppPaths env, ILogger<RuntimeStateStore> log, HubState? hubState = null)
     {
         _runtime = runtime;
+        this.hubState = hubState ?? runtime.State;
         _log = log;
         _path = Path.Combine(env.ContentRootPath, "data", "state", "runtime-state.json");
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -73,7 +75,7 @@ public sealed class RuntimeStateStore
                     bool active = pair.Value.ValueKind == JsonValueKind.True ||
                                   (pair.Value.ValueKind == JsonValueKind.Number && pair.Value.TryGetInt32(out var n) && n != 0);
 
-                    _runtime.SetVPin(address, active);
+                    _runtime.SetVPin(address, active, restored: true);
                 }
             }
 
@@ -91,7 +93,8 @@ public sealed class RuntimeStateStore
                     {
                         _runtime.SetVPin(
                             vp,
-                            value.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.True);
+                            value.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.True,
+                            restored: true);
                     }
 
                 }
@@ -130,7 +133,12 @@ public sealed class RuntimeStateStore
                         continue;
                     }
 
-                    _runtime.SetBlock(blockId, locoId, locoAddress);
+                    if (_runtime.SetBlock(blockId, locoId, locoAddress) && locoAddress > 0)
+                    {
+                        this.hubState.SetLocoOrientationReversed(locoAddress,
+                            value.TryGetProperty("orientationReversed", out var orientation) &&
+                            orientation.ValueKind == JsonValueKind.True);
+                    }
                 }
             }
 
@@ -170,18 +178,21 @@ public sealed class RuntimeStateStore
                 .ToDictionary(x => x.Key.ToString(), x => x.Value);
 
             var blocks = new Dictionary<string, object>();
-            foreach (var block in _runtime.BlocksForPersistence())
+            lock (hubState.PositionGate)
             {
-                // Match ESP32 semantics: only real occupancy is persisted.
-                // Target-only automation markers are ephemeral.
-                if (!block.Occupied)
-                    continue;
-
-                blocks[block.Id.ToString()] = new
+                foreach (var block in _runtime.BlocksForPersistence())
                 {
-                    locoId = string.IsNullOrEmpty(block.LocoId) ? null : block.LocoId,
-                    locoAddress = block.LocoAddress > 0 ? (ushort?)block.LocoAddress : null
-                };
+                    // Match ESP32 semantics: only real occupancy is persisted.
+                    // Target-only automation markers are ephemeral.
+                    if (!block.Occupied)
+                        continue;
+                    blocks[block.Id.ToString()] = new
+                    {
+                        locoId = string.IsNullOrEmpty(block.LocoId) ? null : block.LocoId,
+                        locoAddress = block.LocoAddress > 0 ? (ushort?)block.LocoAddress : null,
+                        orientationReversed = this.hubState.IsLocoOrientationReversed(block.LocoAddress)
+                    };
+                }
             }
 
             var body = JsonSerializer.Serialize(new

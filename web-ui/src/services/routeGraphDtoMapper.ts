@@ -53,7 +53,8 @@ export function createClientGraphFromRouteGraphDto(
         toNode,
         edgeDto.turnoutStates,
         edgeDto.locoDirection,
-        edgeDto.turnoutPath ?? []
+        edgeDto.turnoutPath ?? [],
+        edgeDto.referenceDirections
       )
     );
   }

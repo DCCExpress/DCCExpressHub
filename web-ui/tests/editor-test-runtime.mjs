@@ -25,6 +25,7 @@ globalThis.window = {
   localStorage,
   sessionStorage: globalThis.sessionStorage,
   setTimeout: callback => setTimeout(callback, 0),
+  clearTimeout,
 };
 
 // i18n.ts updates document.documentElement.lang during module initialization.
@@ -74,7 +75,7 @@ after(() => server.close());
 
 export const load = path =>
   server.ssrLoadModule(
-    `/src/${path}.ts`
+    `/src/${path}${path.endsWith(".tsx") ? "" : ".ts"}`
   );
 
 export function recordingCanvas() {

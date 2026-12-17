@@ -14,6 +14,8 @@ export type RouteGraphTrackRuntimeDto = {
   travelDirection: TravelDirection;
   /** Visual-only node label such as S6.1; section remains the physical S6. */
   partSegment?: string;
+  /** Visual-only connections with conflicting reference directions. */
+  directionConflictIds?: LayoutElementId[];
 };
 
 export type RouteGraphNodeDto = {
@@ -35,6 +37,7 @@ export type RouteGraphEdgeDto = {
   turnoutStates: TurnoutStateRequirement[];
   turnoutPath: RouteTurnoutPassage[];
   locoDirection: TravelDirection;
+  referenceDirections?: { departure: TravelDirection; arrival: TravelDirection };
 };
 
 export type RouteGraphDto = {

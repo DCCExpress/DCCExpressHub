@@ -7,7 +7,7 @@ const { RouteButtonElement } = await load("models/editor/elements/RouteButtonEle
 const { TrackTurnoutLeftElement } = await load("models/editor/elements/TrackTurnoutLeftElement");
 const { TrackTurnoutThreeWayElement } = await load("models/editor/elements/TrackTurnoutThreeWayElement");
 const { executeLegacyRouteButton } = await load("services/routeButtonExecutor");
-const { setSwitchManModeEnabled } = await load("services/switchManModeRuntime");
+const { setSwitchManModeEnabled, canReuseTurnoutLock, getSwitchManModeState, operateSwitchManTurnouts } = await load("services/switchManModeRuntime");
 const { wsApi } = await load("services/wsApi");
 const { wsClient } = await load("services/wsClient");
 
@@ -25,6 +25,73 @@ function createRoute(...turnouts) {
   return { layout, route };
 }
 
+test("SwitchMan popup skips set only for a currently confirmed motor position", async () => {
+  const { TrackCanvasDoubleTurnoutPopover } = await load("components/track-canvas/TrackCanvasDoubleTurnoutPopover.tsx");
+  const turnout = new TrackTurnoutLeftElement(0, 0);
+  turnout.turnoutAddress = 7;
+  turnout.outputMode = "dccex-turnout";
+  turnout.turnoutClosed = false;
+  const actions = [];
+  const originalSend = wsClient.send;
+  const receive = (type, data) => {
+    for (const listener of wsClient.messageListeners) listener({ type, data });
+  };
+  const feedback = (confirmed, outputMode = turnout.outputMode) =>
+    receive("turnoutChanged", { address: 7, outputMode, closed: false, confirmed });
+  wsClient.send = ({data}) => {
+    actions.push(data.action);
+    queueMicrotask(() => receive("switchManResponse", {
+      action: data.action, requestId: data.requestId, ok: true, extra: {locks: []},
+    }));
+    return true;
+  };
+  function buttons(node) {
+    if (Array.isArray(node)) return node.flatMap(buttons);
+    if (!node?.props) return [];
+    return node.type === "button" ? [node] : buttons(node.props.children);
+  }
+  async function click(closed, pressed, expected, duringAcquire) {
+    const tree = TrackCanvasDoubleTurnoutPopover({
+      state: { opened: true, x: 100, y: 100, turnout }, onClose: () => {},
+    });
+    const button = buttons(tree).find(b => b.key === String(closed));
+    assert.equal(button.props["aria-pressed"], pressed);
+    actions.length = 0;
+    button.props.onClick();
+    duringAcquire?.();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(actions, expected);
+  }
+  const set = ["acquire", "set"];
+  try {
+    await setSwitchManModeEnabled(true);
+    for (const polarity of [false, true]) {
+      turnout.turnoutClosedValue = polarity;
+      const selected = !polarity;
+      feedback(false);
+      feedback(true, "accessory");
+      await click(selected, false, set);
+      feedback(true);
+      await click(selected, true, ["acquire"]);
+      await click(!selected, false, set);
+      await click(selected, true, set, () => feedback(false));
+      feedback(true);
+      for (const listener of wsClient.statusListeners) listener("disconnected");
+      await click(selected, false, set);
+    }
+    turnout.outputMode = "accessory";
+    feedback(true);
+    receive("turnoutDisplayRestored", { address: 7, outputMode: "accessory", closed: false });
+    await click(false, false, set);
+    feedback(true);
+    receive("runtimePhysicalSnapshot", {basicAccessories: [], extendedAccessories: []});
+    await click(false, false, set);
+  } finally {
+    await setSwitchManModeEnabled(false);
+    wsClient.send = originalSend;
+  }
+});
+
 test("SwitchMan RouteButton locks every motor before setting, without the legacy route lock", async () => {
   const one = new TrackTurnoutLeftElement(0, 0);
   one.turnoutAddress = 25;
@@ -41,7 +108,7 @@ test("SwitchMan RouteButton locks every motor before setting, without the legacy
   const originalRouteLock = wsApi.routeLock;
   const originalRouteUnlock = wsApi.routeUnlock;
   const originalSetTurnout = wsApi.setTurnout;
-  const listeners = new Set();
+  const listeners = new Set(wsClient.messageListeners);
   const sent = [];
   const busy = [];
   let legacyCommands = 0;
@@ -90,6 +157,37 @@ test("SwitchMan RouteButton locks every motor before setting, without the legacy
     assert.equal(one.turnoutClosed, true);
     assert.equal(pair.turnout1Closed, true);
     assert.equal(pair.turnout2Closed, true);
+
+    const ownerId = getSwitchManModeState().ownerId;
+    for (const closed of [true, false]) {
+      const start = sent.length;
+      assert.equal(await operateSwitchManTurnouts([{address:25, closed}], true), true);
+      assert.deepEqual(sent.slice(start).map(m => m.data.action), ["acquire"]);
+    }
+    const snapshot = locks => {
+      for (const listener of listeners) listener({ type: "switchManChanged", data: { locks } });
+    };
+    snapshot([{ address: 25, ownerId }, { address: 20, ownerId },
+      { address: 21, ownerId: "manual-switchman:other" }, { address: 30, ownerId: "movement:42" }]);
+    assert.equal(canReuseTurnoutLock(25), true);
+    assert.equal(canReuseTurnoutLock(21), false);
+    assert.equal(canReuseTurnoutLock(20, 21), false);
+    assert.equal(canReuseTurnoutLock(30), false);
+    assert.equal(canReuseTurnoutLock(99), false);
+    one.locked = true;
+    for (const physical of [true, false]) {
+      one.turnoutClosed = physical;
+      const start = sent.length;
+      one.toggle();
+      await new Promise(resolve => setImmediate(resolve));
+      const commands = sent.slice(start).map(m => m.data);
+      assert.deepEqual(commands.map(c => c.action), ["acquire", "set"]);
+      assert.equal(commands[1].ownerId, ownerId);
+      assert.equal(commands[1].closed, !physical === one.turnoutClosedValue);
+      assert.equal(one.locked, true);
+    }
+    assert.equal(legacyCommands, 0);
+    snapshot([]);
 
     // A conflicting lock rejects the entire route, before any motor command.
     const second = new TrackTurnoutLeftElement(3, 0);

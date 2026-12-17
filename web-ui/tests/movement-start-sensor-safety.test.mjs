@@ -10,16 +10,18 @@ const read = file => readFileSync(path.join(project, file), "utf8");
 test("backend blocks an execution unless every routed block has a registered, known occupancy sensor", () => {
   const runtime = read("desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
   const start = runtime.slice(runtime.indexOf("StartSavedPage("));
-  const validation = start.indexOf("foreach (var routeBlock in plan.Blocks.Where(");
+  const validation = start.indexOf("foreach (var routeBlock in _layout.ReedDetectionMode");
   const creation = start.indexOf("var execution =");
   assert.ok(validation >= 0, "missing validation of every routed block");
   assert.ok(creation > validation, "sensor validation must precede execution creation");
   const guard = start.slice(validation, creation);
+  assert.match(guard, /: plan\.Blocks\.Where\(block => block\.BlockId\.HasValue\)/);
+  assert.match(guard, /plan\.Blocks\.Skip\(1\)[\s\S]*?liveBlock\.SensorAddress != routeBlock\.SensorAddress[\s\S]*?_layout\.FindSensor\(\(ushort\)routeBlock\.SensorAddress\.Value\) is null/);
   assert.match(guard, /_layout\.FindSensor\(sensorAddress\)/);
   assert.match(guard, /_layout\.TryGetSensorState\(sensorAddress, out _\)/);
   assert.match(guard, /sensor #\{sensorAddress\}/);
   assert.match(guard, /UNKNOWN/);
-  assert.match(start, /if \(!_layout\.TryGetSensorState\([\s\S]*?!sourceOccupied\)/);
+  assert.match(guard, /if \(!_layout\.ReedDetectionMode &&\s*\(!_layout\.TryGetSensorState\([\s\S]*?!sourceOccupied\)/);
 });
 
 test("all Movement start paths use the same backend guard", () => {

@@ -153,6 +153,46 @@ function drawSelectedTrackDebugOverlay(
   ctx.restore();
 }
 
+function drawDirectionConflicts(
+  ctx: CanvasRenderingContext2D,
+  layout: LayoutView,
+  scale: number
+): void {
+  const elements = layout.getTrackElements();
+  const byId = new Map(elements.map(element => [element.id, element]));
+  const drawn = new Set<string>();
+  const safeScale = Math.max(scale, 0.01);
+  const radius = 8 / safeScale;
+  ctx.save();
+  for (const element of elements) {
+    for (const peerId of element.directionConflictIds) {
+      const peer = byId.get(peerId);
+      if (!peer || !peer.directionConflictIds.includes(element.id)) continue;
+      const key = `${Math.min(element.id, peerId)}:${Math.max(element.id, peerId)}`;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      const x = ((element.x + peer.x) / 2 + 0.5) * layout.gridSize;
+      const y = ((element.y + peer.y) / 2 + 0.5) * layout.gridSize;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#991b1b";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5 / safeScale;
+      ctx.stroke();
+      const arm = radius * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x - arm, y - arm);
+      ctx.lineTo(x + arm, y + arm);
+      ctx.moveTo(x + arm, y - arm);
+      ctx.lineTo(x - arm, y + arm);
+      ctx.lineWidth = 2 / safeScale;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 export function drawScene(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -194,18 +234,24 @@ export function drawScene(
   }
 
   const options: DrawOptions = {
+    viewportScale: view.scale,
     showOccupancySensorAddress: settings.showOccupacySensorAddress,
     showSensorAddress: settings.showSensorAddress,
     showTurnoutAddress: settings.showTurnoutAddress,
     showSignalAddress: settings.showSignalAddress,
     showSection: settings.showSegments,
     showBlockNames: settings.showBlockNames,
+    showOrientation: settings.showOrientation !== false,
     showBuildings: settings.showBuildings,
     darkMode: isDark,
     locos: locos || [],
   };
 
   layout.draw(ctx, options);
+
+  if (settings.showSegments) {
+    drawDirectionConflicts(ctx, layout, view.scale);
+  }
 
   if (editMode) {
     
@@ -267,19 +313,17 @@ export function drawGrid(
   const startY = Math.floor(worldTop / gridSize) * gridSize;
   const endY = Math.ceil(worldBottom / gridSize) * gridSize;
 
+  ctx.beginPath();
   for (let x = startX; x <= endX; x += gridSize) {
-    ctx.beginPath();
     ctx.moveTo(x, worldTop);
     ctx.lineTo(x, worldBottom);
-    ctx.stroke();
   }
 
   for (let y = startY; y <= endY; y += gridSize) {
-    ctx.beginPath();
     ctx.moveTo(worldLeft, y);
     ctx.lineTo(worldRight, y);
-    ctx.stroke();
   }
+  ctx.stroke();
 }
 
 export function drawInfo(

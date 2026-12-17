@@ -1,0 +1,27 @@
+.sh-help{font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.sh-help p,.sh-help h2,.sh-help h3{margin:0}
+.sh-demo,.sh-guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sh-demo{border-radius:16px;background:linear-gradient(125deg,#132b42,#114e54);color:#f3fbff;padding:clamp(10px,2vw,20px)}
+.sh-board{align-self:center;display:grid;gap:6px}
+.sh-line{display:grid;grid-template-columns:75px minmax(0,1fr);align-items:center;background:#001d303d;padding:5px 8px;min-height:43px;border-radius:8px;border:1px solid transparent}
+.sh-line b,.sh-tally,.sh-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sh-line[data-active=true]{border-color:#59dfc6;background:#2e99814d;color:#a6f6e2}
+.sh-line.sh-target{background:#ffffff1a;border-color:#ffc96780;color:#ffdb91;margin-bottom:5px}
+.sh-board .puzzle-wagons span:empty{border-color:#9bb7c8}
+.sh-engine{border-top:1px solid #ffffff3d}
+.sh-tally{justify-content:space-around;font-size:13px;font-variant-numeric:tabular-nums}
+.sh-tally b{color:#8ef4da;font-size:17px}
+.sh-step{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:4px}
+.sh-step h2{font-size:20px;line-height:1.25;margin-bottom:6px}
+.sh-step small{color:#c1e8e7}
+.sh-step small:first-child{font-weight:750;letter-spacing:.1em;color:#93f1d8}
+.sh-step progress{width:100%;height:7px;accent-color:#36d4ac}
+.sh-buttons .mantine-Button-root{height:auto;min-height:40px;padding:7px 10px}
+.sh-buttons .mantine-Button-label{white-space:normal}
+.sh-guide{margin:14px 0}
+.sh-guide article{border-radius:12px;padding:14px;background:var(--mantine-color-default-hover)}
+.sh-guide h3{font-size:16px;color:var(--mantine-color-teal-text);margin-bottom:5px}
+.sh-help details{border-top:1px solid var(--mantine-color-default-border);padding:11px 4px}
+.sh-help summary{font-weight:650;cursor:pointer}
+.sh-help details p{padding:8px 0}
+@media(max-width:740px){.sh-demo,.sh-guide{grid-template-columns:minmax(0,1fr)}.sh-line{grid-template-columns:62px minmax(0,1fr);font-size:12px;min-height:34px;padding:2px 6px}.sh-board{gap:3px}.sh-step{gap:6px}.sh-demo{gap:6px}}

@@ -8,9 +8,8 @@ test("all runtime tabs have icon-only labels with tooltips and accessible names"
   const tabs = [
     ["tasks", "IconClipboardList", '"TaskMan"'],
     ["automation", "IconRoute", 'i18next.t("ui.automation2")'],
-    ["timetable", "IconCalendarTime", 'i18next.t("ui.timetable")'],
-    ["info", "IconInfoCircle", 'i18next.t("ui.info")'],
-    ["log", "IconListDetails", 'i18next.t("ui.log")'],
+    ["economy", "IconDeviceGamepad2", "gamesTitle()"],
+    ["settings", "IconSettings", 'i18next.t("ui.settings")'],
   ];
   for (const [name, icon, label] of tabs) {
     const marker = '<Tabs.Tab value="' + name + '"';
@@ -22,5 +21,11 @@ test("all runtime tabs have icon-only labels with tooltips and accessible names"
     assert.ok(page.slice(i - 115, i).includes("<Tooltip label="), name + " missing tooltip");
   }
   assert.match(page, /<Tabs.List grow mb="sm">/);
-  assert.match(page, /persistRuntimeTab\(nextTab\)/);
+  assert.match(page, /persistRuntimeTab\(nextTab, tabletMode\)/);
+});
+
+test("timetable lives in Games and the old tab is restored there",()=>{
+  assert.doesNotMatch(page, /<Tabs.Tab value="timetable"/);
+  assert.match(page, /<GamePanel[^]*?<TimetablePanel[^]*?<\/GamePanel>/);
+  assert.match(page, /initialTab==="timetable" \? "economy" : initialTab/);
 });

@@ -129,6 +129,7 @@ export function buildClientRouteGraph(
           element.section,
         travelDirection:
           element.travelDirection,
+        directionConflictIds: [...element.directionConflictIds],
       }
     );
   }

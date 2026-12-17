@@ -112,6 +112,7 @@ public sealed class WsHub
         CommandCenter = cc;
         RailComSense = railComSense;
         HubState = state;
+        HubState.LocoOrientationChanged += address => QueueLocoBroadcast(HubState.Locos.GetValueOrDefault(address, new(address, 0, true, 0)));
         LayoutRuntime = runtime;
         RuntimeStateStore = stateStore;
         LocoCounters = locoCounters;
@@ -543,6 +544,9 @@ public sealed class WsHub
         }, resyncOnDrop: false);
     }
 
+    internal void QueueCityEconomy(JsonElement snapshot) =>
+        QueueStateBroadcast("cityEconomy", snapshot, resyncOnDrop: false);
+
     private void QueueStateBroadcast(
         string type,
         object data,
@@ -610,6 +614,7 @@ public sealed class WsHub
                             loco.Forward
                                 ? "forward"
                                 : "reverse",
+                        orientationReversed = HubState.IsLocoOrientationReversed(loco.Address),
                         functionsMask =
                             loco.FunctionsMask
                     }
@@ -1248,6 +1253,7 @@ public sealed class WsHub
                                     address = cached.Address,
                                     speed = cached.Speed,
                                     direction = cached.Forward ? "forward" : "reverse",
+                                    orientationReversed = HubState.IsLocoOrientationReversed(cached.Address),
                                     functionsMask = cached.FunctionsMask
                                 }
                             });
@@ -1453,8 +1459,26 @@ public sealed class WsHub
                         var addressValue = I(data, "locoAddress");
                         var id = idValue is > 0 and <= 65535 ? (ushort)idValue : (ushort)0;
                         var la = addressValue is > 0 and <= 10239 ? (ushort)addressValue : (ushort)0;
+                        var explicitOrientation = data.TryGetProperty("orientationReversed", out var orientation);
+                        if (explicitOrientation &&
+                            (orientation.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                             la == 0 || Movement.IsLocoManaged(la) ||
+                             (HubState.Locos.TryGetValue(la, out var moving) && moving.Speed != 0)))
+                        {
+                            await Send(ws, "error", new { message = "orientation_requires_stopped_unmanaged_loco" });
+                            return;
+                        }
                         if (id == 0 || (lid.Length == 0 && la == 0) || !LayoutRuntime.SetBlock(id, lid, la))
+                        {
                             await Send(ws, "error", new { message = "invalid_block_assignment" });
+                            return;
+                        }
+                        if (la > 0 && explicitOrientation)
+                        {
+                            HubState.SetLocoOrientationReversed(la, orientation.GetBoolean());
+                            await BroadcastLoco(HubState.Locos.GetValueOrDefault(la, new(la, 0, true, 0)));
+                        }
+                        if (!HubState.TrackPower) await RuntimeStateStore.SaveAsync();
                         break;
                     }
                 case "setBlockRemove":
@@ -2319,6 +2343,29 @@ public sealed class WsHub
                 TrainTracking.Reset();
                 await Reply(true);
                 return;
+
+            case "setOrientation":
+                {
+                    var address = I(data, "locoAddress");
+                    if (address is < 1 or > 10239 ||
+                        !data.TryGetProperty("orientationReversed", out var reversed) ||
+                        reversed.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    {
+                        await Reply(false, "invalid_loco_orientation");
+                        return;
+                    }
+                    if (!HubState.Locos.TryGetValue(address, out var loco) ||
+                        loco.Speed != 0 || Movement.IsLocoManaged(address))
+                    {
+                        await Reply(false, "orientation_requires_stopped_unmanaged_loco");
+                        return;
+                    }
+                    HubState.SetLocoOrientationReversed(address, reversed.GetBoolean());
+                    if (!HubState.TrackPower) await RuntimeStateStore.SaveAsync();
+                    await BroadcastLoco(loco);
+                    await Reply(true);
+                    return;
+                }
 
             case "clearLogs":
                 TrainTracking.ClearLogs();
@@ -3850,6 +3897,7 @@ public sealed class WsHub
             address = l.Address,
             speed = l.Speed,
             direction = l.Forward ? "forward" : "reverse",
+                    orientationReversed = HubState.IsLocoOrientationReversed(l.Address),
             functionsMask = l.FunctionsMask
         }
     });
@@ -3870,8 +3918,12 @@ public sealed class WsHub
             "locoCounterSnapshot",
             LocoCounters.Snapshot());
 
-        foreach (var l in HubState.Locos.Values)
+        var locoAddresses = HubState.Locos.Keys.Concat(HubState.ReversedLocoAddresses())
+            .Concat(LayoutRuntime.BlocksForPersistence().Where(block => block.LocoAddress > 0)
+                .Select(block => (int)block.LocoAddress)).Distinct();
+        foreach (var address in locoAddresses)
         {
+            var l = HubState.Locos.GetValueOrDefault(address, new(address, 0, true, 0));
             await Send(ws, "locoState", new
             {
                 loco = new
@@ -3879,6 +3931,7 @@ public sealed class WsHub
                     address = l.Address,
                     speed = l.Speed,
                     direction = l.Forward ? "forward" : "reverse",
+                    orientationReversed = HubState.IsLocoOrientationReversed(l.Address),
                     functionsMask = l.FunctionsMask
                 }
             });

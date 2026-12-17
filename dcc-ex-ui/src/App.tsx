@@ -300,7 +300,7 @@ export function App() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
           <Group gap="sm" style={{cursor:'pointer'}} onClick={()=>setPage('home')}>
-            <IconTrain size={26}/><Title order={3}>DCCExpressHub</Title><Badge variant="outline">alpha8 · Browser</Badge>
+            <IconTrain size={26}/><Title order={3}>DCCExpressHub</Title><Badge variant="outline">alpha13 · Browser</Badge>
           </Group>
           <Group gap="sm">
             <Badge color={ready?'green':'gray'}>{ready?'DCC-EX connected':status}</Badge>
@@ -313,7 +313,7 @@ export function App() {
       <AppShell.Main>
         <Modal opened={connectSettingsOpen} onClose={()=>setConnectSettingsOpen(false)} title="DCC-EX WebSocket connection" centered>
           <Stack>
-            <TextInput label="WebSocket address" value={url} disabled={status!=='disconnected'} onChange={e=>setUrl(e.currentTarget.value)} description="DCC-EX native DCCEX WebSocket subprotocol, e.g. ws://192.168.1.145:2560/"/>
+            <TextInput label="WebSocket address" value={url} disabled={status!=='disconnected'} onChange={e=>setUrl(e.currentTarget.value)} description="DCC-EX native DCCEX WebSocket subprotocol, e.g. ws://192.0.2.1:2560/"/>
             <Group><Button disabled={status!=='disconnected'} leftSection={<IconPlugConnected size={17}/>} onClick={connect}>Connect</Button><Button variant="outline" color="gray" disabled={status==='disconnected'} leftSection={<IconWifiOff size={17}/>} onClick={disconnect}>Disconnect</Button></Group>
           </Stack>
         </Modal>

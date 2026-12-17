@@ -1,3 +1,5 @@
+import { isSwitchManModeEnabled } from "../../services/switchManModeRuntime";
+import { IndustryElement } from "../../models/editor/elements/IndustryElement";
 import i18next from "i18next";
 import { getBridgePlacement } from "./bridgePlacement";
 import { getTrackCanvasHitElement } from "./trackCanvasRuntimeHitTest";
@@ -291,7 +293,7 @@ export function handleTrackCanvasMouseDown(
 
     if (
       hitElement instanceof TrackTurnoutDoubleElement ||
-      hitElement instanceof TrackTurnoutThreeWayElement
+      (isTurnoutElement(hitElement) && isSwitchManModeEnabled()) || hitElement instanceof TrackTurnoutThreeWayElement
     ) {
       if (signalAspectPopoverRef.current.opened) {
         closeSignalAspectPopover();
@@ -404,6 +406,7 @@ export function handleTrackCanvasMouseDown(
 
     onBeforeLayoutChange?.();
 
+    if (cursor instanceof IndustryElement && !cursor.profile) return;
     const newElement =
       cloneElementForPlacement(
         cursor

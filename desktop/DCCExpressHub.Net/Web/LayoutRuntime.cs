@@ -35,6 +35,8 @@ public sealed class RuntimeSensor
     public ushort Address { get; set; }
 }
 
+internal sealed record ArrivalReservation(string Marker, ushort Source, bool Reversed);
+
 public sealed class RuntimeBlock
 {
     public const string TargetLocoPrefix = "__dcc_target_loco__:";
@@ -46,6 +48,9 @@ public sealed class RuntimeBlock
     public bool RailCom { get; set; }
     public string LocoId { get; set; } = "";
     public ushort LocoAddress { get; set; }
+
+    internal ArrivalReservation? Arrival { get; set; }
+    internal ushort TrailingLoco { get; set; }
 
     public bool TargetOnly =>
         LocoAddress == 0 &&
@@ -89,7 +94,8 @@ public sealed record RuntimeSnapshotItem(string Type, object Data);
 
 public sealed class LayoutRuntime
 {
-    readonly object _gate = new();
+    internal HubState State { get; }
+    object _gate => State.PositionGate;
     readonly AppPaths _env;
 
     // Semantic/layout bindings. These never own authoritative physical state.
@@ -163,7 +169,11 @@ public sealed class LayoutRuntime
     // DCC-EX native <T id> is a separate namespace from DCC accessories.
     // Only received <H id state> / <jT id C|T> or successful local commands
     // populate this cache. Unknown state is represented by a missing key.
-    Dictionary<ushort, bool> _dccExTurnoutStates = new();
+    readonly Dictionary<ushort, bool> _dccExTurnoutStates = new();
+
+    // The other output maps contain topology defaults even before the first
+    // command or feedback. Only live values qualify for SwitchMan lock-only.
+    readonly HashSet<(ushort Address, string Mode)> _liveOutputs = new();
 
     // Startup-only canvas hints from the previous session. These are NEVER
     // returned by TryGetTurnoutClosed or the authoritative physical snapshot.
@@ -238,8 +248,9 @@ public sealed class LayoutRuntime
         catch { return false; }
     }
 
-    public LayoutRuntime(AppPaths env)
+    public LayoutRuntime(AppPaths env, HubState? state = null)
     {
+        State = state ?? new HubState();
         _env = env;
         _sensorSettingsPath = Path.Combine(env.ContentRootPath, "data", "state", "sensor-settings.json");
         try
@@ -264,7 +275,7 @@ public sealed class LayoutRuntime
 
     static bool TurnoutType(string t) =>
         t is "trackturnout" or
-            "trackturnoutleft" or
+            "trackturnoutdoublesingle" or "trackturnoutleft" or
             "trackturnoutright" or
             "trackturnoutdouble" or
             "trackturnouttwoway" or
@@ -438,6 +449,8 @@ public sealed class LayoutRuntime
                 _basicAccessoryStates.Clear();
                 _extendedAccessoryStates.Clear();
                 _vpinStates.Clear();
+                _liveOutputs.Clear();
+                _restoredTurnoutDisplayStates.Clear();
                 // Native <H> state belongs to the connected command center,
                 // not to a saved layout. An unsaved editor must still receive it.
             }
@@ -451,23 +464,6 @@ public sealed class LayoutRuntime
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             var root = doc.RootElement;
             var ids = MigrateIds(root, out var migrated);
-
-            List<RuntimeAccessory> oldBindings;
-            List<RuntimeBlock> oldBlocks;
-            Dictionary<ushort, bool> oldBasic;
-            Dictionary<ushort, byte> oldExtended;
-            Dictionary<ushort, bool> oldVpins;
-            Dictionary<ushort, bool> oldDccExTurnouts;
-
-            lock (_gate)
-            {
-                oldBindings = _accessories;
-                oldBlocks = _blocks;
-                oldBasic = new(_basicAccessoryStates);
-                oldExtended = new(_extendedAccessoryStates);
-                oldVpins = new(_vpinStates);
-                oldDccExTurnouts = new(_dccExTurnoutStates);
-            }
 
             var bindings = new List<RuntimeAccessory>();
             var sensors = new List<RuntimeSensor>();
@@ -511,19 +507,20 @@ public sealed class LayoutRuntime
                 }
             }
 
-            // Blocks are semantic runtime and keep state by stable layout ID.
-            foreach (var block in blocks)
-            {
-                var old = oldBlocks.FirstOrDefault(x => x.Id == block.Id);
-                if (old is null)
-                    continue;
-
-                block.LocoId = old.LocoId;
-                block.LocoAddress = old.LocoAddress;
-            }
-
             lock (_gate)
             {
+                // Copy the current assignment under the same lock as sensor promotion.
+                foreach (var block in blocks)
+                {
+                    var old = _blocks.FirstOrDefault(x => x.Id == block.Id);
+                    if (old is null) continue;
+                    block.LocoId = old.LocoId;
+                    block.LocoAddress = old.LocoAddress;
+                    block.Arrival = old.Arrival;
+                    if (old.SensorAddress == block.SensorAddress)
+                        block.TrailingLoco = old.TrailingLoco;
+                }
+
                 _accessories = bindings;
                 _sensors = sensors;
                 _blocks = blocks;
@@ -531,12 +528,17 @@ public sealed class LayoutRuntime
                 // This is the key rule: layout topology owns DCC output existence.
                 // Removed endpoints disappear. Protocol changes do not carry state
                 // across Basic <-> Extended because they live in different maps.
-                _basicAccessoryStates = Reconcile(oldBasic, basicTopology, false);
-                _extendedAccessoryStates = Reconcile(oldExtended, extendedTopology, (byte)0);
-                _vpinStates = Reconcile(oldVpins, vpinTopology, false);
+                _basicAccessoryStates = Reconcile(_basicAccessoryStates, basicTopology, false);
+                _extendedAccessoryStates = Reconcile(_extendedAccessoryStates, extendedTopology, (byte)0);
+                _vpinStates = Reconcile(_vpinStates, vpinTopology, false);
+                _liveOutputs.RemoveWhere(key => key.Mode switch
+                {
+                    "extended" => !extendedTopology.Contains(key.Address),
+                    "vpin" => !vpinTopology.Contains(key.Address),
+                    _ => !basicTopology.Contains(key.Address)
+                });
                 // Keep native <H>/<jT> state even when a turnout has not yet
                 // been saved to layout.json. Disconnect invalidates it separately.
-                _dccExTurnoutStates = oldDccExTurnouts;
                 _restoredTurnoutDisplayStates.Clear();
             }
 
@@ -1057,23 +1059,20 @@ public sealed class LayoutRuntime
                 SensorAddress = x.SensorAddress,
                 RailCom = x.RailCom,
                 LocoId = x.LocoId,
-                LocoAddress = x.LocoAddress
+                LocoAddress = x.LocoAddress,
+                TrailingLoco = x.TrailingLoco
             }).ToArray();
     }
 
-    void EmitTurnoutDerivedEventsForAddress(ushort address)
+    // Incremental events and snapshots must agree about both the drawing
+    // and whether the value comes from this controller session.
+    object TurnoutEvent(RuntimeAccessory turnout)
     {
-        RuntimeAccessory[] turnouts;
-
         lock (_gate)
         {
-            turnouts = _accessories
-                .Where(x => x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address)
-                .ToArray();
-        }
-
-        foreach (var turnout in turnouts)
-        {
+            var address = turnout.Address;
+            var outputMode = turnout.TurnoutExtended ? "extended" : turnout.TurnoutVPin ? "vpin"
+                : turnout.TurnoutDccExId ? "dccex-turnout" : "accessory";
             bool logicalKnown = TryGetTurnoutClosedForBinding(turnout, out var logicalClosed);
             bool physicalValue = logicalKnown
                 ? logicalClosed ? turnout.ClosedValue : !turnout.ClosedValue
@@ -1083,23 +1082,27 @@ public sealed class LayoutRuntime
             if (turnout.TurnoutExtended && TryGetExtendedAccessoryState(address, out var ext))
                 aspect = ext;
 
-            Changed?.Invoke("turnoutChanged", new
+            return new
             {
                 address,
                 closed = physicalValue,
                 logicalClosed = logicalKnown ? logicalClosed : (bool?)null,
-                outputMode = turnout.TurnoutExtended
-                    ? "extended"
-                    : turnout.TurnoutVPin
-                        ? "vpin"
-                        : turnout.TurnoutDccExId
-                            ? "dccex-turnout"
-                            : "accessory",
+                confirmed = logicalKnown && (turnout.TurnoutDccExId || _liveOutputs.Contains((address, outputMode))),
+                outputMode,
                 aspect,
                 closedAspect = turnout.TurnoutClosedAspect,
                 openedAspect = turnout.TurnoutOpenedAspect
-            });
+            };
         }
+    }
+
+    void EmitTurnoutDerivedEventsForAddress(ushort address)
+    {
+        RuntimeAccessory[] turnouts;
+        lock (_gate)
+            turnouts = _accessories.Where(x => x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address).ToArray();
+        foreach (var turnout in turnouts)
+            Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout));
     }
 
     public bool SetTurnout(ushort address, bool physicalValue)
@@ -1169,6 +1172,7 @@ public sealed class LayoutRuntime
                 address = id,
                 closed = thrown,
                 logicalClosed = (bool?)null,
+                confirmed = true,
                 outputMode = "dccex-turnout",
                 aspect = (byte?)null
             });
@@ -1176,18 +1180,7 @@ public sealed class LayoutRuntime
         else
         {
             foreach (var turnout in bindings)
-            {
-                Changed?.Invoke("turnoutChanged", new
-                {
-                    address = id,
-                    closed = thrown,
-                    logicalClosed = (bool?)(thrown == turnout.ClosedValue),
-                    outputMode = "dccex-turnout",
-                    aspect = (byte?)null,
-                    closedAspect = turnout.TurnoutClosedAspect,
-                    openedAspect = turnout.TurnoutOpenedAspect
-                });
-            }
+                Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout));
         }
         return true;
     }
@@ -1200,13 +1193,17 @@ public sealed class LayoutRuntime
                 .Select(x => x.Address).Distinct().OrderBy(x => x).ToArray();
     }
 
-    public void InvalidateDccExTurnoutStates()
+    public void InvalidateDccExTurnoutStates() => InvalidateTurnoutFeedback(nativeOnly: true);
+
+    public void InvalidateTurnoutFeedback(bool nativeOnly = false)
     {
         ushort[] ids;
         lock (_gate)
         {
-            ids = _dccExTurnoutStates.Keys.ToArray();
+            ids = nativeOnly ? _dccExTurnoutStates.Keys.ToArray()
+                : _dccExTurnoutStates.Keys.Union(_liveOutputs.Select(key => key.Address)).ToArray();
             _dccExTurnoutStates.Clear();
+            if (!nativeOnly) _liveOutputs.Clear();
         }
         foreach (var id in ids)
             EmitTurnoutDerivedEventsForAddress(id);
@@ -1226,6 +1223,7 @@ public sealed class LayoutRuntime
 
             changed = _extendedAccessoryStates[address] != (byte)aspect;
             _extendedAccessoryStates[address] = (byte)aspect;
+            _liveOutputs.Add((address, "extended"));
             _restoredTurnoutDisplayStates.Remove((address, "extended"));
         }
 
@@ -1247,6 +1245,7 @@ public sealed class LayoutRuntime
 
             changed = _basicAccessoryStates[address] != active;
             _basicAccessoryStates[address] = active;
+            _liveOutputs.Add((address, "accessory"));
             _restoredTurnoutDisplayStates.Remove((address, "accessory"));
         }
 
@@ -1257,7 +1256,7 @@ public sealed class LayoutRuntime
         return true;
     }
 
-    public bool SetVPin(ushort address, bool active)
+    public bool SetVPin(ushort address, bool active, bool restored = false)
     {
         bool changed;
 
@@ -1268,6 +1267,8 @@ public sealed class LayoutRuntime
 
             changed = _vpinStates[address] != active;
             _vpinStates[address] = active;
+            if (restored) _liveOutputs.Remove((address, "vpin"));
+            else _liveOutputs.Add((address, "vpin"));
         }
 
         if (changed)
@@ -1290,6 +1291,7 @@ public sealed class LayoutRuntime
             _pendingSensorOff.Clear();
             hadKnown = _sensorStates.Count > 0;
             _sensorStates.Clear();
+            foreach (var block in _blocks) block.TrailingLoco = 0;
         }
 
         if (hadKnown)
@@ -1314,6 +1316,8 @@ public sealed class LayoutRuntime
                 if (_pendingSensorOff.Remove(key, out var pending))
                     pending.Cancel();
                 changed |= _sensorStates.Remove(key);
+                foreach (var block in _blocks.Where(b => b.SensorAddress == key))
+                    block.TrailingLoco = 0;
             }
         }
         if (changed)
@@ -1330,6 +1334,7 @@ public sealed class LayoutRuntime
         var reedMode = ReedDetectionMode;
         bool unexpectedReedOn = false;
         bool reedBlockChanged = false;
+        ushort orientationChanged = 0;
 
         lock (_gate)
         {
@@ -1382,10 +1387,18 @@ public sealed class LayoutRuntime
                         // concurrently; a two-stage check + SetBlock used to
                         // lose a valid reed arrival silently in that window.
                         // Publish the resulting block change after unlocking.
-                        reedBlockChanged = AssignBlockLocked(
-                            blocks[0],
-                            "",
-                            blocks[0].TargetLocoAddress);
+                        var target = blocks[0];
+                        if (target.Arrival is { } arrival)
+                        {
+                            reedBlockChanged = PromoteLocked(target, arrival, target.TargetLocoAddress,
+                                reed: true, out orientationChanged);
+                            if (!reedBlockChanged) unexpectedReedOn = true;
+                        }
+                        else
+                        {
+                            // Script and manual reservations have no Movement plan.
+                            reedBlockChanged = AssignBlockLocked(target, "", target.TargetLocoAddress);
+                        }
                     }
                     else if (changed &&
                              (blocks.Length > 1 ||
@@ -1406,6 +1419,7 @@ public sealed class LayoutRuntime
         // Block ownership is already committed while holding _gate.
         // Emit changes only AFTER releasing it, before sensorChanged so
         // tracking and Movement observers see the authoritative assignment.
+        if (orientationChanged != 0) State.PublishOrientation(orientationChanged);
         if (reedBlockChanged)
             Changed?.Invoke("blockStateChanged", BlockSnapshot());
 
@@ -1448,6 +1462,8 @@ public sealed class LayoutRuntime
                 _pendingSensorOff.Remove(address);
                 changed = _sensorStates.TryGetValue(address, out var previous) && previous;
                 _sensorStates[address] = false;
+                foreach (var block in _blocks.Where(b => b.SensorAddress == address))
+                    block.TrailingLoco = 0;
             }
         }
 
@@ -1456,6 +1472,44 @@ public sealed class LayoutRuntime
             Changed?.Invoke("sensorChanged", new { address, on = false });
             SensorTransitionProcessed?.Invoke();
         }
+    }
+
+    // The marker identifies this exact leg. A delayed coroutine may acknowledge
+    // its own reed promotion, but must never take another owner's reservation.
+    public bool CommitMovementArrival(ushort id, ushort address, string marker)
+    {
+        ushort orientationChanged;
+        lock (_gate)
+        {
+            var target = _blocks.FirstOrDefault(b => b.Id == id);
+            if (target?.Arrival is not { } arrival || arrival.Marker != marker || address == 0)
+                return false;
+            if (target.LocoAddress == address) return true;
+            if (!PromoteLocked(target, arrival, address, reed: false, out orientationChanged))
+                return false;
+        }
+        if (orientationChanged != 0) State.PublishOrientation(orientationChanged);
+        Changed?.Invoke("blockStateChanged", BlockSnapshot());
+        return true;
+    }
+
+    bool PromoteLocked(RuntimeBlock target, ArrivalReservation arrival, ushort address,
+        bool reed, out ushort orientationChanged)
+    {
+        orientationChanged = 0;
+        var source = _blocks.FirstOrDefault(b => b.Id == arrival.Source);
+        if (source is null || source.LocoAddress != address || target.LocoId != arrival.Marker ||
+            target.TargetLocoAddress != address || source == target || address == 0)
+            return false;
+
+        AssignBlockLocked(target, "", address);
+        target.Arrival = arrival;
+        // A long train can still occupy its source until the first confirmed OFF.
+        if (!reed && source.SensorAddress != 0 && _sensorStates.GetValueOrDefault(source.SensorAddress))
+            source.TrailingLoco = address;
+        if (State.SetOrientationLocked(address, arrival.Reversed))
+            orientationChanged = address;
+        return true;
     }
 
     // Caller must hold _gate. Shared by manual SetBlock and reed arrival,
@@ -1478,6 +1532,7 @@ public sealed class LayoutRuntime
                 if (!sameAddress && !sameId)
                     continue;
 
+                block.Arrival = null;
                 block.LocoId = "";
                 block.LocoAddress = 0;
                 changed = true;
@@ -1488,6 +1543,7 @@ public sealed class LayoutRuntime
         {
             if (target.HasRuntimeState)
             {
+                target.Arrival = null;
                 target.LocoId = "";
                 target.LocoAddress = 0;
                 changed = true;
@@ -1495,6 +1551,8 @@ public sealed class LayoutRuntime
         }
         else if (target.LocoId != locoId || target.LocoAddress != locoAddress)
         {
+            target.Arrival = null;
+            target.TrailingLoco = 0;
             target.LocoId = locoId;
             target.LocoAddress = locoAddress;
             changed = true;
@@ -1510,6 +1568,7 @@ public sealed class LayoutRuntime
         string? expectedTargetMarker = null)
     {
         bool changed;
+        ushort removed = 0;
 
         lock (_gate)
         {
@@ -1526,8 +1585,12 @@ public sealed class LayoutRuntime
                  target.TargetLocoAddress != locoAddress))
                 return false;
 
+            var previous = target.LocoAddress;
             changed = AssignBlockLocked(target, locoId, locoAddress);
+            if (previous != 0 && previous != locoAddress && State.SetOrientationLocked(previous, false))
+                removed = previous;
         }
+        if (removed != 0) State.PublishOrientation(removed);
 
         if (changed)
             Changed?.Invoke("blockStateChanged", BlockSnapshot());
@@ -1538,7 +1601,8 @@ public sealed class LayoutRuntime
     // Acquire the target marker atomically with the block-state check.
     // A different movement may have occupied or reserved the block since
     // Dispatcher initially validated it.
-    public bool TryReserveTargetBlock(ushort id, string marker)
+    public bool TryReserveTargetBlock(ushort id, string marker,
+        ushort source = 0, bool? reversed = null)
     {
         if (string.IsNullOrWhiteSpace(marker) ||
             !marker.StartsWith(RuntimeBlock.TargetLocoPrefix, StringComparison.Ordinal))
@@ -1547,9 +1611,10 @@ public sealed class LayoutRuntime
         lock (_gate)
         {
             var block = _blocks.FirstOrDefault(x => x.Id == id);
-            if (block is null || block.HasRuntimeState)
+            if (block is null || block.HasRuntimeState || block.TrailingLoco != 0)
                 return false;
 
+            block.Arrival = reversed.HasValue ? new(marker, source, reversed.Value) : null;
             block.LocoId = marker;
             block.LocoAddress = 0;
         }
@@ -1560,6 +1625,7 @@ public sealed class LayoutRuntime
 
     public bool RemoveBlock(ushort id, string locoId = "", ushort expectedLocoAddress = 0)
     {
+        ushort removed = 0;
         lock (_gate)
         {
             var block = _blocks.FirstOrDefault(x => x.Id == id);
@@ -1577,10 +1643,14 @@ public sealed class LayoutRuntime
             if (expectedLocoAddress > 0 && block.LocoAddress != expectedLocoAddress)
                 return false;
 
+            if (block.LocoAddress != 0 && State.SetOrientationLocked(block.LocoAddress, false))
+                removed = block.LocoAddress;
+            block.Arrival = null;
             block.LocoId = "";
             block.LocoAddress = 0;
         }
 
+        if (removed != 0) State.PublishOrientation(removed);
         Changed?.Invoke("blockStateChanged", BlockSnapshot());
         return true;
     }
@@ -1588,20 +1658,26 @@ public sealed class LayoutRuntime
     public bool ClearBlocks()
     {
         bool changed = false;
+        List<int> removed = [];
 
         lock (_gate)
         {
             foreach (var block in _blocks)
             {
+                block.TrailingLoco = 0;
+                block.Arrival = null;
                 if (!block.HasRuntimeState)
                     continue;
 
+                if (block.LocoAddress != 0 && State.SetOrientationLocked(block.LocoAddress, false))
+                    removed.Add(block.LocoAddress);
                 block.LocoId = "";
                 block.LocoAddress = 0;
                 changed = true;
             }
         }
 
+        foreach (var address in removed) State.PublishOrientation(address);
         if (changed)
             Changed?.Invoke("blockStateChanged", BlockSnapshot());
 
@@ -1721,33 +1797,7 @@ public sealed class LayoutRuntime
 
             // Semantic turnout rows are derived from topology + physical state.
             foreach (var turnout in _accessories.Where(x => x.Kind == RuntimeAccessoryKind.Turnout))
-            {
-                bool logicalKnown = TryGetTurnoutClosedForBinding(turnout, out var logicalClosed);
-                bool physicalValue = logicalKnown
-                    ? logicalClosed ? turnout.ClosedValue : !turnout.ClosedValue
-                    : false;
-
-                byte? aspect = null;
-                if (turnout.TurnoutExtended && _extendedAccessoryStates.TryGetValue(turnout.Address, out var ext))
-                    aspect = ext;
-
-                items.Add(new("turnoutChanged", new
-                {
-                    address = turnout.Address,
-                    closed = physicalValue,
-                    logicalClosed = logicalKnown ? logicalClosed : (bool?)null,
-                    outputMode = turnout.TurnoutExtended
-                        ? "extended"
-                        : turnout.TurnoutVPin
-                            ? "vpin"
-                            : turnout.TurnoutDccExId
-                                ? "dccex-turnout"
-                                : "accessory",
-                    aspect,
-                    closedAspect = turnout.TurnoutClosedAspect,
-                    openedAspect = turnout.TurnoutOpenedAspect
-                }));
-            }
+                items.Add(new("turnoutChanged", TurnoutEvent(turnout)));
 
             // Feedback for a native DCC-EX turnout may arrive before its
             // element has been saved. Rehydrate these live Turnout IDs too.
@@ -1764,6 +1814,7 @@ public sealed class LayoutRuntime
                     address = native.Key,
                     closed = native.Value,
                     logicalClosed = (bool?)null,
+                    confirmed = true,
                     outputMode = "dccex-turnout",
                     aspect = (byte?)null
                 }));

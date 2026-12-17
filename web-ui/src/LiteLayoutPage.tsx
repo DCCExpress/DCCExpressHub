@@ -1,3 +1,5 @@
+import {readSelectedGame,persistSelectedGame,type SelectedGame} from "@domain/gameSelection";
+import { TrackTurnoutDoubleSingleElement } from "./models/editor/elements/TrackTurnoutDoubleSingleElement";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { openAuxiliaryWindow } from "@/services/auxiliaryWindows";
@@ -29,6 +31,8 @@ import {
   IconEdit,
   IconFocusCentered,
   IconHelpCircle,
+  IconLayoutSidebar,
+  IconLayoutSidebarRight,
   IconPlus,
   IconPointer,
   IconPower,
@@ -47,7 +51,6 @@ import {
   IconLockOpen,
   IconListCheck,
   IconClipboardList,
-  IconCalendarTime,
   IconRoute,
   IconVolume,
   IconServerCog,
@@ -69,6 +72,8 @@ import VisibilitySettings from "@/components/VisibilitySettings";
 import EditorShortcutsHelp from "@/layout/property-panel/EditorShortcutsHelp";
 import { useCommandCenter } from "@/context/CommandCenterContext";
 import { useLayoutPageShortcuts } from "@/hooks/layout/useLayoutPageShortcuts";
+import IndustryCargoSelectPropertyEditor from "@/layout/property-panel/IndustryCargoSelectPropertyEditor";
+import IndustryBlockSelectPropertyEditor from "@/layout/property-panel/IndustryBlockSelectPropertyEditor";
 import BasicPropertyEditor from "@/layout/property-panel/BasicPropertyEditor";
 import BlockTypeSelectPropertyEditor from "@/layout/property-panel/BlockTypeSelectPropertyEditor";
 import StationSelectPropertyEditor from "@/layout/property-panel/StationSelectPropertyEditor";
@@ -116,6 +121,12 @@ import { TrackTurnoutTwoWayElement } from "./models/editor/elements/TrackTurnout
 import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurnoutThreeWayElement";
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
+import { IconDeviceGamepad2 } from "@tabler/icons-react";
+import { GamePanel, GamePicker, gamesTitle, useShunting } from "@/components/GamePanel";
+import EconomyPanel from "@/components/CityPanel";
+import { cityText, profiles, cargos, cargoLabel, type BlockTransfer } from "@domain/cityEconomy";
+import { IndustryElement } from "./models/editor/elements/IndustryElement";
+import { IconPlant2, IconGasStation, IconPackage, IconWorld } from "@tabler/icons-react";
 import { TreeElement } from "./models/editor/elements/TreeElement";
 import { BushElement } from "./models/editor/elements/BushElement";
 import { LampElement } from "./models/editor/elements/LampElement";
@@ -366,6 +377,7 @@ const RAILWAY_PICKER_ITEMS: PickerItem[] = [
   { type: ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY, get label() { return i18next.t("ui.wThreeWayTurnout"); }, preview: new TrackTurnoutThreeWayElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_BRIDGE, label: "Bridge", preview: new TrackBridgeElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE, get label() { return i18next.t("ui.doubleTurnout2"); }, preview: new TrackTurnoutDoubleElement(0, 0) },
+  { type: ELEMENT_TYPES.TRACK_TURNOUT_DOUBLE_SINGLE, label: "Double Turnout (Single Drive)", preview: new TrackTurnoutDoubleSingleElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_SENSOR, get label() { return i18next.t("ui.sensor2"); }, preview: new TrackSensorElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_BLOCK, get label() { return i18next.t("ui.block2"); }, preview: new BlockElement(0, 0) },
   { type: ELEMENT_TYPES.TRACK_SIGNAL, get label() { return i18next.t("ui.signal2"); }, preview: createSignalPreview() },
@@ -420,9 +432,9 @@ const tabletStorageKey = (key: string) => `${key}.tablet`;
 const RIGHT_LOCO_STORAGE_KEY = "dcc-express-lite.loco-panel.right.selected-loco-id";
 const LAYOUT_ELEMENT_PICKER_TAB_KEY = "dcc-express-lite.layout.elementPickerTab";
 
-type LayoutElementPickerTab = "railway" | "decorations";
+type LayoutElementPickerTab = "railway" | "decorations" | "industries";
 type RightPanelMode = "property" | "loco";
-type RuntimeTab = "tasks" | "automation" | "timetable" | "settings" | "log";
+type RuntimeTab = "tasks" | "automation" | "economy" | "settings" | "log";
 
 type SwitchManLockSnapshotItem = {
   address?: unknown;
@@ -454,10 +466,6 @@ function switchManTurnoutAddresses(element: BaseElement): number[] {
   }
 
   return [];
-}
-
-function isSwitchManTurnoutElement(element: BaseElement): boolean {
-  return switchManTurnoutAddresses(element).length > 0;
 }
 
 function applySwitchManLocksToLayout(
@@ -512,7 +520,7 @@ function readStoredRightPanelMode(): RightPanelMode {
   return localStorage.getItem(RIGHT_PANEL_MODE_KEY) === "loco" ? "loco" : "property";
 }
 
-function readStoredRuntimeTab(tabletMode = false): RuntimeTab {
+function readStoredRuntimeTab(tabletMode = false): RuntimeTab | "timetable" {
   const key = tabletMode ? tabletStorageKey(RUNTIME_TAB_SESSION_KEY) : RUNTIME_TAB_SESSION_KEY;
   let value: string | null = null;
   try {
@@ -523,7 +531,7 @@ function readStoredRuntimeTab(tabletMode = false): RuntimeTab {
   }
   // Keep the saved Info tab selection when upgrading to Settings.
   if (value === "info") return "settings";
-  return value === "tasks" || value === "automation" ||
+  return value === "tasks" || value === "economy" || value === "automation" ||
     value === "timetable" || value === "settings" || value === "log"
     ? value : tabletMode ? "tasks" : "automation";
 }
@@ -539,9 +547,8 @@ function persistRuntimeTab(tab: RuntimeTab, tabletMode = false): void {
 }
 
 function readStoredLayoutElementPickerTab(): LayoutElementPickerTab {
-  return localStorage.getItem(LAYOUT_ELEMENT_PICKER_TAB_KEY) === "decorations"
-    ? "decorations"
-    : "railway";
+  const value = localStorage.getItem(LAYOUT_ELEMENT_PICKER_TAB_KEY);
+  return value === "decorations" || value === "industries" ? value : "railway";
 }
 
 function updateProperty(element: BaseElement, property: IEditableProperty, rawValue: unknown): void {
@@ -846,6 +853,17 @@ function LitePropertyPanel({
           )}
         </Group>
 
+        {selectedElement instanceof IndustryElement && selectedElement.profile && (
+          <Card radius="md" p="sm" style={{ background: selectedElement.profile.color, color: "white" }}>
+            <Text size="xs" fw={700} tt="uppercase" opacity={0.8}>{cityText("profile")}</Text>
+            <Text fw={800} size="lg">{cityText(selectedElement.preset)}</Text>
+            {selectedElement.profile.product === "terminal" ? <Text size="sm">{cityText("terminalHint")}</Text> : <>
+              <Text size="sm" fw={700} mt={6}>{cargoLabel(selectedElement.profile.product, "out")}</Text>
+              <Text size="sm">{cargos.filter(c => c !== selectedElement.profile?.product).map(c => cargoLabel(c, "in")).join(" · ")}</Text>
+            </>}
+            <Text mt="xs" size="xs" opacity={0.9}>{cityText("hint")}</Text>
+          </Card>
+        )}
         {properties.filter(property => !(property.key === "railCom" && properties.some(item => item.key === "sensorAddress" || item.key === "address"))).map(property => (
           <Card key={property.key} withBorder p="xs">
             {property.type === "turnoutSelection" ? (
@@ -882,6 +900,10 @@ function LitePropertyPanel({
                 onBeforeLayoutChange={onBeforeLayoutChange}
                 onUpdateSelectedElement={() => { onLayoutEdited(); invalidate(); }}
               />
+            ) : property.type === "industryCargoSelect" && selectedElement instanceof IndustryElement ? (
+              <IndustryCargoSelectPropertyEditor prop={property} industry={selectedElement} layout={layout} onChange={onChange} />
+            ) : property.type === "industryBlockSelect" && selectedElement instanceof IndustryElement ? (
+              <IndustryBlockSelectPropertyEditor prop={property} industry={selectedElement} layout={layout} onChange={onChange} />
             ) : property.type === "stationSelect" && selectedElement instanceof BlockElement ? (
               <StationSelectPropertyEditor
                 block={selectedElement}
@@ -1205,6 +1227,25 @@ export default function LiteLayoutPage({
   ] = useState(0);
   const [tool, setTool] = useState<EditorTool>({ mode: "cursor", elementType: "general" });
   const [editMode, setEditMode] = useState(false);
+  const [cityTransferAvailable, setCityTransferAvailable] = useState(false);
+  const [transfer, setTransfer] = useState<BlockTransfer | null>(null);
+  const [industryDialogId, setIndustryDialogId] = useState<number | null>(null);
+  const [gamePicker,setGamePicker]=useState(false);
+  const [initialTab] = useState(() => readStoredRuntimeTab(tabletMode));
+  const [activeGame,setActiveGame]=useState<SelectedGame | null>(() =>
+    initialTab==="timetable" ? "timetable" : readSelectedGame());
+  useEffect(()=>{
+    if(initialTab==="timetable"){
+      persistSelectedGame("timetable");
+      persistRuntimeTab("economy",tabletMode);
+    }
+  },[initialTab,tabletMode]);
+  const canTransferCargo = activeGame === "city" && cityTransferAvailable;
+  useEffect(() => {
+    if (!canTransferCargo) setTransfer(null);
+  }, [canTransferCargo]);
+  const puzzle=useShunting(layout,activeGame==="yard" && !editMode);
+  const [economyHost, setEconomyHost] = useState<HTMLDivElement | null>(null);
   const [blockSelectionActive, setBlockSelectionActive] = useState(false);
   const [cancelBlockSelectionCounter, setCancelBlockSelectionCounter] = useState(0);
   const emergencyStopAndCancelSelection = () => {
@@ -1324,7 +1365,16 @@ export default function LiteLayoutPage({
 
   const [propertyPanelCollapsed, setPropertyPanelCollapsed] = useState(() => readStoredBoolean(tabletMode ? tabletStorageKey(PROPERTY_COLLAPSED_KEY) : PROPERTY_COLLAPSED_KEY));
   const [rightPanelMode, setRightPanelMode] = useState<RightPanelMode>(() => tabletMode ? (localStorage.getItem(tabletStorageKey(RIGHT_PANEL_MODE_KEY)) === "loco" ? "loco" : "property") : readStoredRightPanelMode());
-  const [runtimeTab, setRuntimeTab] = useState<RuntimeTab>(() => readStoredRuntimeTab(tabletMode));
+  const [runtimeTab, setRuntimeTab] = useState<RuntimeTab>(initialTab==="timetable" ? "economy" : initialTab);
+  function openGame(game: SelectedGame) {
+    setActiveGame(game);
+    persistSelectedGame(game);
+    setRightPanelMode("property");
+    setPropertyPanelCollapsed(false);
+    setRuntimeTab("economy");
+    persistRuntimeTab("economy",tabletMode);
+    setGamePicker(false);
+  }
   const resizeRef = useRef<{ side: "left" | "right"; startX: number; startWidth: number } | null>(null);
   const temperatureCriticalRef = useRef(false);
   const [commandCenterConfigOpened, setCommandCenterConfigOpened] = useState(false);
@@ -1540,45 +1590,6 @@ export default function LiteLayoutPage({
       });
     }
   }, []);
-
-  // Level-crossing lamps and SwitchMan turnout locks are visual animations.
-  // The canvas normally redraws only after UI/runtime events, so use the same
-  // lightweight animation tick for both instead of creating another timer.
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const needsBlinkRedraw =
-        layout
-          .getAllElements()
-          .some(
-            element =>
-              (
-                element instanceof TrackLevelCrossingElement &&
-                element.lightsEnabled &&
-                element.blinkingEnabled
-              ) ||
-              (
-                isSwitchManTurnoutElement(element) &&
-                element.locked
-              ) ||
-              (
-                element instanceof BlockElement &&
-                element.locoAddress > 0 &&
-                (
-                  wsClient.getLatestLocoState(
-                    element.locoAddress
-                  )?.speed ??
-                  0
-                ) > 0
-              )
-          );
-
-      if (needsBlinkRedraw) {
-        invalidate();
-      }
-    }, 500);
-
-    return () => window.clearInterval(timer);
-  }, [layout, invalidate]);
 
   // Mirror the backend-authoritative SwitchMan lock snapshot onto the layout
   // turnout elements. The backend broadcasts switchManChanged on every acquire
@@ -2010,8 +2021,9 @@ export default function LiteLayoutPage({
       block.locoAddress = blockState.locoAddress ??
         locos.find(loco => String(loco.id) === String(blockState.locoId))?.address ?? 0;
     }
+    puzzle.observe.current(blocks);
     invalidate();
-  }), [layout, locos, invalidate]);
+  }), [layout, locos, invalidate, puzzle.observe]);
 
   useEffect(() => {
     if (wsStatus === "connected") {
@@ -2267,6 +2279,7 @@ export default function LiteLayoutPage({
             >
               {i18next.t("ui.power")} {commandCenter.powerInfo?.trackVoltageOn ? i18next.t("ui.on") : i18next.t("ui.off")}
             </Button>
+            {!editMode && <ActionIcon variant="light" color="teal" title={gamesTitle()} aria-label={gamesTitle()} onClick={()=>setGamePicker(true)}><IconDeviceGamepad2 size={20}/></ActionIcon>}
             <Button size="xs" variant="light" onClick={() => setTabletLocoPosition(current => {
               const next = current === "floating" ? "sidebar" : "floating";
               localStorage.setItem("dccexpress.tablet-loco-position", next);
@@ -2275,8 +2288,8 @@ export default function LiteLayoutPage({
             })} title="Switch locomotive panel between bottom overlay and left sidebar">
               {tabletLocoPosition === "floating" ? "Left panel" : "Floating panel"}
             </Button>
-            <ActionIcon variant={locoPanelCollapsed ? "light" : "filled"} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")} aria-label={i18next.t("ui.toggleLocomotivePanel")}>
-              <IconTrain size={19} />
+            <ActionIcon size="lg" aria-expanded={!locoPanelCollapsed} variant={locoPanelCollapsed ? "light" : "filled"} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")} aria-label={i18next.t("ui.toggleLocomotivePanel")}>
+              <IconLayoutSidebar size={18} />
             </ActionIcon>
             <ActionIcon variant="light" onClick={() => setFitCounter(value => value + 1)} title={i18next.t("ui.fitLayout")} aria-label={i18next.t("ui.fitLayout")}>
               <IconFocusCentered size={19} />
@@ -2377,6 +2390,7 @@ export default function LiteLayoutPage({
             </Button>
 
             <Divider orientation="vertical" className="lite-toolbar-divider" />
+            {!editMode && <ActionIcon variant="light" color="teal" title={gamesTitle()} aria-label={gamesTitle()} onClick={()=>setGamePicker(true)}><IconDeviceGamepad2 size={20}/></ActionIcon>}
             <Button size="xs" variant="light" color="violet" leftSection={<IconTrain size={16} />} onClick={onOpenLocoEditor} title={i18next.t("ui.editLocomotives")}> {i18next.t("ui.locos")} </Button>
             <Button
               data-signal-automation-button="true"
@@ -2415,11 +2429,11 @@ export default function LiteLayoutPage({
               leftSection={<IconBrandGithub size={16} />}
               title="GITHUB"
             > GITHUB </Button>
-            <ActionIcon variant={locoPanelCollapsed ? "light" : "filled"} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")}>
-              <IconTrain size={19} />
+            <ActionIcon size="lg" aria-expanded={!locoPanelCollapsed} variant={locoPanelCollapsed ? "light" : "filled"} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")} aria-label={i18next.t("ui.toggleLocomotivePanel")}>
+              <IconLayoutSidebar size={18} />
             </ActionIcon>
-            <ActionIcon variant={propertyPanelCollapsed ? "light" : "filled"} onClick={() => setPropertyPanelCollapsed(value => !value)} title={i18next.t("ui.togglePropertyPanel")}>
-              <IconSettings size={18} />
+            <ActionIcon size="lg" aria-expanded={!propertyPanelCollapsed} variant={propertyPanelCollapsed ? "light" : "filled"} onClick={() => setPropertyPanelCollapsed(value => !value)} title={i18next.t("ui.togglePropertyPanel")} aria-label={i18next.t("ui.togglePropertyPanel")}>
+              <IconLayoutSidebarRight size={18} />
             </ActionIcon>
           </Group>
         </Group>
@@ -2454,14 +2468,18 @@ export default function LiteLayoutPage({
         )}
 
         <div className="lite-panel-resizer lite-panel-resizer-left" inert={blockSelectionActive} onPointerDown={event => { if (!blockSelectionActive) beginResize("left", event); }}>
-          <button type="button" onPointerDown={event => event.stopPropagation()} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")}>
+          <button type="button" onPointerDown={event => event.stopPropagation()} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")} aria-label={i18next.t("ui.toggleLocomotivePanel")}>
             {locoPanelCollapsed ? <IconChevronRight size={16} /> : <IconChevronLeft size={16} />}
           </button>
         </div>
 
+        <GamePicker open={gamePicker} close={()=>setGamePicker(false)} choose={openGame}/>
+        <EconomyPanel onTransferAvailable={setCityTransferAvailable} transfer={canTransferCargo ? transfer : null} locos={locos} layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => { setIndustryDialogId(null); setTransfer(null); }} />
         <Card withBorder p={4} className="lite-track-card">
           <TrackCanvas
             editMode={editMode}
+            onIndustryClick={setIndustryDialogId}
+            onTransfer={canTransferCargo ? (blockId, address) => setTransfer({blockId, address}) : undefined}
             onBlockSelectionChange={setBlockSelectionActive}
             cancelBlockSelectionCounter={cancelBlockSelectionCounter}
             emergencyStopActive={commandCenter.powerInfo?.emergencyStop === true}
@@ -2482,7 +2500,7 @@ export default function LiteLayoutPage({
         </Card>
 
         <div className="lite-panel-resizer lite-panel-resizer-right" inert={blockSelectionActive} onPointerDown={event => { if (!blockSelectionActive) beginResize("right", event); }}>
-          <button type="button" onPointerDown={event => event.stopPropagation()} onClick={() => setPropertyPanelCollapsed(value => !value)} title={i18next.t("ui.togglePropertyPanel")}>
+          <button type="button" onPointerDown={event => event.stopPropagation()} onClick={() => setPropertyPanelCollapsed(value => !value)} title={i18next.t("ui.togglePropertyPanel")} aria-label={i18next.t("ui.togglePropertyPanel")}>
             {propertyPanelCollapsed ? <IconChevronLeft size={16} /> : <IconChevronRight size={16} />}
           </button>
         </div>
@@ -2534,7 +2552,7 @@ export default function LiteLayoutPage({
                   value={runtimeTab}
                   onChange={value => {
                     const nextTab: RuntimeTab =
-                      value === "timetable" ||
+                      value === "economy" ||
                       value === "tasks" ||
                       value === "settings" ||
                       value === "log"
@@ -2553,8 +2571,8 @@ export default function LiteLayoutPage({
                     <Tooltip label={i18next.t("ui.automation2")} withArrow>
                       <Tabs.Tab value="automation" aria-label={i18next.t("ui.automation2")}><IconRoute size={20} aria-hidden="true" /></Tabs.Tab>
                     </Tooltip>
-                    <Tooltip label={i18next.t("ui.timetable")} withArrow>
-                      <Tabs.Tab value="timetable" aria-label={i18next.t("ui.timetable")}><IconCalendarTime size={20} aria-hidden="true" /></Tabs.Tab>
+                    <Tooltip label={gamesTitle()} withArrow>
+                      <Tabs.Tab value="economy" aria-label={gamesTitle()} onClick={()=>{if(!activeGame) setGamePicker(true);}}><IconDeviceGamepad2 size={21} aria-hidden="true"/></Tabs.Tab>
                     </Tooltip>
                     <Tooltip label={i18next.t("ui.settings")} withArrow>
                       <Tabs.Tab value="settings" aria-label={i18next.t("ui.settings")}><IconSettings size={20} aria-hidden="true" /></Tabs.Tab>
@@ -2630,7 +2648,8 @@ export default function LiteLayoutPage({
                     </Stack>
                   </Tabs.Panel>
 
-                  <Tabs.Panel value="timetable" className="lite-info-tab-panel">
+                  <Tabs.Panel value="economy" className="lite-info-tab-panel">
+                    <GamePanel puzzle={puzzle} layout={layout} locos={locos} game={activeGame??"city"} pick={()=>setGamePicker(true)} host={setEconomyHost}>
                     <TimetablePanel
                       scripts={automationScripts}
                       movements={movementDocument.pages}
@@ -2638,6 +2657,7 @@ export default function LiteLayoutPage({
                       editingEnabled={!tabletMode}
                       onOpenTimetable={() => setTimetableOpened(true)}
                     />
+                    </GamePanel>
                   </Tabs.Panel>
 
                   <Tabs.Panel value="settings" className="lite-info-tab-panel">
@@ -2707,9 +2727,7 @@ export default function LiteLayoutPage({
           value={layoutElementPickerTab}
           onChange={value => {
             const nextValue: LayoutElementPickerTab =
-              value === "decorations"
-                ? "decorations"
-                : "railway";
+              value === "decorations" || value === "industries" ? value : "railway";
 
             setLayoutElementPickerTab(nextValue);
             localStorage.setItem(
@@ -2730,6 +2748,7 @@ export default function LiteLayoutPage({
             <Tabs.Tab value="decorations">
               {i18next.t("ui.decorations")}
             </Tabs.Tab>
+            <Tabs.Tab value="industries">{cityText("cities")}</Tabs.Tab>
           </Tabs.List>
 
           <Tabs.Panel
@@ -2806,6 +2825,29 @@ export default function LiteLayoutPage({
                     />
                   </Card>
                 ))}
+              </SimpleGrid>
+            </ScrollArea>
+          </Tabs.Panel>
+          <Tabs.Panel value="industries" pt="sm" style={{ flex: 1, minHeight: 0 }}>
+            <ScrollArea h="100%" type="auto">
+              <Text size="sm" c="dimmed" mb="md">{cityText("setup")}</Text>
+              <SimpleGrid cols={{ base: 1, xs: 2 }}>
+                {profiles.map(preset => {
+                  const Icon = { Food: IconPlant2, Goods: IconPackage, Fuel: IconGasStation, terminal: IconWorld }[preset.product];
+                  return <button type="button" className="ce-picker" key={preset.id}
+                    style={{ borderTopColor: preset.color }}
+                    onClick={() => {
+                      setTool({ mode: "draw", elementType: ELEMENT_TYPES.INDUSTRY, industryPreset: preset.id });
+                      setPickerOpened(false);
+                    }}>
+                    <span className="ce-icon" style={{ background: preset.color }}><Icon size={22} /></span>
+                    <strong>{cityText(preset.id)}</strong>
+                    {preset.product === "terminal" ? <span>{cityText("terminalHint")}</span> : <>
+                      <span>{cityText("production")} · {cargoLabel(preset.product, "out")}</span>
+                      <span>{cityText("needs")} · {cargos.filter(c => c !== preset.product).map(c => cargoLabel(c, "in")).join(" / ")}</span>
+                    </>}
+                  </button>;
+                })}
               </SimpleGrid>
             </ScrollArea>
           </Tabs.Panel>
