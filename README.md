@@ -361,6 +361,16 @@ Log out and back in for the group change to take effect.
 - [DCC-EX](https://dcc-ex.com/)
 - [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter)
 
+## Credits & acknowledgements
+
+Thank you to the railway enthusiasts, developers, artists and documentation authors who shared their work and helped us build DCCExpressHub.
+
+- **Railway control.** The [DCC-EX command reference](https://dcc-ex.com/mkdocs-test/reference/serial-commands/serial-command-list/), [NMRA standards](https://www.nmra.org/) and [JMRI DecoderPro profiles](https://github.com/JMRI/JMRI/tree/master/xml/decoders) informed our command and decoder tools.
+- **Automation.** [JMRI Warrant](https://decoderpro.jmri.org/help/en/package/jmri/jmrit/logix/SpeedChanges.shtml) inspired our approach to speed profiles and braking. [React Flow](https://reactflow.dev/) powers the visual automation editor.
+- **Community.** Thanks to everyone who tested trains on their layouts, reported issues and suggested improvements.
+
+Explore the [full credits](CREDITS.md), [technical references](CREDITS.md#standards-and-documentation), [artwork attribution](CREDITS.md#graphics) and [third-party license notices](THIRD_PARTY_NOTICES.md).
+
 ## Trademarks
 
 **LocoNet®** is a registered trademark of Digitrax, Inc. **Z21**, **z21**, **ROCO**, **FLEISCHMANN**, **DCC-EX**, and **YaMoRC** are trademarks or names of their respective owners. DCCExpressHub is an independent project and is not affiliated with or endorsed by these owners.
