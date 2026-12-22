@@ -86,51 +86,14 @@ test("shared automation document writes are serialized in the WebUI", () => {
   );
 });
 
-test("ESP32 keeps a persistent previous automation snapshot", () => {
-  const header =
-    read(
-      "../src/AutomationsEndpoint.h"
-    );
-
-  const source =
-    read(
-      "../src/AutomationsEndpoint.cpp"
-    );
-
-  assert.match(
-    header,
-    /automations\.json\.previous/
-  );
-
-  assert.match(
-    source,
-    /backupCurrent\(\)/
-  );
-
-  assert.match(
-    source,
-    /PREVIOUS_PATH/
-  );
-
-  assert.match(
-    source,
-    /\/api\/automations\/previous/
-  );
-
-  assert.match(
-    source,
-    /backupCurrent\(\)[\s\S]*_upload\.commit/
-  );
-});
-
 test(".NET keeps a persistent previous automation snapshot", () => {
   const program =
     read(
-      "../desktop/DCCExpressHub.Net/Program.cs"
+      "../desktop/DCCExpressHub.Net/Web/AutomationConfigApi.cs"
     );
 
   assert.match(
-    program,
+    read("../desktop/DCCExpressHub.Net/Web/WatsonWebServerService.Configuration.cs"),
     /\/api\/automations\/previous/
   );
 
@@ -146,7 +109,7 @@ test(".NET keeps a persistent previous automation snapshot", () => {
 
   assert.match(
     program,
-    /File\.Copy[\s\S]*File\.Move\(tempPath, finalPath, true\)/
+    /File\.Copy[\s\S]*File\.Move\(\s*tempPath,\s*finalPath,\s*true\s*\)/
   );
 });
 
@@ -159,12 +122,12 @@ test("unified backup export and import preserve timetable data through automatio
 
   assert.match(
     service,
-    /loadAutomationPayload/
+    /fetch\("\/api\/backup\/workspace"/
   );
 
   assert.match(
     service,
-    /backup\.automations/
+    /parsed\.automations/
   );
 
   assert.match(

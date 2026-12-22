@@ -1,4 +1,22 @@
 {
+  "trackReference": {
+    "title": "Track direction (Direction)",
+    "description": "The green arrow marks track Forward. Press R to rotate it. The reference direction propagates along connected tracks.",
+    "rule": "Route generation requires exactly one Direction element across the entire layout, even with separate tracks.",
+    "missing": "Exactly one Direction element is required across the entire layout. Found 0. Replace a straight track with a Direction element and generate routes again.",
+    "extra": "Exactly one Direction element is required across the entire layout. Found {{total}}. Replace the extra Direction elements with straight tracks and generate routes again."
+  },
+  "shuntingStore": {
+    "loading": "Loading puzzle…",
+    "saving": "Saving…",
+    "import": "Import previous local game",
+    "readError": "Could not load the puzzle from the workspace.",
+    "writeError": "Save failed. Retry before closing the game.",
+    "conflict": "The workspace save has changed. Local changes were not saved. Reloading discards them.",
+    "reload": "Reload saved game",
+    "retry": "Retry",
+    "help": "The workspace stores the setup and current round. If it has no save, you can import a previous game from this browser profile."
+  },
   "locoEditor": {
     "outside": "Outside ±20 mm",
     "reed": "Occupancy detection is required. Reed / Point is not supported.",
@@ -188,13 +206,15 @@
     "use_saved_speed_calibration_for_both_directions": "Use saved speed calibration for both directions",
     "recommended_for_adjacent_occupied_sections_make_sure": "Recommended for adjacent occupied sections. Make sure the train reaches steady speed before entry.",
     "travel_from_start_off_to_destination_on": "Travel from start OFF to destination ON (mm)",
-    "use_only_if_the_start_section_clears": "Use only if the start section clears before the destination becomes occupied. For overlapping occupancy, calibrate this DCC step in both directions first.",
+    "measurementTravel": "Travel distance",
+    "use_only_if_the_start_section_clears": "Enter the distance the train travels between the two sensor events. It may differ from the full length of section B. Use only if the start section clears before the destination becomes occupied. For overlapping occupancy, calibrate this DCC step in both directions first.",
     "a_block": "A block:",
     "mm_c_block": "mm · C block:",
     "mm_train": "mm · Train:",
     "desired_front_clearance_to_block_end_mm": "Desired front clearance to block end (mm)",
     "the_backend_detects_whether_the_locomotive_is": "The backend detects whether the locomotive is in A or C, selects the corresponding travel direction and learned braking curve, and measures toward the opposite block.",
     "i_confirm_the_track_is_physically_isolated": "I confirm the track is physically isolated, clear and supervised.",
+    "save_before_braking_trial": "The locomotive settings have changed. Save your changes before starting the braking trial.",
     "why_start_trial_is_disabled": "Why Start Trial is disabled",
     "start_trial": "Start trial",
     "continue_trial": "Continue trial",
@@ -457,8 +477,12 @@
     "showTurnoutAddress": "Show turnout address",
     "showSignalAddress": "Show signal address",
     "showSegments": "Show segments",
+    "showReservedRoutes": "Show reserved routes",
+    "showPlannedRoutes": "Show planned routes",
     "showBlockNames": "Show block names",
     "showOrientation": "Show orientation",
+    "showLabels": "Show labels",
+    "showEconomyCards": "Show City Economy cards",
     "showBuildings": "Show buildings",
     "showGrid": "Show grid"
   },
@@ -948,6 +972,11 @@
     "distance": "Est. extra travel"
   },
   "precisionAuto": {
+    "passedChecks": "Passed: {{total}}",
+    "warningChecks": "Warnings: {{total}}",
+    "coverage": "Trains: {{trains}} · Blocks: {{blocks}} · Directions: {{directions}}",
+    "showPassed": "Show successful checks",
+    "hidePassed": "Hide successful checks",
     "legacyAction": "Remove the legacy speed action before starting.",
     "review": "Review cruising speeds · listed locomotives may run faster than the stored route speed.",
     "stop_position": "The stop leaves insufficient clearance. Check the block stopping position.",

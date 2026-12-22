@@ -5,7 +5,7 @@ import GameLocoSelect, {GameLoco} from "./loco/GameLocoSelect";
 import {useEffect,useState,useRef} from "react";
 import {ActionIcon,Button,Group,Stack,Text,ScrollArea,NativeSelect,Alert} from "@mantine/core";
 import {IconHelpCircle} from "@tabler/icons-react";
-import {useLocalStorage} from "@mantine/hooks";
+import {useShuntingWorkspace} from "./useShuntingWorkspace";
 import {IconCalendarTime,IconBuildingCommunity,IconTrain,IconChevronRight,IconApps,IconArrowsExchange} from "@tabler/icons-react";
 import i18next from "i18next";
 import {cityText} from "@domain/cityEconomy";
@@ -47,12 +47,13 @@ function position(blocks:BlockElement[],address:number){
 
 // Keep listening while the sidebar is collapsed or showing another control tab.
 export function useShunting(layout:LayoutView,active:boolean){
-  const [p,setPuzzle]=useLocalStorage<Puzzle|null>({key:"shunting.v1",defaultValue:null,getInitialValueInEffect:false});
+  const workspace=useShuntingWorkspace(active);
+  const {p,setPuzzle,status}=workspace;
   const previous=useRef(0);
   const observe=useRef<(blocks:BlockElement[])=>void>(()=>{});
   const loco=p?.loco, tracks=p?.tracks.join(",");
   useEffect(()=>{
-    if(!active || !loco) return;
+    if(!active || !loco || (status!=="ready" && status!=="saving")) return;
     previous.current=wsClient.isConnected()?position(layout.getAllElements().filter((e):e is BlockElement=>e instanceof BlockElement),loco):0;
     observe.current=blocks=>{
       const current=position(blocks,loco);
@@ -62,8 +63,8 @@ export function useShunting(layout:LayoutView,active:boolean){
     };
     const off=wsClient.subscribeStatus(status=>{if(status!=="connected") previous.current=0;});
     return ()=>{off();observe.current=()=>{};};
-  },[active,layout,loco,tracks,setPuzzle]);
-  return {p,setPuzzle,observe};
+  },[active,layout,loco,tracks,setPuzzle,status==="ready" || status==="saving"]);
+  return {...workspace,observe};
 }
 type PuzzleState=ReturnType<typeof useShunting>;
 
@@ -119,7 +120,19 @@ export function GamePanel({layout,locos,game,pick,host,puzzle,children}:Props & 
     {/* Keep the scheduler configured when the player switches games. */}
     <div hidden={game!=="timetable"} style={{flex:1,minHeight:0}}>{children}</div>
     {game!=="timetable" && <ScrollArea style={{flex:1,minHeight:0}} type="auto" scrollbarSize={9}>
-      {game==="yard"?<Shunting layout={layout} locos={locos} puzzle={puzzle}/>:<div ref={host}/>}
+      {game==="yard"?<>
+        {puzzle.status==="loading" ? <Text>{i18next.t("shuntingStore.loading")}</Text> :
+          puzzle.status==="ready" || puzzle.status==="saving" ? <>
+            {puzzle.status==="saving" && <Text size="xs">{i18next.t("shuntingStore.saving")}</Text>}
+            {!puzzle.p && puzzle.legacy && <Button variant="light" mb="sm" onClick={()=>puzzle.setPuzzle(puzzle.legacy!)}>
+              {i18next.t("shuntingStore.import")}
+            </Button>}
+            <Shunting layout={layout} locos={locos} puzzle={puzzle}/>
+          </> : <Stack>
+            <Text c="orange" role="alert">{i18next.t("shuntingStore."+puzzle.status)}</Text>
+            <Button onClick={puzzle.retry}>{i18next.t(puzzle.status==="conflict"?"shuntingStore.reload":"shuntingStore.retry")}</Button>
+          </Stack>}
+      </>:<div ref={host}/>}
     </ScrollArea>}
   </Stack>;
 }
@@ -170,7 +183,7 @@ function Shunting({layout,locos,puzzle}:Props & {puzzle:PuzzleState}){
   const valid=(address:number,ids:number[])=>address>0 && locos.some(l=>l.address===address) &&
     new Set(ids).size===4 && ids.every(id=>id>0 && blocks.some(b=>b.id===id));
   const settingsLabel=tr("Kirakós beállításai","Puzzle settings","Puzzle einstellen");
-  const [swapped,setSwapped]=useLocalStorage({key:"shunting.swapColumns",defaultValue:false,getInitialValueInEffect:false});
+  const {swapped,toggleColumns}=puzzle;
   const renderTrack=(i:number)=>{
         const label=labels[i]!;
         const row=draft[i]!,limit=capacities[i]??3;
@@ -198,7 +211,7 @@ function Shunting({layout,locos,puzzle}:Props & {puzzle:PuzzleState}){
       <Group justify="space-between" gap={6}>
         <Text size="sm" fw={600}>{tr("Vagonok (3–8)","Wagons (3–8)","Wagen (3–8)")} · {count}　{tr("Cél hossza","Target length","Ziellänge")} · {Math.min(count,5)}</Text>
         <Button size="xs" variant="light" leftSection={<IconArrowsExchange size={18}/>}
-          aria-pressed={swapped} onClick={()=>setSwapped(v=>!v)}>
+          aria-pressed={swapped} onClick={toggleColumns}>
           {tr("Oszlopok cseréje","Switch views","Spalten tauschen")}
         </Button>
       </Group>

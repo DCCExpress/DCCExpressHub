@@ -12,7 +12,7 @@ function read(relativePath) {
 test("LocoPicker uses a global Mantine modal", () => {
   const source = read("src/components/loco/LocoPicker.tsx");
 
-  assert.match(source, /<Modal[\s\S]*opened=\{opened\}/);
+  assert.match(source, /<AppModal[\s\S]*opened=\{opened\}/);
   assert.match(source, /zIndex=\{3000\}/);
   assert.match(source, /lockScroll/);
   assert.match(source, /trapFocus/);
@@ -22,7 +22,8 @@ test("LocoPicker uses a global Mantine modal", () => {
 test("LocoPicker guards stale selected-loco removal", () => {
   const source = read("src/components/loco/LocoPicker.tsx");
 
-  assert.match(source, /disabled=\{!selectedLoco\}/);
+  assert.match(source, /disabled=\{!canRemove\}/);
+  assert.match(source, /Boolean\(selectedLoco\)/);
   assert.doesNotMatch(source, /locos\.find\([\s\S]*?\)!/);
 });
 

@@ -4,6 +4,7 @@ import { wsApi } from "../services/wsApi";
 import { Alert, Button, Group, Stack, Text, useMantineColorScheme } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { publishMovementStartRejection } from "@/services/movementEngine";
+import type { MovementRuntimeStatePayload } from "@/domain/wsTypes";
 import AppModal from "./common/AppModal";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -125,8 +126,8 @@ export default function TrackCanvas({
   const commandCenter = useCommandCenter();
   const { settings } = useEditorSettings();
   // Event listeners are installed once; read current visibility from a ref.
-  const showBuildingsRef = useRef(settings.showBuildings);
-  showBuildingsRef.current = settings.showBuildings;
+  const visibilityRef = useRef(settings);
+  visibilityRef.current = settings;
 
   const [mouseGrid, setMouseGrid] = useState({ x: 0, y: 0 });
   const [hoverGrid, setHoverGrid] = useState<{ x: number; y: number } | null>(null);
@@ -594,6 +595,82 @@ export default function TrackCanvas({
 
   // RailCom badges must update on Detected/Lost and when snapshots reset.
   // One shared cache coalesces repeated reports without constant redraws.
+  useEffect(() => {
+    layout.setReservedRoutesVisible(settings.showReservedRoutes);
+    invalidate();
+  }, [layout, settings.showReservedRoutes, invalidate]);
+
+  useEffect(() => {
+    if (!settings.showPlannedRoutes) {
+      layout.setPlannedRoutes([]);
+      invalidate();
+      return;
+    }
+    const active = new Map<string, NonNullable<MovementRuntimeStatePayload["plannedLegs"]>>();
+    const update = (state: MovementRuntimeStatePayload) => {
+      if (state.status === "running" && state.plannedLegs?.length) {
+        active.set(state.pageId, state.plannedLegs);
+      } else active.delete(state.pageId);
+    };
+    const draw = () => {
+      if (layout.setPlannedRoutes([...active.values()].flat())) invalidate();
+    };
+    let pending = "";
+    const changed = wsClient.on("movementStateChanged", state => {
+      update(state);
+      draw();
+    });
+    const replace = (states: MovementRuntimeStatePayload[]) => {
+      active.clear();
+      states.forEach(update);
+      draw();
+    };
+    const snapshot = wsClient.on("movementSnapshot", data => replace(data.states));
+    const response = wsClient.on("movementResponse", data => {
+      if (pending && data.requestId === pending && data.ok && data.extra?.states) {
+        pending = "";
+        replace(data.extra.states);
+      }
+    });
+    const status = wsClient.subscribeStatus(value => {
+      pending = "";
+      if (value !== "connected") return replace([]);
+      pending = globalThis.crypto?.randomUUID?.() ?? `plan-${Date.now()}-${Math.random()}`;
+      wsApi.movementCommand(pending, "snapshot");
+    });
+    return () => { changed(); snapshot(); response(); status(); };
+  }, [layout, settings.showPlannedRoutes, invalidate]);
+
+  useEffect(() => {
+    let pending = "";
+    const apply = (leases: unknown[], routes: unknown[]) => {
+      layout.setDispatcherRoutes(leases, routes);
+      invalidate();
+    };
+    const changed = wsClient.on("dispatcherChanged", data => {
+      if (!Array.isArray(data.leases) || !Array.isArray(data.routes)) return;
+      pending = "";
+      apply(data.leases, data.routes);
+    });
+    const snapshot = wsClient.on("dispatcherResponse", data => {
+      if (!pending || data.requestId !== pending || data.action !== "snapshot" || !data.ok) return;
+      pending = "";
+      if (Array.isArray(data.extra?.leases) && Array.isArray(data.extra.routes)) {
+        apply(data.extra.leases, data.extra.routes);
+      }
+    });
+    const status = wsClient.subscribeStatus(value => {
+      if (value !== "connected") {
+        pending = "";
+        apply([], []);
+        return;
+      }
+      pending = globalThis.crypto?.randomUUID?.() ?? `canvas-${Date.now()}-${Math.random()}`;
+      wsClient.send({ type: "dispatcherCommand", data: { action: "snapshot", requestId: pending } });
+    });
+    return () => { changed(); snapshot(); status(); };
+  }, [layout, invalidate]);
+
   useEffect(() => subscribeRailComSensorChanges(invalidate), [invalidate]);
 
   useEffect(() => {
@@ -1030,14 +1107,14 @@ export default function TrackCanvas({
         const rect = canvas.getBoundingClientRect();
         const grid = screenToGrid(ev.clientX - rect.left, ev.clientY - rect.top,
           viewRef.current, layoutRef.current.gridSize);
-        selectDestinationRef.current(getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, showBuildingsRef.current));
+        selectDestinationRef.current(getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels));
         ev.preventDefault();
         return;
       }
       if (!editModeRef.current && ev.button === 0 && industryClickRef.current) {
         const rect = canvas.getBoundingClientRect();
         const grid = screenToGrid(ev.clientX - rect.left, ev.clientY - rect.top, viewRef.current, layoutRef.current.gridSize);
-        const hit = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, showBuildingsRef.current);
+        const hit = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels);
         if (hit instanceof IndustryElement) { ev.preventDefault(); industryClickRef.current(hit.id); return; }
       }
       handleTrackCanvasMouseDown(ev, {
@@ -1048,7 +1125,9 @@ export default function TrackCanvas({
         editModeRef,
         turnoutSelectionModeRef,
         selectedElementRef,
-        showBuildings: showBuildingsRef.current,
+        showBuildings: visibilityRef.current.showBuildings,
+        showEconomyCards: visibilityRef.current.showEconomyCards,
+        showLabels: visibilityRef.current.showLabels,
         currentCursorRef,
         signalAspectPopoverRef,
         doubleTurnoutPopoverRef,
@@ -1077,6 +1156,9 @@ export default function TrackCanvas({
 
     const handleMouseMove = (ev: MouseEvent) => {
       handleTrackCanvasMouseMove(ev, {
+        showBuildings: visibilityRef.current.showBuildings,
+        showEconomyCards: visibilityRef.current.showEconomyCards,
+        showLabels: visibilityRef.current.showLabels,
         canvas,
         layoutRef,
         toolRef,
@@ -1095,7 +1177,7 @@ export default function TrackCanvas({
         const rect = canvas.getBoundingClientRect();
         const grid = screenToGrid(ev.clientX - rect.left, ev.clientY - rect.top,
           viewRef.current, layoutRef.current.gridSize);
-        const hit = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, settings.showBuildings);
+        const hit = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels);
         canvas.style.cursor = hit instanceof BlockElement &&
           driveDestinationAvailable(hit.id) &&
           blockSelectionRef.current.routes.some(route => route.toBlockId === hit.id)
@@ -1106,7 +1188,9 @@ export default function TrackCanvas({
     const stopInteraction = () => {
       stopTrackCanvasInteraction({
         canvas,
-        showBuildings: showBuildingsRef.current,
+        showBuildings: visibilityRef.current.showBuildings,
+        showEconomyCards: visibilityRef.current.showEconomyCards,
+        showLabels: visibilityRef.current.showLabels,
         layoutRef,
         dragRef,
         panRef,
@@ -1137,7 +1221,7 @@ export default function TrackCanvas({
           viewRef.current,
           layoutRef.current.gridSize
         );
-        const hitElement = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, editModeRef.current, settings.showBuildings);
+        const hitElement = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, editModeRef.current, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels);
         handleClickableUp(hitElement, ev);
         return;
       }
@@ -1186,7 +1270,7 @@ export default function TrackCanvas({
         currentLayout.gridSize
       );
 
-      const hitElement = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, editModeRef.current, settings.showBuildings);
+      const hitElement = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, editModeRef.current, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels);
 
       if (!editModeRef.current) {
         if (blockSelectionRef.current) {
@@ -1560,7 +1644,7 @@ export default function TrackCanvas({
           viewRef.current,
           layoutRef.current.gridSize
         );
-        const hitElement = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, editModeRef.current, settings.showBuildings);
+        const hitElement = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, editModeRef.current, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels);
         handleClickableUp(hitElement, ev);
       }
 

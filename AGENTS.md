@@ -46,9 +46,16 @@ and save without losing settings.
 
 ## Verification and documentation
 
+For Hub regression work, focus on the web-ui frontend and .NET backend.
+Leave ESP32 firmware builds and tests out unless explicitly requested.
+
 Run relevant tests and type checks after code changes. Report any checks
 that failed or could not run. Update the README and in-app help when adding
 user-facing features.
+
+When updating the user guide in DCCExpressHubWeb, verify that the displayed
+version matches the Hub version being documented and the last-modified date
+reflects the latest guide change. Follow that repository's AGENTS.md.
 
 ## Builds and releases
 

@@ -31,6 +31,7 @@ public sealed class SequentialMovementRuntime
         public string DirectionMode { get; set; } = "";
         public bool Enabled { get; set; } = true;
         public bool Repeat { get; set; }
+        public bool WaitBeforeStart { get; set; }
         public int Speed { get; set; } = 20;
         public Step[] Steps { get; set; } = [];
         public Segment[] Segments { get; set; } = [];
@@ -511,9 +512,13 @@ public sealed class SequentialMovementRuntime
         var remaining = Enumerable.Range(segmentIndex, definition.Segments.Length - segmentIndex)
             .Select(i => ChildPage(run, i));
         var error = _movement.CheckPrecisionRoute(approachRoute == null ? remaining : remaining.Prepend(firstPage), locoAddress);
-        (bool Ok, string? Error) first = error == null
-            ? _movement.StartTransient(firstPage, calibrationBypass: false)
-            : (false, error);
+        // Old definitions used row zero only when restarting a lap.
+        var departureWait = definition.WaitBeforeStart && run.StartStepIndex == 0
+            ? WaitSeconds(definition.Steps[0]) : 0;
+        var deferred = departureWait > 0 && approachRoute is null;
+        (bool Ok, string? Error) first = error != null ? (false, error)
+            : deferred ? (true, null)
+            : _movement.StartTransient(firstPage, calibrationBypass: false);
         if (!first.Ok)
         {
             _movement.ReleaseSequentialLocomotive(locoAddress, run.Prefix);
@@ -522,11 +527,12 @@ public sealed class SequentialMovementRuntime
             run.FinishWake.Dispose();
             return (false, first.Error, null);
         }
-        Publish(run, "running", run.StartStepIndex + 1,
+        Publish(run, deferred ? "waiting" : "running", run.StartStepIndex + 1,
+            deferred ? "Waiting before departure · " + departureWait + " s" :
             approachRoute is null
                 ? "Running route " + (segmentIndex + 1) + "/" + definition.Segments.Length
                 : "Approaching sequence start block");
-        _ = Task.Run(() => Execute(run));
+        _ = Task.Run(() => Execute(run, departureWait));
         return (true, null, run.State);
     }
 
@@ -552,7 +558,14 @@ public sealed class SequentialMovementRuntime
         }
     }
 
-    async Task Execute(Run run)
+    static int WaitSeconds(Step step) => step.WaitMode switch
+    {
+        "fixed" => step.WaitSeconds,
+        "random" => Random.Shared.Next(step.MinSeconds, step.MaxSeconds + 1),
+        _ => 0
+    };
+
+    async Task Execute(Run run, int departureWait)
     {
         try
         {
@@ -566,7 +579,24 @@ public sealed class SequentialMovementRuntime
                         "Finished safely at block #" + (approachState.CurrentBlockId ?? run.ApproachRoute.ToBlockId));
                     return;
                 }
+            }
+
+            if (run.ApproachRoute is not null || departureWait > 0)
+            {
+                if (departureWait > 0)
+                {
+                    if (run.ApproachRoute is not null)
+                        Publish(run, "waiting", 1, "Waiting before departure · " + departureWait + " s");
+                    using var wake = CancellationTokenSource.CreateLinkedTokenSource(token, run.FinishWake.Token);
+                    try { await Task.Delay(TimeSpan.FromSeconds(departureWait), wake.Token); }
+                    catch (OperationCanceledException) when (run.FinishRequested && !token.IsCancellationRequested) { }
+                }
                 token.ThrowIfCancellationRequested();
+                if (run.FinishRequested)
+                {
+                    Publish(run, "completed", 1, "Finished before departure");
+                    return;
+                }
                 if (_hubState.EmergencyStop) throw new InvalidOperationException("emergency_stop_active");
                 run.ChildId = run.Prefix + "-0";
                 var first = _movement.StartTransient(ChildPage(run, 0), calibrationBypass: false);
@@ -601,12 +631,7 @@ public sealed class SequentialMovementRuntime
                         return;
                     }
 
-                    var seconds = step.WaitMode switch
-                    {
-                        "fixed" => step.WaitSeconds,
-                        "random" => Random.Shared.Next(step.MinSeconds, step.MaxSeconds + 1),
-                        _ => 0
-                    };
+                    var seconds = WaitSeconds(step);
                     if (seconds > 0)
                     {
                         Publish(run, "waiting", endIndex + 1,
@@ -645,12 +670,7 @@ public sealed class SequentialMovementRuntime
                         // first row's departure wait BEFORE launching the next lap;
                         // otherwise the first row is skipped on every restart.
                         var firstStep = run.Definition.Steps[0];
-                        var startWaitSeconds = firstStep.WaitMode switch
-                        {
-                            "fixed" => firstStep.WaitSeconds,
-                            "random" => Random.Shared.Next(firstStep.MinSeconds, firstStep.MaxSeconds + 1),
-                            _ => 0
-                        };
+                        var startWaitSeconds = WaitSeconds(firstStep);
                         if (startWaitSeconds > 0)
                         {
                             Publish(run, "waiting", 1,

@@ -1,4 +1,5 @@
 using DCCExpressHub.Net.CommandCenter;
+using Hub = DCCExpressHub.Net.Web;
 
 static void Expect(string frame, ushort expectedId, bool expectedThrown)
 {
@@ -32,6 +33,48 @@ await DecoderTests.Run();
 await FlowTests.Run();
 PrecisionBrakingTests.Run();
 await ThrottlePriorityTests.Run();
+
+using (var yard = new TempLayout())
+using (var restored = new TempLayout())
+{
+    var paths = new Hub.AppPaths(yard.Root);
+    var store = new Hub.ShuntingStore();
+    var puzzle = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+        """{"loco":12,"tracks":[1,2,3,4],"rows":[[1],[2],[3]],"train":[],"target":[3,2,1],"moves":7,"pulls":2}""");
+    var initial = new Hub.ShuntingStore.State("", true, puzzle);
+    var result = store.Request(paths, initial);
+    Check(result.StatusCode == 200, "Save puzzle");
+    Check(store.Request(paths, initial).StatusCode == 409, "Reject stale puzzle");
+    Check(store.Request(paths, initial with { Puzzle = default }).StatusCode == 400, "Reject empty puzzle");
+    Hub.WorkspaceBackupService.Stage(restored.Root, Hub.WorkspaceBackupService.Export(yard.Root));
+    Check(Hub.WorkspaceBackupService.ApplyPendingOnStartup(restored.Root), "Restore puzzle workspace");
+    var reloaded = new Hub.ShuntingStore().Request(new Hub.AppPaths(restored.Root));
+    Check(System.Text.Json.JsonSerializer.Serialize(result.Body) ==
+          System.Text.Json.JsonSerializer.Serialize(reloaded.Body), "Preserve complete puzzle across restore");
+    Console.WriteLine("Shunting workspace and restore: PASS");
+}
+
+using (var signals = new TempLayout())
+{
+    var config = Path.Combine(signals.Root, "data", "config");
+    File.WriteAllText(Path.Combine(config, "layout.json"),
+        """{"layers":[{"elements":[{"id":1,"type":"tracksignal","address":9}]}]}""");
+    File.WriteAllText(Path.Combine(config, "signal-logic.ndjson"), """
+        {"kind":"meta","enabled":true}
+        {"kind":"signal","address":9,"mode":"extended","default":0,"rules":[{"value":1,"conditions":[["sensor",101,0]]}]}
+        """);
+    var paths = new DCCExpressHub.Net.Web.AppPaths(signals.Root);
+    var layout = new DCCExpressHub.Net.Web.LayoutRuntime(paths);
+    var station = System.Reflection.DispatchProxy.Create<ICommandCenter, SignalStation>();
+    var sent = ((SignalStation)station).Values;
+    var engine = new DCCExpressHub.Net.Web.SignalAutomationEngine(station, layout, paths);
+    await engine.EvaluateAsync();
+    await engine.ResyncAsync(() => false);
+    Check(sent.SequenceEqual(new[] { 0 }), "No duplicate or stale power-cycle signal");
+    await engine.ResyncAsync(() => true);
+    await engine.EvaluateAsync();
+    Check(sent.SequenceEqual(new[] { 0, 0 }), "Power ON restores unchanged signal exactly once");
+}
 
 
 
@@ -198,6 +241,17 @@ await ArrivalTests.Run();
 static void Check(bool actual, string message)
 {
     if (!actual) throw new Exception(message);
+}
+
+public class SignalStation : System.Reflection.DispatchProxy
+{
+    public List<int> Values { get; } = [];
+    protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name != "SetSignalAspectAsync") throw new NotSupportedException(method?.Name);
+        Values.Add(Convert.ToInt32(args![1]));
+        return Task.FromResult(true);
+    }
 }
 
 sealed class TempLayout : IDisposable

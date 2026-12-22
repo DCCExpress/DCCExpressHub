@@ -22,5 +22,5 @@ test("signal integrity accepts occupancy-bearing normal track elements", () => {
 test("no address-based ID rebinding was introduced", () => {
   assert.doesNotMatch(source, /rebind/i);
   assert.match(source, /condition\.turnoutId/);
-  assert.match(source, /condition\.sensorId/);
+  assert.match(source, /condition\.sensorAddress/);
 });

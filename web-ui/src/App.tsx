@@ -20,6 +20,7 @@ import {
   Title,
 } from "@mantine/core";
 import { showNotification } from "@mantine/notifications";
+import { backupAccept } from "./domain/backupFile";
 import {
   IconAlertTriangle,
   IconArrowLeft,
@@ -737,6 +738,7 @@ function BackupPage({
       try {
         await exportFullBackup();
       } catch (error) {
+        showNotification({ color: "red", message: i18next.t("ui.zipExportFailed") });
         console.error(
           "Backup export failed:",
           error
@@ -757,6 +759,7 @@ function BackupPage({
 
         await onDataImported();
       } catch (error) {
+        showNotification({ color: "red", message: error instanceof Error ? error.message : String(error) });
         console.error(
           "Backup import failed:",
           error
@@ -828,7 +831,7 @@ function BackupPage({
           <input
             ref={importInputRef}
             type="file"
-            accept=".zip,application/zip,.json,application/json"
+            accept={backupAccept(navigator.userAgent)}
             hidden
             onChange={event => {
               const file =

@@ -231,7 +231,7 @@ test("statistics translations live in locodialog namespace with localized wordin
   );
 
   const locopanelBlocks =
-    [...i18n.matchAll(/locopanel:\s*\{[\s\S]*?\n\s*\},\n\s*locodialog:/g)]
+    [...i18n.replaceAll("\r\n", "\n").matchAll(/locopanel:\s*\{[\s\S]*?\n\s*\},\n\s*locodialog:/g)]
       .map(match => match[0]);
 
   assert.ok(

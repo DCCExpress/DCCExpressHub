@@ -46,6 +46,7 @@ import {
 } from "@domain/layout/model/Layout";
 import {
   TrackElement,
+  TrackColors,
 } from "./TrackElement";
 import type {
   NeighborPointPair,
@@ -329,11 +330,179 @@ export type CheckRoutesResult = {
   error: string | null;
 };
 
+type ReservedPath = {
+  blocks: number[];
+  states: Map<number, boolean>;
+};
+
+function reservedPath(raw: unknown): ReservedPath[] {
+  if (!raw || typeof raw !== "object") return [];
+  const lease = raw as Record<string, unknown>;
+  const blocks = Array.isArray(lease.routeBlockIds)
+    ? lease.routeBlockIds : [lease.fromBlockId, lease.toBlockId];
+  if (blocks.length < 2 || !blocks.every(id => Number.isInteger(id) && id > 0) ||
+      !Array.isArray(lease.turnoutAddresses)) return [];
+  const states = new Map<number, boolean>();
+  if (Array.isArray(lease.turnoutStates)) {
+    for (const state of lease.turnoutStates) {
+      if (!Number.isInteger(state?.address) || typeof state.closed !== "boolean") return [];
+      states.set(state.address, state.closed);
+    }
+  }
+  // Older servers only report addresses. Never guess which branch was requested.
+  if (lease.turnoutAddresses.some(address => !states.has(address))) return [];
+  return [{ blocks, states }];
+}
+
+function matchesReservation(track: TrackElement, states: Map<number, boolean>): boolean {
+  if (isMultiMotorTurnout(track)) {
+    return states.get(track.turnout1Address) === (track.turnout1Closed === track.turnout1ClosedValue)
+      && states.get(track.turnout2Address) === (track.turnout2Closed === track.turnout2ClosedValue);
+  }
+  return !isTurnoutElement(track) ||
+    states.get(track.turnoutAddress) === (track.turnoutClosed === track.turnoutClosedValue);
+}
+
+// Resolve a future leg without changing the displayed or physical switch position.
+function plannedPairs(rail: TrackElement, states: Map<number, boolean>): NeighborPointPair[] {
+  if (isMultiMotorTurnout(rail)) {
+    const first = states.get(rail.turnout1Address);
+    const second = states.get(rail.turnout2Address);
+    if (first === undefined || second === undefined) return [];
+    return getActiveConnectionPairs(rail, new Map([[rail.id, {
+      closed: first === rail.turnout1ClosedValue, secondClosed: second === rail.turnout2ClosedValue,
+    }]]));
+  }
+  if (!isTurnoutElement(rail)) return getActiveConnectionPairs(rail);
+  const closed = states.get(rail.turnoutAddress);
+  if (closed === undefined) return [];
+  if (rail instanceof TrackTurnoutDoubleSingleElement) return rail.getActiveConnectionPairs(closed);
+  const c = rail.getConnections();
+  return [[c.entry, closed ? c.straight : c.div]];
+}
+
 /** Kliensoldali layout-view. */
 export class LayoutView
   extends CommonLayout<BaseElement, LayerView> {
   stations: Array<{ id: string; name: string }> = [];
   stationRoutes: StationRouteDefinition[] = [];
+  private reservedPaths: ReservedPath[] = [];
+  private plannedPaths: ReservedPath[] = [];
+  private planKey = "[]";
+  private pendingBranches: { rail: TrackElement; pair: NeighborPointPair }[] = [];
+
+  setPlannedRoutes(legs: unknown[]): boolean {
+    const key = JSON.stringify(legs);
+    if (this.planKey === key) return false;
+    this.planKey = key;
+    this.plannedPaths = legs.flatMap(leg => reservedPath({ turnoutAddresses: [], ...leg as object }));
+    this.checkRoutes();
+    return true;
+  }
+  private showReservedRoutes = true;
+
+  setReservedRoutesVisible(visible: boolean): void {
+    if (this.showReservedRoutes === visible) return;
+    this.showReservedRoutes = visible;
+    this.checkRoutes();
+  }
+
+  setDispatcherRoutes(leases: unknown[], routes: unknown[]): void {
+    this.reservedPaths = [...leases, ...routes].flatMap(reservedPath);
+    this.checkRoutes();
+  }
+
+  private highlightReservations(): void {
+    const reserved = this.showReservedRoutes ? this.reservedPaths : [];
+    if (!reserved.length && !this.plannedPaths.length) return;
+    const key = (p: { x: number; y: number }) => p.x + "," + p.y;
+    const rails = new Map<string, TrackElement[]>();
+    for (const rail of this.track.elements) {
+      if (!(rail instanceof TrackElement)) continue;
+      const cell = key(rail);
+      const bucket = rails.get(cell) ?? [];
+      bucket.push(rail);
+      rails.set(cell, bucket);
+    }
+    const blocks = new Map<number, string>();
+    const stops = new Set<string>();
+    for (const block of this.blocks.elements) {
+      if (!(block instanceof BlockElement)) continue;
+      blocks.set(block.id, key(block));
+      stops.add(key(block));
+    }
+
+    // Trace each direction from the block anchor. Keep the entry port at
+    // crossings, stop at the very next block and only paint complete paths.
+    type Step = { rail: TrackElement; index: number };
+    const trace = (start: string, end: string, states: Map<number, boolean>, planned: boolean) => {
+      const pairs = (rail: TrackElement) => planned ? plannedPairs(rail, states) : getActiveConnectionPairs(rail);
+      const paths: Step[][] = [];
+      for (const source of rails.get(start) ?? []) {
+        if (!planned && !matchesReservation(source, states)) continue;
+        for (const [index, pair] of pairs(source).entries()) {
+          for (const exit of pair) {
+            const path: Step[] = [{ rail: source, index }];
+            const seen = new Set<string>();
+            let previous = source;
+            let next = exit;
+            while (true) {
+              const cell = key(next);
+              const visit = key(previous) + ">" + cell;
+              if (seen.has(visit)) break;
+              seen.add(visit);
+              const options = (rails.get(cell) ?? []).flatMap(rail =>
+                pairs(rail).flatMap(([a, b], index) => {
+                  const out = a.isEqual(previous.pos) ? b : b.isEqual(previous.pos) ? a : null;
+                  return out ? [{ rail, index, out }] : [];
+                }));
+              const step = options[0];
+              if (!step || options.length !== 1 || (!planned && !matchesReservation(step.rail, states))) break;
+              path.push(step);
+              if (stops.has(cell)) {
+                if (cell === end) paths.push(path);
+                break;
+              }
+              previous = step.rail;
+              next = step.out;
+            }
+          }
+        }
+      }
+      return paths.length === 1 ? paths[0] : null;
+    };
+
+    for (const group of [this.plannedPaths, reserved]) {
+      const planned = group === this.plannedPaths;
+      for (const { blocks: ids, states } of group) {
+        const path: Step[] = [];
+        for (let i = 1; i < ids.length; i++) {
+          const from = blocks.get(ids[i - 1]!);
+          const to = blocks.get(ids[i]!);
+          const leg = from && to && trace(from, to, states, planned);
+          if (!leg) {
+            path.length = 0;
+            break;
+          }
+          path.push(...leg);
+        }
+        for (const { rail, index } of path) {
+          if (planned) {
+            if (!matchesReservation(rail, states)) {
+              const pair = plannedPairs(rail, states)[index];
+              if (pair) this.pendingBranches.push({ rail, pair });
+            } else if (!rail.plannedConnectionIndices.includes(index)) {
+              rail.plannedConnectionIndices.push(index);
+            }
+            continue;
+          }
+          rail.isRoute = true;
+          if (!rail.reservedConnectionIndices.includes(index)) rail.reservedConnectionIndices.push(index);
+          if (!rail.routeConnectionIndices.includes(index)) rail.routeConnectionIndices.push(index);
+        }
+      }
+    }
+  }
   constructor() {
     super(
       (id, name, options) =>
@@ -390,7 +559,7 @@ export class LayoutView
   getSelected(): BaseElement | null {
     for (const layer of [
       this.track, this.blocks, this.signals, this.sensors,
-      this.buildings, this.buttons,
+      this.buildings, this.labels, this.buttons,
     ]) {
       if (!layer.visible) continue;
       for (const element of layer.elements) {
@@ -414,6 +583,7 @@ export class LayoutView
       this.signals,
       this.sensors,
       this.buildings,
+      this.labels,
       this.buttons,
     ]) {
       for (const element of layer.elements) {
@@ -428,25 +598,50 @@ export class LayoutView
   ): void {
     // Render elevated bridge rails above the ordinary track.
     for (const element of this.track.elements) if (element.type !== ELEMENT_TYPES.TRACK_BRIDGE) element.draw(ctx, options);
+    // Show an unset future branch as a dotted guide, leaving the active blade visible.
+    for (const { rail, pair } of this.pendingBranches) {
+      if (!rail.visible || rail.isTrackOccupied() || rail.isBusy || rail.isTransit || rail.reservedConnectionIndices.length) continue;
+      ctx.save();
+      ctx.strokeStyle = TrackColors.plannedRoute;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (const end of pair) {
+        ctx.moveTo(rail.centerX, rail.centerY);
+        ctx.lineTo(rail.centerX + (end.x - rail.x) * rail.GridSizeX / 2,
+          rail.centerY + (end.y - rail.y) * rail.GridSizeY / 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const element of this.track.elements) if (element.type === ELEMENT_TYPES.TRACK_BRIDGE) element.draw(ctx, options);
     this.sensors.draw(ctx, options);
     this.signals.draw(ctx, options);
     this.blocks.draw(ctx, options);
 
+    // Keep legacy storage, but render economy cards on their own display layer.
     if (options.showBuildings !== false) {
-      this.buildings.draw(ctx, options);
+      for (const item of this.buildings.elements)
+        if (item.type !== ELEMENT_TYPES.INDUSTRY) item.draw(ctx, options);
+    }
+    if (options.showLabels !== false && this.labels.visible) this.labels.draw(ctx, options);
+    if (options.showEconomyCards !== false) {
+      for (const item of this.buildings.elements)
+        if (item.type === ELEMENT_TYPES.INDUSTRY) item.draw(ctx, options);
     }
     this.buttons.draw(ctx, options);
 
     this.getAllElements().forEach(
       element => {
         if (
-          options.showBuildings === false &&
-          element.layerName === "buildings"
+          element.type === ELEMENT_TYPES.INDUSTRY
+            ? options.showEconomyCards === false
+            : options.showBuildings === false && element.layerName === "buildings"
         ) {
           return;
         }
 
+        if (element.type === ELEMENT_TYPES.LABEL && (options.showLabels === false || !this.labels.visible)) return;
         element.drawMarked(ctx);
       }
     );
@@ -523,6 +718,18 @@ export class LayoutView
         );
     }
 
+    // Collect after reading every layer so a later labels layer cannot replace migrated entries.
+    for (const layerData of source.layers) {
+      const layer = layout.getLayer(layerData.id as LayerId);
+      if (!layer || layer === layout.labels) continue;
+      layer.elements = layer.elements.filter(element => {
+        if (element.type !== ELEMENT_TYPES.LABEL) return true;
+        layout.labels.elements.push(element);
+        return false;
+      });
+    }
+    for (const label of layout.labels.elements) label.layerName = "labels";
+
     // Legacy layout files often store buttons under buildings or track.
     // Move by actual element type, preserving IDs and all button properties.
     const buttonTypes = new Set<string>([
@@ -565,6 +772,7 @@ export class LayoutView
   }
 
   resetRoutes(): void {
+    this.pendingBranches = [];
     const elements =
       this.getTrackElements();
 
@@ -573,6 +781,8 @@ export class LayoutView
         element.isVisited = false;
         element.isRoute = false;
         element.routeConnectionIndices = [];
+        element.reservedConnectionIndices = [];
+        element.plannedConnectionIndices = [];
         element.section = 0;
         element.directionConflictIds = [];
       }
@@ -582,6 +792,7 @@ export class LayoutView
   checkRoutes(
     existingGraph?: Graph | null
   ): CheckRoutesResult {
+    this.pendingBranches = [];
     const elements =
       this.getTrackElements();
 
@@ -596,6 +807,8 @@ export class LayoutView
         element.isVisited = false;
         element.isRoute = false;
         element.routeConnectionIndices = [];
+        element.reservedConnectionIndices = [];
+        element.plannedConnectionIndices = [];
       }
     );
 
@@ -668,6 +881,8 @@ export class LayoutView
       }
     }
 
+    this.highlightReservations();
+
     // Blocks, signals and sensors are drawn over physical rails. Looking up
     // the rail first during traversal must not leave those overlays unmarked.
     for (const overlay of elements) {
@@ -679,6 +894,8 @@ export class LayoutView
       if (track) {
         overlay.isRoute = track.isRoute;
         overlay.routeConnectionIndices = [...track.routeConnectionIndices];
+        overlay.reservedConnectionIndices = [...track.reservedConnectionIndices];
+        overlay.plannedConnectionIndices = [...track.plannedConnectionIndices];
       }
     }
 

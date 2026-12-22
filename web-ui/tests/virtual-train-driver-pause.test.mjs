@@ -18,7 +18,7 @@ test("Resume releases only the driver's hold; Movement validates dispatcher auth
   const driver = read("desktop/DCCExpressHub.Net/Web/TrainDriverRuntime.cs");
   const movement = read("desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
   const hub = read("desktop/DCCExpressHub.Net/Web/WsHub.cs");
-  assert.match(driver, /_movement\.Release\(current\.MovementId, PauseOwnerPrefix \+ taskId\)/);
+  assert.match(driver, /_movement\.Release\(current\.MovementId, PauseOwnerPrefix \+ taskId, out var sensor\)/);
   assert.match(movement, /_dispatcher\.ValidateHeldLeg/);
   assert.match(hub, /case "resume":\s*ok = TrainDriver\.Resume/);
 });
@@ -30,7 +30,14 @@ test("LocoPanel controls switch without altering their fixed-height row", () => 
   assert.match(card, /driverAction\("stop"\)/);
   assert.match(card, /driverAction\("abort"\)/);
   assert.match(card, /style=\{\{ height: 42 \}\}/);
-  assert.match(card, /\!\!movement \|\| \!driveSelection\.available/);
+  assert.match(card, /driverPauseMessage\(driver, t\)/);
+});
+
+test("Drive to Block rejects unavailable destinations and an already managed locomotive", () => {
+  const canvas = read("web-ui/src/components/TrackCanvas.tsx");
+  assert.match(canvas, /driveDestinationAvailable\(hit\.id\)/);
+  const driver = read("desktop/DCCExpressHub.Net/Web/TrainDriverRuntime.cs");
+  assert.match(driver, /_activeByLoco\.ContainsKey\(address\) \|\| _movement\.IsLocoManaged\(address\)/);
 });
 
 test("Canvas Drive to Block uses TrainDriver start rather than an unmanaged Movement", () => {

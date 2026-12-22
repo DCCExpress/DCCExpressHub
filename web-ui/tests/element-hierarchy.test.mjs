@@ -13,7 +13,7 @@ const { LayoutView } = await load("models/editor/core/LayoutView");
 const { buildRailwayTopologyFromLayout } = await load("domain/railway/topology");
 const classes = new Map();
 for (const file of await readdir(new URL("../src/models/editor/elements", import.meta.url))) {
-  if (!file.endsWith("Element.ts") || ["TrackTurnoutElement.ts", "TrackMultiMotorTurnoutElement.ts"].includes(file)) continue;
+  if (!file.endsWith("Element.ts") || ["TrackSingleDriveTurnoutElement.ts", "TrackTurnoutElement.ts", "TrackMultiMotorTurnoutElement.ts"].includes(file)) continue;
   const name = file.replace(".ts", "");
   const module = await load(`models/editor/elements/${name}`);
   classes.set(name, module.default ?? module[name]);
@@ -22,8 +22,8 @@ const Straight = classes.get("TrackStraightElement");
 const Block = classes.get("BlockElement");
 const RouteButton = classes.get("RouteButtonElement");
 
-test("all 24 factory elements share the base, preserve identity on load, and clone without an assigned ID", () => {
-  assert.equal(classes.size, 24);
+test("all 33 factory elements share the base, preserve identity on load, and clone without an assigned ID", () => {
+  assert.equal(classes.size, 33);
   for (const [name, Class] of classes) {
     const element = new Class(2, 3);
     element.id = 42;
@@ -169,7 +169,7 @@ test("layout and topology use the same railway classes and exclude buttons from 
   assert.ok(topology.getPhysicalTrackElements()[0] instanceof Straight);
 });
 
-// SHA-256 hashes of recorded canvas calls captured before the hierarchy refactor.
+// SHA-256 hashes of recorded canvas calls for the current railway geometry.
 // Cover all 15 railway shapes, eight rotations and two occupancy/turnout states.
 const drawingBaseline = JSON.parse(
   await readFile(
@@ -180,11 +180,7 @@ const drawingBaseline = JSON.parse(
 
 for (const [name, hashes] of Object.entries(drawingBaseline)) {
 
- if (name === "TrackLevelCrossingElement") {
-    continue;
-  }
-
-  test(`${name}: canvas output matches the pre-refactor baseline`, () => {
+  test(`${name}: canvas output matches the drawing baseline`, () => {
     const Class = classes.get(name);
     let index = 0;
 
@@ -198,7 +194,8 @@ for (const [name, hashes] of Object.entries(drawingBaseline)) {
           turnoutClosed: occupied,
           turnout1Closed: occupied,
           turnout2Closed: occupied,
-        });        const { ctx, calls } = recordingCanvas();
+        });
+        const { ctx, calls } = recordingCanvas();
 
         // TrackLevelCrossingElement contains time-based blinking.
         // Freeze the clock so canvas snapshot hashes are deterministic.
@@ -218,6 +215,8 @@ for (const [name, hashes] of Object.entries(drawingBaseline)) {
           Date.now = originalNow;
         }
 
+        assert.ok(calls.flat().every(value => typeof value !== "number" || Number.isFinite(value)),
+          name + " emitted a non-finite canvas coordinate");
         const hash = createHash("sha256")
           .update(JSON.stringify(calls))
           .digest("hex");

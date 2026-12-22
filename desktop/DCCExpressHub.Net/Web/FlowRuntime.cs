@@ -303,6 +303,14 @@ public sealed class FlowRuntime : BackgroundService
                 node.Data,
                 "trainBlockFilters");
 
+        // Existing wildcard or segment/turnout ENTER flows must not start
+        // extra actions at a block boundary. Require an explicit block scope.
+        if (trainEvent is { ResourceType: "block", Event: "enter" } &&
+            (!eventTypes.Contains("enter", StringComparer.OrdinalIgnoreCase) ||
+             (blockFilters.Length == 0 &&
+              !resourceTypes.Contains("block", StringComparer.OrdinalIgnoreCase))))
+            return false;
+
         if (blockFilters.Length > 0)
         {
             if (!string.Equals(

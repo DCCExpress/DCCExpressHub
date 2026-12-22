@@ -10,6 +10,7 @@ type Props = {
   editingMovementId: string | null;
   onMovementsChange: (document: MovementDocument) => void;
   onPersistRouteTopology?: () => Promise<void>;
+  sequenceFrom?: { id: number; name: string } | null;
   initialRoute?: Pick<MovementPage, "name" | "speed" | "routeRef"> | null;
   onSelectRoute?: (page: MovementPage) => void;
 };

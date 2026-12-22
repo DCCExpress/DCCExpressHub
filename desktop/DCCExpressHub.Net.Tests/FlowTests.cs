@@ -128,6 +128,20 @@ internal static class FlowTests
         foreach (var graph in new[]{Graph([trigger,new {kind="waitForBlock"}, yes],"0:1","1:2"),
                      Graph([trigger,yes,no],"0:1","0:2"),Graph([trigger,yes],"0:1","1:1")})
             Check(!flow.RunPage("page","0",null,draft:graph).Ok,"unsafe graph accepted");
+        var anyEnter = new { kind="trainEventInput", trainEventTypes=new[]{"enter"} };
+        var blockEnter = new { anyEnter.kind, anyEnter.trainEventTypes, trainBlockFilters=new[]{2} };
+        var allBlocks = new { anyEnter.kind, anyEnter.trainEventTypes, trainResourceTypes=new[]{"block"} };
+        void Enter(string kind, int? id) => events.PublishMovement(
+            new("m","test","running",null,null,7,"forward",0,false,1,null,null,null,null,null),
+            new() { Kind=kind, BlockId=id }, "enter");
+        foreach (var scoped in new object[] { blockEnter, allBlocks })
+        {
+            await RunGraph(Graph([anyEnter,no,new {anyEnter.kind},no,scoped,yes],
+                "0:1","2:3","4:5"), () => Enter("block",2));
+            Check(Seen("YES") && !Seen("NO"),"block enter requires explicit block and event filters");
+        }
+        await RunGraph(Graph([blockEnter,no,anyEnter,yes],"0:1","2:3"), () => Enter("segment",null));
+        Check(Seen("YES") && !Seen("NO"), "legacy segment enter");
         var before = new {kind="trainEventInput",trainEventTypes=new[]{"beforeStart"}};
         Task Start(JsonElement graph)
         {

@@ -1,3 +1,4 @@
+import { requireSingleDirection } from "./directionCount";
 import { TrackTurnoutDoubleSingleElement } from "../../models/editor/elements/TrackTurnoutDoubleSingleElement";
 import {
   Edge,
@@ -66,6 +67,7 @@ export class RouteGraphBuilder {
   ) {}
 
   build(): Graph {
+    requireSingleDirection(this.topology.getDirectionElements().length);
     this.resetRoutes();
 
     new TrackTravelDirectionResolver(

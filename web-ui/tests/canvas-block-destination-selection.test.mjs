@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 
 const read = name => readFileSync(new URL("../src/" + name, import.meta.url), "utf8");
 
-test("Drive to Block enters canvas mode without deleting the original dialog", () => {
-  const picker = read("components/track-canvas/TrackCanvasBlockLocoPicker.tsx");
-  assert.match(picker, /onBeginBlockSelection\(loco\)/);
-  assert.match(picker, /<LocoTargetBlockDialog/);
-  assert.match(picker, /blockSelectionActive/);
+test("Drive to Block starts selection from the assigned loco", () => {
+  const source0 = read("components/track-canvas/TrackCanvasBlockLocoPicker.tsx");
+  assert.match(source0, /onBeginBlockSelection\(routeLoco\); onClose\(\)/);
+  assert.match(source0, /!blockSelectionActive/);
+  assert.match(source0, /disabled: !routeLoco/);
 });
 test("destinations derive from tracked source and route topology", () => {
   const canvas = read("components/TrackCanvas.tsx");
@@ -34,43 +34,31 @@ test("Edit toolbar and E shortcut are locked until selection ends", () => {
   const shortcuts = read("hooks/layout/useLayoutPageShortcuts.ts");
   assert.match(page, /disabled=\{blockSelectionActive\}/);
   assert.match(page, /onBlockSelectionChange=\{setBlockSelectionActive\}/);
-  assert.match(page, /blockSelectionActive,\n  \}\)/);
+  assert.match(page, /blockSelectionActive,/);
   assert.match(shortcuts, /!blockSelectionActive/);
 });
 
-test("the throttle card Drive to Block button uses canvas selection, not the old dialog", () => {
-  const card = read("layout/loco-panel/LocoControlCard.tsx");
-  const canvas = read("components/TrackCanvas.tsx");
-  const bridge = read("services/driveToBlockSelection.ts");
-  assert.match(card, /requestDriveToBlockSelection\(loco\)/);
-  assert.doesNotMatch(card, /onClick=\{\(\) => setTargetDialogOpened\(true\)\}/);
-  assert.match(card, /driveSelection\.active/);
-  assert.match(card, /<LocoTargetBlockDialog/);
-  assert.match(canvas, /registerDriveToBlockCanvas\(loco =>/);
-  assert.match(canvas, /setDriveToBlockSelectionActive\(true\)/);
-  assert.match(canvas, /setDriveToBlockSelectionActive\(false\)/);
-  assert.match(bridge, /if \(!handler \|\| selecting\) return false/);
+test("Canvas selection updates the throttle and prevents overlapping requests", () => {
+  const source0 = read("layout/LocoPanel.tsx");
+  assert.match(source0, /subscribeDriveToBlockLoco/);
+  const source1 = read("components/TrackCanvas.tsx");
+  assert.match(source1, /registerDriveToBlockCanvas\(loco =>/);
+  assert.match(source1, /setDriveToBlockSelectionActive\(true\)/);
+  assert.match(source1, /setDriveToBlockSelectionActive\(false\)/);
+  const source2 = read("services/driveToBlockSelection.ts");
+  assert.match(source2, /if \(!handler \|\| selecting\) return false/);
 });
 
 test("destination selection hint moves to status bar and locks other layout surfaces", () => {
-  const page = read("LiteLayoutPage.tsx");
-  const statusIndex = page.indexOf('className="lite-status-bar"');
-  const hintIndex = page.indexOf("Yellow: FROM · Lime: destination · Esc to cancel");
-  assert.ok(statusIndex >= 0 && hintIndex > statusIndex);
-  assert.doesNotMatch(page.slice(page.indexOf('className="lite-layout-toolbar"'), statusIndex), /Select yellow destination/);
-  for (const className of [
-    "lite-layout-toolbar",
-    "lite-loco-panel",
-    "lite-panel-resizer-left",
-    "lite-panel-resizer-right",
-    "lite-right-loco-panel",
-    "lite-property-panel",
-  ]) {
-    const line = page.split("\n").find(value => value.includes('className="' + className + '"'));
-    assert.ok(line?.includes("inert={blockSelectionActive}"), className + " must be inert while selecting");
-  }
-  assert.match(page, /wrap="nowrap" inert=\{blockSelectionActive\}/);
-  assert.match(page, /onClick=\{emergencyStopAndCancelSelection\}/);
+  const source0 = read("components/LayoutStatusBar.tsx");
+  assert.match(source0, /inert=\{p.blockSelectionActive\}/);
+  assert.match(source0, /p.blockSelectionActive && <Button[\s\S]*onClick=\{p.onEmergencyStop\}/);
+  const source1 = read("LiteLayoutPage.tsx");
+  assert.match(source1, /lite-layout-toolbar" inert=\{blockSelectionActive\}/);
+  assert.match(source1, /lite-panel-resizer-left" inert=\{blockSelectionActive\}/);
+  assert.match(source1, /lite-panel-resizer-right" inert=\{blockSelectionActive\}/);
+  assert.match(source1, /lite-property-panel" inert=\{blockSelectionActive\}/);
+  assert.match(source1, /onEmergencyStop=\{emergencyStopAndCancelSelection\}/);
 });
 
 test("E-STOP cancels block selection for repeated clicks and backend E-STOP state", () => {

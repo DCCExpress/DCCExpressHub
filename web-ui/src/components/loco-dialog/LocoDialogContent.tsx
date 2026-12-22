@@ -273,6 +273,8 @@ export default function LocoDialogContent({
               }}
             >
               <LocoCalibrationTab
+                savedLoco={state.savedLoco}
+                saving={state.saving}
                 loco={selectedLoco}
                 onPatch={updateSelectedLoco}
               />

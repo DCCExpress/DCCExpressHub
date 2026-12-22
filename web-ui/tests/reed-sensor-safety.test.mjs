@@ -37,14 +37,16 @@ test("unexpected reed ON uses the existing Movement safety E-STOP pipeline", () 
 });
 
 test("safety dialog identifies reed errors independently from occupancy", () => {
-  assert.match(dialog, /ui\.safetyUnexpectedReedSensor/);
+  assert.match(dialog, /ui\.reedNoTarget/);
+  assert.match(dialog, /ui\.reedOutOfOrder/);
   assert.match(dialog, /ui\.safetyAmbiguousReedSensor/);
   for (const lang of ["en", "hu", "de"]) {
     const translations = JSON.parse(readFileSync(
       new URL(`../src/i18n/ui.${lang}.json`, import.meta.url),
       "utf8",
     ));
-    assert.ok(translations.safetyUnexpectedReedSensor);
+    assert.ok(translations.reedNoTarget);
+    assert.ok(translations.reedOutOfOrder);
     assert.ok(translations.safetyAmbiguousReedSensor);
   }
 });

@@ -629,11 +629,9 @@ public sealed class LayoutRuntime
                 new RuntimeBlock
                 {
                     Id = id,
-                    Name =
-                        S(
-                            e,
-                            "text",
-                            "Block #" + id),
+                    Name = string.IsNullOrWhiteSpace(S(e, "name"))
+                        ? S(e, "text", "Block #" + id)
+                        : S(e, "name").Trim(),
                     SensorAddress =
                         sensorAddress is >= 1 and <= 65535
                             ? (ushort)sensorAddress

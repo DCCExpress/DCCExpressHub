@@ -6,6 +6,7 @@ import { IconAlertTriangle,IconCheck,IconRefresh,IconShieldCheck } from "@tabler
 import { useCallback,useEffect,useState } from "react";
 import { loadSignalLogicRulesWs } from "@/api/signalLogicWsApi";
 import { blockLengthSummary } from "../domain/precisionBlockLength";
+import { precisionCheckSummary } from "../domain/precisionCheckSummary";
 import AppModal from "@/components/common/AppModal";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
 import { inspectProjectIntegrity,type IntegrityReport } from "@/services/layoutIntegrity";
@@ -19,6 +20,7 @@ type Props={opened:boolean;onClose:()=>void;layout:LayoutView;locos:Loco[]};
 export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props){
   useTranslation();
   const [precision,setPrecision]=useState<PrecisionRow[]|null>(null);
+  const [showPassed,setShowPassed]=useState(false);
   const [precisionError,setPrecisionError]=useState(false);
   const [loading,setLoading]=useState(false);
   const [loadError,setLoadError]=useState<string|null>(null);
@@ -28,6 +30,7 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
   const runCheck=useCallback(async()=>{
     setLoading(true);setLoadError(null);
     setPrecision(null);setPrecisionError(false);
+    setShowPassed(false);
     let placed:Loco[] = [];
     try {
       const response = await fetch("/api/settings/automation/precision-check",{cache:"no-store"});
@@ -69,7 +72,8 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
   useEffect(()=>{if(opened)void runCheck();},[opened,runCheck]);
 
   const errors=report?.issues.filter(x=>x.level==="error").length??0;
-  const brakeWarnings=precision?.filter(row=>row.error).length??0;
+  const {issues,passed,counts}=precisionCheckSummary(precision ?? []);
+  const brakeWarnings=issues.length;
   const warnings=(report?.issues.filter(x=>x.level==="warning").length??0)+speedWarnings.length+brakeWarnings+Number(precisionError);
 
   return <AppModal opened={opened} onClose={onClose} title={i18next.t("ui.projectIntegrityCheck")} size="lg" centered draggable>
@@ -98,14 +102,26 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
         </Alert>}
         {precisionError && <Alert color="red">{i18next.t("precisionAuto.failed")}</Alert>}
         {precision && <Card withBorder p="sm">
-          <Text fw={600}>{i18next.t("precisionAuto.title")} · {precision.length} / ⚠ {brakeWarnings}</Text>
-          <Text size="xs">{i18next.t("precisionAuto.legend")}</Text>
+          <Text fw={600}>{i18next.t("precisionAuto.title")}</Text>
+          {precision.length > 0 && <>
+            <Group gap="xs" my={4}>
+              <Badge variant="light" color="teal" leftSection={<IconCheck size={12}/>}>
+                {i18next.t("precisionAuto.passedChecks",{total:passed.length})}
+              </Badge>
+              <Badge variant="light" color={brakeWarnings ? "orange" : "gray"}>
+                {i18next.t("precisionAuto.warningChecks",{total:brakeWarnings})}
+              </Badge>
+            </Group>
+            <Text size="sm" c="dimmed">{i18next.t("precisionAuto.coverage",counts)}</Text>
+          </>}
           {!precision.length && <Text c="dimmed" size="sm">{i18next.t("precisionAuto.empty")}</Text>}
-          {precision.map((r,i)=>{
-            const lengths = r.trainMm > 0 && r.marginMm >= 0 && r.error !== "train_size" ? blockLengthSummary(r) : null;
-            return <Text size="xs" key={i} c={r.error?"orange":"teal"}>
-            {r.loco} #{r.address} → {r.block} · {i18next.t("precisionAuto."+r.direction)} · DCC {r.step||"–"} · {lengths && <>{lengths.required} · {lengths.current} · </>}{r.error ? i18next.t("precisionAuto."+r.error,{defaultValue:r.error}) : r.holdSeconds?.toFixed(3)+" s"}
-          </Text>;})}
+          {(brakeWarnings > 0 || showPassed) && <Text size="xs" my={4}>{i18next.t("precisionAuto.legend")}</Text>}
+          {issues.map(renderPrecisionRow)}
+          {passed.length > 0 && <Button variant="subtle" size="compact-sm" mt="xs" aria-expanded={showPassed}
+            onClick={()=>setShowPassed(value=>!value)}>
+            {i18next.t(showPassed ? "precisionAuto.hidePassed" : "precisionAuto.showPassed")}
+          </Button>}
+          {showPassed && passed.map(renderPrecisionRow)}
         </Card>}
         {report?.areas.map(area=><Card key={area.area} withBorder p="sm">
           <Group justify="space-between" mb={area.issues.length?"xs":0}>
@@ -122,4 +138,11 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
       </Stack></ScrollArea.Autosize>
     </Stack>
   </AppModal>;
+}
+
+function renderPrecisionRow(r: PrecisionRow, i: number) {
+  const lengths = r.trainMm > 0 && r.marginMm >= 0 && r.error !== "train_size" ? blockLengthSummary(r) : null;
+  return <Text size="xs" key={i} c={r.error?"orange":"teal"}>
+  {r.loco} #{r.address} → {r.block} · {i18next.t("precisionAuto."+r.direction)} · DCC {r.step||"–"} · {lengths && <>{lengths.required} · {lengths.current} · </>}{r.error ? i18next.t("precisionAuto."+r.error,{defaultValue:r.error}) : r.holdSeconds?.toFixed(3)+" s"}
+</Text>;
 }

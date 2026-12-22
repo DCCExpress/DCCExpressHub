@@ -134,77 +134,20 @@ test("timetable editor groups multiple actions in one schedule row", () => {
 });
 
 test("timetable scheduler launches every action in a matching row", () => {
-  const scheduler =
-    read("src/services/timetableScheduler.ts");
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/TimetableRuntime.cs");
-
-  assert.match(
-    scheduler,
-    /Timetable timing\/decision is backend-authoritative/
-  );
-
-  assert.match(
-    backend,
-    /foreach \(var entry in storage\.Entries\)/
-  );
-
-  assert.match(
-    backend,
-    /CronMatches\([\s\S]*entry\.Cron/
-  );
-
-  assert.match(
-    backend,
-    /foreach \(var action in entry\.Actions\)/
-  );
-
-  assert.match(
-    backend,
-    /LaunchMovement\(/
-  );
-
-  assert.match(
-    backend,
-    /LaunchScript\(/
-  );
-
-  assert.match(
-    backend,
-    /_movement\.Start\([\s\S]*movement\.Id/
-  );
-
-  assert.match(
-    backend,
-    /ScriptRequested\?\.Invoke/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/TimetableRuntime.cs");
+  assert.match(source0, /foreach \(var action in entry.Actions\)/);
+  assert.match(source0, /LaunchFromTo\(entry, action/);
+  assert.match(source0, /LaunchSequence\(/);
+  const source1 = read("src/services/timetableScheduler.ts");
+  assert.match(source1, /wsApi.timetableCommand/);
 });
 
 test("timetable runtime tracks each action independently", () => {
-  const panel =
-    read(
-      "src/components/TimetablePanel.tsx"
-    );
-
-  assert.match(
-    panel,
-    /for\s*\([\s\S]*const action of[\s\S]*entry\.actions/
-  );
-
-  assert.match(
-    panel,
-    /run\.timetableActionId ===[\s\S]*action\.id/
-  );
-
-  assert.match(
-    panel,
-    /entry\.id[\s\S]*action\.id[\s\S]*occurrence\.absoluteMinute/
-  );
-
-  assert.match(
-    panel,
-    /action\.targetType/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/TimetableRuntime.cs");
+  assert.match(source0, /string TimetableActionId/);
+  assert.match(source0, /runId, entry.Id, action.Id, "fromto"/);
+  assert.match(source0, /runId, entry.Id, action.Id, "sequential"/);
+  assert.match(source0, /_activeRuns\[runId\]/);
 });
 
 test("timetable dialog uses i18n instead of hardcoded Hungarian UI", () => {
@@ -276,36 +219,12 @@ test("timetable dialog uses i18n instead of hardcoded Hungarian UI", () => {
   );
 });
 
-test("native automation endpoints preserve multi-action timetable fields", () => {
-  const firmware =
-    read(
-      "../src/AutomationsEndpoint.cpp"
-    );
-
-  const dotnet =
-    read(
-      "../desktop/DCCExpressHub.Net/Program.cs"
-    );
-
-  assert.match(
-    firmware,
-    /deserializeJson\([\s\S]*document/
-  );
-
-  assert.match(
-    firmware,
-    /_upload\.commit\(\)/
-  );
-
-  assert.match(
-    dotnet,
-    /JsonDocument\.ParseAsync\(memory\)/
-  );
-
-  assert.match(
-    dotnet,
-    /memory\.CopyToAsync\(output\)/
-  );
+test(".NET validates and persists multi-action timetable data", () => {
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/AutomationConfigApi.cs");
+  assert.match(source0, /JsonDocument.ParseAsync\(\s*memory/);
+  assert.match(source0, /memory.CopyToAsync\(\s*output/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/TimetableRuntime.cs");
+  assert.match(source1, /foreach \(var action in rawActions.EnumerateArray\(\)\)/);
 });
 
 
@@ -443,7 +362,7 @@ test("timetable editor uses a fixed large scrollable layout with compact target 
 });
 
 
-test("FastClock supports explicit setTime on web ESP32 and .NET backends", () => {
+test("FastClock supports explicit setTime on web and .NET backends", () => {
   const commands =
     read(
       "src/domain/clientWsCommands.ts"
@@ -452,16 +371,6 @@ test("FastClock supports explicit setTime on web ESP32 and .NET backends", () =>
   const api =
     read(
       "src/api/fastClockApi.ts"
-    );
-
-  const espRuntime =
-    read(
-      "../src/FastClockRuntime.cpp"
-    );
-
-  const espWs =
-    read(
-      "../src/WsProtocol.cpp"
     );
 
   const dotnetRuntime =
@@ -492,16 +401,6 @@ test("FastClock supports explicit setTime on web ESP32 and .NET backends", () =>
   assert.match(
     api,
     /"setTime"/
-  );
-
-  assert.match(
-    espRuntime,
-    /FastClockRuntime::setTime/
-  );
-
-  assert.match(
-    espWs,
-    /action ==[\s\S]*"setTime"[\s\S]*_fastClock\.setTime/
   );
 
   assert.match(

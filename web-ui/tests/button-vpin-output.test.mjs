@@ -13,7 +13,7 @@ test("Button exposes DCC-EX VPIN and accessory address/id", () => {
   assert.deepEqual(output.options.map(item => item.value), ["accessory", "extended", "vpin"]);
   button.outputMode = "vpin";
   const address = button.getEditableProperties().find(property => property.key === "address");
-  assert.match(address.label, /Accessory address\/id/i);
+  assert.match(address.label, /\/id$/);
   assert.equal(address.max, 32767);
 });
 

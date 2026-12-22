@@ -52,6 +52,102 @@ function button(layout, ...turnouts) {
   return route;
 }
 
+test("A1-B1-C1 stays green while lime follows the dispatcher, even across a level crossing", async () => {
+  const { TrackLevelCrossingElement } = await load("models/editor/elements/TrackLevelCrossingElement");
+  const a = new Block(0, 0), b = new Block(2, 0), c = new Block(4, 0);
+  const first = new TrackLevelCrossingElement(1, 0), second = new Straight(3, 0);
+  const layout = layoutWith(a, b, c, first, second, ...[0, 2, 4].map(x => new Straight(x, 0)));
+  const leg = (from, to) => ({fromBlockId: from.id, toBlockId: to.id, turnoutStates: []});
+  const ab = leg(a, b), bc = leg(b, c);
+  const colors = () => [first.getStateColor(), second.getStateColor()];
+  layout.setPlannedRoutes([ab, bc]);
+  assert.deepEqual(colors(), ["#008000", "#008000"]);
+  layout.setDispatcherRoutes([{...ab, turnoutAddresses: []}], []);
+  assert.deepEqual(colors(), ["#00FF00", "#008000"]);
+  layout.setDispatcherRoutes([{...bc, turnoutAddresses: []}], []);
+  assert.deepEqual(colors(), ["#008000", "#00FF00"]);
+  layout.setReservedRoutesVisible(false);
+  assert.deepEqual(colors(), ["#008000", "#008000"]);
+  layout.setReservedRoutesVisible(true);
+  layout.setPlannedRoutes([]);
+  assert.deepEqual(colors(), ["#e6e6e6", "#00FF00"]);
+  layout.setDispatcherRoutes([], []);
+  assert.deepEqual(colors(), ["#e6e6e6", "#e6e6e6"]);
+});
+
+test("a future leg follows planned points without changing or coloring the wrong blade", () => {
+  const a = new Block(-1, 0), b = new Block(1, 0), turnout = new Left(0, 0);
+  turnout.turnoutAddress = 20;
+  turnout.turnoutClosedValue = false;
+  turnout.turnoutClosed = true;
+  const layout = layoutWith(a, b, turnout, new Straight(-1, 0), new Straight(1, 0));
+  layout.setPlannedRoutes([{fromBlockId: a.id, toBlockId: b.id, turnoutStates: [{address: 20, closed: true}]}]);
+  assert.equal(b.getStateColor(), "#008000");
+  assert.equal(turnout.turnoutClosed, true);
+  assert.notEqual(turnout.getStateColor(), "#008000");
+  assert.equal(layout.pendingBranches.length, 1);
+  turnout.turnoutClosed = false;
+  layout.checkRoutes();
+  assert.equal(layout.pendingBranches.length, 0);
+  assert.equal(turnout.getStateColor(), "#008000");
+});
+
+test("dispatcher paints only held legs, including reverse travel and the entered crossing line", () => {
+  const a = new Block(-2, 0), b = new Block(1, 0), c = new Block(3, 0);
+  const crossing = new Crossing(0, 0), middle = new Straight(2, 0), beyond = new Straight(4, 0);
+  const layout = layoutWith(a, b, c, crossing, middle, beyond,
+    ...[-2, -1, 1, 3].map(x => new Straight(x, 0)));
+  const leg = (from, to) => ({fromBlockId: from.id, toBlockId: to.id, turnoutAddresses: []});
+  layout.setDispatcherRoutes([leg(b, a)], []);
+  assert.deepEqual(crossing.routeConnectionIndices, [0]);
+  assert.ok(a.isRoute && b.isRoute && !middle.isRoute && !beyond.isRoute);
+  layout.setReservedRoutesVisible(false);
+  assert.deepEqual(crossing.routeConnectionIndices, []);
+  layout.setDispatcherRoutes([leg(b, c)], []);
+  assert.ok(!middle.isRoute);
+  layout.setReservedRoutesVisible(true);
+  assert.ok(middle.isRoute && !crossing.isRoute);
+  layout.setDispatcherRoutes([leg(a, c)], []);
+  assert.ok(!crossing.isRoute && !middle.isRoute);
+  layout.setDispatcherRoutes([], [{routeBlockIds: [a.id, b.id, c.id], turnoutAddresses: []}]);
+  assert.ok(crossing.isRoute && middle.isRoute && !beyond.isRoute);
+  layout.setDispatcherRoutes([leg(b, c)], []);
+  assert.ok(!crossing.isRoute && middle.isRoute);
+  layout.setDispatcherRoutes([], []);
+  assert.ok(!middle.isRoute);
+});
+
+test("dispatcher requires the requested turnout position and preserves independent button highlights", () => {
+  const a = new Block(-1, 0), b = new Block(1, 0), turnout = new Left(0, 0);
+  turnout.turnoutAddress = 20;
+  turnout.turnoutClosedValue = false;
+  turnout.turnoutClosed = false;
+  const layout = layoutWith(a, b, turnout, new Straight(-1, 0), new Straight(1, 0));
+  const lease = {fromBlockId: a.id, toBlockId: b.id, turnoutAddresses: [20]};
+  layout.setDispatcherRoutes([lease], []);
+  assert.equal(turnout.isRoute, false);
+  layout.setDispatcherRoutes([{...lease, turnoutStates: [{address: 20, closed: true}]}], []);
+  assert.ok(turnout.isRoute && b.isRoute);
+  turnout.turnoutClosed = true;
+  layout.checkRoutes();
+  assert.ok(!turnout.isRoute && !b.isRoute);
+  turnout.turnoutClosed = false;
+  const route = button(layout, turnout);
+  layout.checkRoutes();
+  assert.equal(turnout.getStateColor(), "#00FF00");
+  turnout.occupied = true;
+  assert.equal(turnout.getStateColor(), "#ff3333");
+  turnout.occupied = false;
+  layout.setReservedRoutesVisible(false);
+  assert.equal(turnout.getStateColor(), "yellow");
+  assert.ok(route.active && turnout.isRoute && b.isRoute);
+  layout.setReservedRoutesVisible(true);
+  assert.equal(turnout.getStateColor(), "#00FF00");
+  layout.setDispatcherRoutes([], []);
+  assert.equal(turnout.getStateColor(), "yellow");
+  assert.ok(route.active && turnout.isRoute && b.isRoute);
+});
+
 test("all configured turnout components are highlighted regardless of list order", () => {
   const a = new Left(0, 0), b = new Left(0, 5);
   const first = new Straight(1, 0), second = new Straight(1, 5);
@@ -246,6 +342,31 @@ test("block and sensor overlays cannot bridge a gap in the rails", () => {
   assert.ok([block, sensor, rail].every(element => !element.isRoute));
 });
 
+test("level crossing draws the same reservation, occupancy and button colors as its neighbors", async () => {
+  const { TrackLevelCrossingElement } = await load("models/editor/elements/TrackLevelCrossingElement");
+  const crossing = new TrackLevelCrossingElement(0, 0);
+  const a = new Block(-1, 0), b = new Block(1, 0);
+  const layout = layoutWith(a, b, new Straight(-1, 0), crossing, new Straight(1, 0));
+  const strokes = [];
+  const ctx = new Proxy({}, {
+    get: (target, name) => name === "stroke" ? () => strokes.push(target.strokeStyle) : target[name] ?? (() => {}),
+  });
+  function expectRail(color) {
+    strokes.length = 0;
+    crossing.draw(ctx);
+    assert.ok(strokes.includes(color), JSON.stringify(strokes));
+  }
+  layout.setDispatcherRoutes([{fromBlockId: a.id, toBlockId: b.id, turnoutAddresses: []}], []);
+  expectRail("#00FF00");
+  crossing.occupied = true;
+  expectRail("#ff3333");
+  crossing.occupied = false;
+  layout.setDispatcherRoutes([], []);
+  expectRail("#e6e6e6");
+  crossing.isRoute = true;
+  expectRail("yellow");
+});
+
 test("crossing drawing colors only the traversed line", () => {
   const crossing = new Crossing(0, 0);
   crossing.isRoute = true;
@@ -256,6 +377,11 @@ test("crossing drawing colors only the traversed line", () => {
   });
   crossing.draw(ctx);
   assert.deepEqual(strokes.slice(0, 3), ["black", "#e6e6e6", "yellow"]);
+  crossing.routeConnectionIndices.push(0);
+  crossing.reservedConnectionIndices = [0];
+  strokes.length = 0;
+  crossing.draw(ctx);
+  assert.deepEqual(strokes.slice(0, 3), ["black", "#00FF00", "yellow"]);
   crossing.occupied = true;
   assert.equal(crossing.getStateColor(false), "red");
   assert.equal(crossing.getStateColor(true), "#ff3333");

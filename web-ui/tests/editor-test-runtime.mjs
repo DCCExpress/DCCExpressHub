@@ -86,6 +86,8 @@ export function recordingCanvas() {
       measureText: text => ({
         width:
           String(text).length * 6,
+        actualBoundingBoxAscent: 8,
+        actualBoundingBoxDescent: 2,
       }),
       getTransform: () => ({
         a: 1,

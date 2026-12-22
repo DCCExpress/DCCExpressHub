@@ -101,3 +101,9 @@ Generated\ Files/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local companion projects and their standalone workflow
+/dcc-ex-ui/
+/jmri/
+/piko/
+/.github/workflows/jmri-explorer-ci.yml

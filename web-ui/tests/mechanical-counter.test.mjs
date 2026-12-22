@@ -178,66 +178,9 @@ test("frontend counter runtime only mirrors backend snapshots", () => {
   );
 });
 
-test("ESP32 backend owns locomotive counter integration and checkpoint saves", () => {
-  const runtime = read("../src/LocoCounterRuntime.cpp");
-  const ws = read("../src/WsProtocol.cpp");
-  const api = read("../src/ApiServer.cpp");
-
-  assert.match(
-    runtime,
-    /elapsedMs[\s\S]*3600000\.0/
-  );
-
-  assert.match(
-    runtime,
-    /maxScaleSpeedKmh[\s\S]*speedRatio[\s\S]*elapsedHours/
-  );
-
-  assert.match(
-    runtime,
-    /dailyHours \+=/
-  );
-
-  assert.match(
-    runtime,
-    /dailyKm \+=/
-  );
-
-  assert.match(
-    ws,
-    /_locoCounters\.updateLoco/
-  );
-
-  assert.match(
-    ws,
-    /_locoCounters\.setTrackPower/
-  );
-
-  assert.match(
-    ws,
-    /wasMainOn[\s\S]*!_trackPower[\s\S]*_locoCounters\.requestSave/
-  );
-
-  assert.match(
-    api,
-    /_locoCounters\.requestSave/
-  );
-
-  assert.match(
-    runtime,
-    /_saveRequested[\s\S]*save\(\)/
-  );
-
-  assert.match(
-    ws,
-    /"locoCounterSnapshot"/
-  );
-});
-
 test(".NET backend owns locomotive counter integration and checkpoint saves", () => {
   const runtime = read("../desktop/DCCExpressHub.Net/Web/LocoCounterRuntime.cs");
   const ws = read("../desktop/DCCExpressHub.Net/Web/WsHub.cs");
-  const program = read("../desktop/DCCExpressHub.Net/Program.cs");
 
   assert.match(
     runtime,
@@ -274,10 +217,7 @@ test(".NET backend owns locomotive counter integration and checkpoint saves", ()
     /wasMainOn[\s\S]*!HubState\.TrackPower[\s\S]*LocoCounters\.SaveAsync/
   );
 
-  assert.match(
-    program,
-    /locoCountersSaved[\s\S]*counters\.SaveAsync/
-  );
+  assert.match(runtime, /public async Task<bool> SaveAsync/);
 
   assert.match(
     ws,

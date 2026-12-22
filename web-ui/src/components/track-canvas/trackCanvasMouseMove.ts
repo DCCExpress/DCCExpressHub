@@ -57,6 +57,9 @@ export type TrackCanvasMouseMoveContext = {
   panRef: MouseMoveRef<PanState>;
   selectionRef: MouseMoveRef<SelectionState>;
   dragRef: MouseMoveRef<DragState>;
+  showBuildings: boolean;
+  showEconomyCards: boolean;
+  showLabels: boolean;
   editModeRef: MouseMoveRef<boolean>;
   setMouseGrid: Dispatch<SetStateAction<TrackCanvasGridPoint>>;
   setHoverGrid: Dispatch<SetStateAction<TrackCanvasGridPoint | null>>;
@@ -77,6 +80,7 @@ export function handleTrackCanvasMouseMove(
     panRef,
     selectionRef,
     dragRef,
+    showBuildings, showEconomyCards, showLabels,
     editModeRef,
     setMouseGrid,
     setHoverGrid,
@@ -116,7 +120,7 @@ export function handleTrackCanvasMouseMove(
   );
 
   const hoveredElement =
-    getTrackCanvasHitElement(currentLayout, grid.x, grid.y, editModeRef.current);
+    getTrackCanvasHitElement(currentLayout, grid.x, grid.y, editModeRef.current, showBuildings, showEconomyCards, showLabels);
 
   if (toolRef.current.mode === "draw" && currentCursorRef.current) {
     const cursorAnchor = getCenteredElementGridAnchor(

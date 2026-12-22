@@ -382,6 +382,10 @@ export class TrackLevelCrossingElement extends TrackSignalElement {
     target.state = this.state;
     target.section = this.section;
     target.isRoute = this.isRoute;
+    target.routeConnectionIndices = this.routeConnectionIndices;
+    target.reservedConnectionIndices = this.reservedConnectionIndices;
+    target.plannedConnectionIndices = this.plannedConnectionIndices;
+    target.occupied = this.occupied;
     target.isBusy = this.isBusy;
     target.isTransit = this.isTransit;
     target.travelDirection = this.travelDirection;

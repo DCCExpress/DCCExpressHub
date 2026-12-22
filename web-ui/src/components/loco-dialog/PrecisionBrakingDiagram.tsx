@@ -3,6 +3,7 @@ import { Card, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
 type Props = {
+  sensorDistanceMm: number | null;
   mode: "pull" | "push";
   locomotiveLengthMm: number;
   wagonsLengthMm: number;
@@ -45,6 +46,7 @@ export function CurrentStopDiagram({ blockName, reverse, mode, wagons, distance 
 
 /** Dynamic SVG: the two train positions explain A -> B -> C, not live tracking. */
 export default function PrecisionBrakingDiagram({
+  sensorDistanceMm,
   mode, locomotiveLengthMm, wagonsLengthMm, blockLengthMm, sourceBlockLengthMm,
 }: Props) {
   const { t } = useTranslation();
@@ -104,7 +106,7 @@ export default function PrecisionBrakingDiagram({
         </defs>
         {blocks.map(block => (
           <g key={block.name}>
-            <text x={block.x + blockWidth / 2} y="144"
+            <text x={block.x + blockWidth / 2} y="148"
               fontSize="17" fontWeight="700" textAnchor="middle"
               fill="currentColor">{block.name}</text>
           </g>
@@ -125,6 +127,16 @@ export default function PrecisionBrakingDiagram({
           stroke="currentColor" strokeWidth="2" strokeDasharray="5 5" />)}
         {train(trainStartA, "origin")}
         {train(trainStartC, "destination")}
+        {sensorDistanceMm !== null && <g>
+          <title>{t("locoEditor.travel_from_start_off_to_destination_on")}</title>
+          <text x={(entryA + entryC) / 2} y="119" fontSize="10" fontWeight="600"
+            textAnchor="middle" fill="currentColor">
+            {t("locoEditor.measurementTravel")}
+            {sensorDistanceMm > 0 ? ` · ${sensorDistanceMm} mm` : " (mm)"}
+          </text>
+          <path d={`M${entryA} 125 H${entryC}`} stroke="#dc2626" strokeWidth="1.3"
+            markerStart="url(#braking-measure-head)" markerEnd="url(#braking-measure-head)" />
+        </g>}
         {/* The arrow spans the block entry line to the TRAIN FRONT, never the rear. */}
         <path d={`M${entryA} ${measurementY} H${trainFrontA}`}
           stroke="#dc2626" strokeWidth="1.4" fill="none"

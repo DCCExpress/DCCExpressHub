@@ -1,4 +1,22 @@
 {
+  "trackReference": {
+    "title": "Gleisrichtung (Direction)",
+    "description": "Der grüne Pfeil zeigt die Vorwärtsrichtung des Gleises. Drehe ihn mit R. Die Richtung wird entlang der verbundenen Gleise weitergegeben.",
+    "rule": "Für die Fahrstraßenerzeugung ist auf der gesamten Anlage genau ein Direction-Element erforderlich, auch bei getrennten Gleisen.",
+    "missing": "Auf der gesamten Anlage ist genau ein Direction-Element erforderlich. Gefunden: 0. Ersetze eine Gerade durch ein Direction-Element und erzeuge die Fahrstraßen erneut.",
+    "extra": "Auf der gesamten Anlage ist genau ein Direction-Element erforderlich. Gefunden: {{total}}. Ersetze die überzähligen Direction-Elemente durch Geraden und erzeuge die Fahrstraßen erneut."
+  },
+  "shuntingStore": {
+    "loading": "Rangierpuzzle wird geladen…",
+    "saving": "Speichern…",
+    "import": "Lokalen Spielstand übernehmen",
+    "readError": "Das Rangierpuzzle konnte nicht aus dem Arbeitsbereich geladen werden.",
+    "writeError": "Speichern fehlgeschlagen. Versuche es vor dem Schließen erneut.",
+    "conflict": "Der Spielstand im Arbeitsbereich hat sich geändert. Lokale Änderungen wurden nicht gespeichert und gehen beim Neuladen verloren.",
+    "reload": "Spielstand neu laden",
+    "retry": "Erneut versuchen",
+    "help": "Der Arbeitsbereich speichert die Einstellungen und den Spielstand. Bei leerem Spielstand kannst du ein früheres Spiel aus diesem Browserprofil übernehmen."
+  },
   "locoEditor": {
     "outside": "Außerhalb ±20 mm",
     "reed": "Belegtmeldung erforderlich. Reed-Modus wird nicht unterstützt.",
@@ -188,13 +206,15 @@
     "use_saved_speed_calibration_for_both_directions": "Gespeicherte Kalibrierung für beide Richtungen",
     "recommended_for_adjacent_occupied_sections_make_sure": "Für benachbarte Abschnitte empfohlen. Vor Einfahrt konstante Geschwindigkeit erreichen.",
     "travel_from_start_off_to_destination_on": "Weg von Start frei bis Ziel belegt (mm)",
-    "use_only_if_the_start_section_clears": "Nur verwenden, wenn der Startblock zuerst frei wird. Bei überlappender Belegung zuerst beide Richtungen kalibrieren.",
+    "measurementTravel": "Messstrecke",
+    "use_only_if_the_start_section_clears": "Trage hier den zwischen den beiden Meldungen zurückgelegten Weg ein. Er kann von der Länge des Abschnitts B abweichen. Nur verwenden, wenn der Startblock zuerst frei wird. Bei überlappender Belegung zuerst beide Richtungen kalibrieren.",
     "a_block": "Block A:",
     "mm_c_block": "mm · Block C:",
     "mm_train": "mm · Zug:",
     "desired_front_clearance_to_block_end_mm": "Gewünschter Abstand der Zugspitze zum Blockende (mm)",
     "the_backend_detects_whether_the_locomotive_is": "Der Hub wählt anhand der Lokposition in A oder C Richtung und Bremsprofil und misst zum anderen Block.",
     "i_confirm_the_track_is_physically_isolated": "Die Teststrecke ist physisch getrennt, frei und beaufsichtigt.",
+    "save_before_braking_trial": "Die Lokomotiveinstellungen wurden geändert. Speichere die Änderungen vor dem Bremsversuch.",
     "why_start_trial_is_disabled": "Warum kann der Versuch nicht starten?",
     "start_trial": "Versuch starten",
     "continue_trial": "Versuch fortsetzen",
@@ -458,8 +478,12 @@
     "showTurnoutAddress": "Weichenadresse anzeigen",
     "showSignalAddress": "Signaladresse anzeigen",
     "showSegments": "Segmente anzeigen",
+    "showReservedRoutes": "Reservierte Fahrstraßen anzeigen",
+    "showPlannedRoutes": "Geplante Fahrstraßen anzeigen",
     "showBlockNames": "Blocknamen anzeigen",
     "showOrientation": "Lokausrichtung anzeigen",
+    "showLabels": "Beschriftungen anzeigen",
+    "showEconomyCards": "City Economy-Karten anzeigen",
     "showBuildings": "Gebäude anzeigen",
     "showGrid": "Raster anzeigen"
   },
@@ -949,6 +973,11 @@
     "distance": "Geschätzter Zusatzweg"
   },
   "precisionAuto": {
+    "passedChecks": "Bestanden: {{total}}",
+    "warningChecks": "Warnungen: {{total}}",
+    "coverage": "Züge: {{trains}} · Blöcke: {{blocks}} · Fahrtrichtungen: {{directions}}",
+    "showPassed": "Erfolgreiche Prüfungen anzeigen",
+    "hidePassed": "Erfolgreiche Prüfungen ausblenden",
     "legacyAction": "Vor dem Start die alte Geschwindigkeitsaktion entfernen.",
     "review": "Reisegeschwindigkeit prüfen · die angezeigten Loks können schneller als bisher fahren.",
     "stop_position": "Zu wenig Platz am Haltepunkt. Halteposition im Block prüfen.",

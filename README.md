@@ -43,11 +43,19 @@ On Android, enable **Allow other devices on LAN** to access the Hub from browser
 
 Android support is experimental; network command-station connections are available, but USB/serial connections are not yet supported.
 
+To restore a workspace on Android, select the Hub backup ZIP directly in
+**Import workspace from ZIP**. The picker may show all files. After the Hub confirms
+the restore is staged, restart the Hub to apply it. Keep the ZIP compressed.
+
 You can also control your railway from a computer, tablet, or phone on the same local network.
 
 > [!WARNING]
 > **DCCExpressHub is not a command station.** A connected command station generates the track signal; the Hub provides control, layout and automation on top of it.
 >
+The full route stays green while a Movement is running, including sections already released. A dashed green line shows a planned turnout branch that is not yet set. Use “Show planned routes” to hide the plan independently. The layout highlights reserved track in lime green once the Dispatcher has set the turnouts. The highlight follows each held section and clears on release. Lime green takes precedence over the yellow route button highlight. Occupied tracks stay red. The color alone does not confirm that the track is clear. Turn off “Show reserved routes” in the layout visibility settings to hide the highlight without changing reservations.
+
+If the Resume safety check fails, the train stays paused. Traffic control and the locomotive card show the blocking sensor address when available. Once the condition clears, request Resume again.
+
 > **Automatic Movements and train tracking work in both Occupancy and Reed / Point mode — no scripts required.** Occupancy sensors provide continuous block feedback. In **Reed / Point** mode, the Hub uses momentary contacts together with the saved route graph, locomotive assignments and block reservations to run built-in automatic movements and track train arrivals. A reed pulse does **not** continuously prove that a block is free: correct sensor-to-block mapping, turnout states, direction and logical reservations remain essential. Test routes and safety behavior carefully before unattended operation.
 
 ![DCCExpressHub screenshot](doc/images/DccExpressHub-2026-10-07%20170732.png)
@@ -60,7 +68,7 @@ You can also control your railway from a computer, tablet, or phone on the same 
 - **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
 - **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
 - **[Shunting puzzle](#playing-the-shunting-puzzle)** — rearrange real wagons to match a target order and track your time, pulls and coupling operations.
-- **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts.
+- **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts. Enter both endpoint filters to list routes. Sequential movements reuse the previous destination as the next start block.
 - **Timetables** — schedule automatic operations.
 - **Flows and scripts** — set up event-driven automation; generate a starter script from a saved route graph.
 - **Sound** — use audio announcements and other event-driven actions.
@@ -71,6 +79,8 @@ You can also control your railway from a computer, tablet, or phone on the same 
 
 ## What's new in Alpha14
 
+- In Flow Editor, select Train Event → `enter` and a specific block or the Block resource type to detect entry into a controlled movement's destination. This fires once per leg, independently of any extra Arrived conditions or delay. Use `arrived` for confirmed arrival. Unscoped inputs keep their previous behavior.
+
 - Precision braking uses calibrated cruising speeds and direction-specific stopping positions. Check train lengths, block lengths and calibration before automatic movements.
 - SwitchMan shows the locomotive holding a turnout reservation. The flow editor supports dragging event and action nodes onto the canvas.
 - The locomotive decoder dialog supports CV ranges, saved readings and bit editing. Main-track reads require compatible feedback.
@@ -80,9 +90,14 @@ You can also control your railway from a computer, tablet, or phone on the same 
 
 ### Choosing a game
 
-Open the **gamepad** in the layout toolbar and select **City Economy**, **Shunting puzzle** or **Timetable**. The Games tab in the side panel shows the selected controls. Use **Choose game** to switch. The browser remembers your selection locally. Switching panels does not stop a running timetable.
+Open the **gamepad** in the layout toolbar and select **City Economy**, **Shunting puzzle** or **Timetable**. In **Layout visibility**, toggle **Show labels** and **Show City Economy cards** independently of buildings without stopping the game. The Games tab in the side panel shows the selected controls. Use **Choose game** to switch. The browser remembers your selection locally. Switching panels does not stop a running timetable.
 
 ### Playing the shunting puzzle
+
+The Hub saves the setup, column order and current round in the workspace at
+`data/state/shunting.json`. Full workspace backups include this file. If the
+workspace has no puzzle, you can import a legacy save from the current browser
+profile. Reload the workspace version if another client has saved a newer round.
 
 1. Select the locomotive by picture and name. In settings, match the headshunt and sidings to the real layout. Enter the wagons in their current order, set their colours and save. Letters distinguish wagons of the same colour.
 2. Start a new target. The puzzle picks a reachable order from your current arrangement. With three to five wagons you use all of them. With more, the target contains five.
@@ -129,12 +144,18 @@ For manual driving, enable train tracking and check the [detection mode](#occupa
 - **Locomotive orientation** — assign or correct the A-end orientation relative to the block's Forward direction; display it on locomotive panels, occupied blocks and Movement destination previews. Orientation is included in the saved block runtime state.
 - **Route variants** — explicit physical route identifiers allow Movements to distinguish alternative paths with the same endpoints and departure direction.
 
-Reversing-loop support is under development. Electrical polarity switching remains the responsibility of the layout hardware. Continuous routes returning to the same block without an intermediate stop and explicit selection of ambiguous Sequential Movement paths are not yet supported. Test all routes and safety behavior before unattended operation.
+Reversing-loop support is under development. Electrical polarity switching remains the responsibility of the layout hardware. A continuous route back to the same block still requires an intermediate stop. Test all routes and safety behavior before unattended operation.
+
+### Sequential route selection
+
+Choose **Add route** to select a complete route. Each subsequent picker locks the origin to the previous destination. Each row shows the full path, including the origin, intermediate blocks and destination. Replace or delete the last route to correct the path. Waiting times can be changed at any stop. Expand the saved sequence to see each full path. Lime marks the current route, orange marks a wait, and earlier routes fade as the train progresses.
+
+Choose **Pass through** at a junction only when both paths form a single continuous route without a reversal. Otherwise use a fixed stop (0 seconds is allowed) or a random wait. Repeat is available when the last destination is the starting block.
 
 ## What's new in Alpha10
 
 - **Built-in automatic operation with reed contacts** — Automatic Movements, Sequential Movements and timetable-controlled movements can use destination reed pulses for arrival confirmation and logical block transitions. **No user script is needed.** Select **Reed / Point** instead of continuous **Occupancy** feedback in the layout's automation settings.
-- **Manual driving with reed feedback** — the Hub attempts to match reed arrivals to an assigned locomotive using the saved route graph, travel direction and current turnout states. Unmatched or ambiguous arrivals are reported.
+- **Manual driving with reed feedback** — the Hub attempts to match reed arrivals to an assigned locomotive using the saved route graph, travel direction and current turnout states. Unmatched or ambiguous arrivals are reported. When simulating an automatic movement manually, trigger intermediate reed contacts in route order even at pass-through blocks. The unexpected-contact E-STOP dialog shows the detected block, the next expected sensor and the planned path when available.
 - **Sensor safety checks** — unexpected or ambiguous reed triggers may result in an automatic safety E-STOP, including when a movement is active. Investigate the indicated sensor, block and assignment before resuming.
 - **Optional route-based scripting** — generate an editable script from a saved, direction-aware route graph for custom automation. Scripts are **not required** for the built-in reed-based Movements, sequences or timetables.
 - **Tracking and movement refinements** — improvements to block transitions, route handling, visual feedback and turnout lock indicators.
@@ -356,6 +377,8 @@ sudo usermod -aG dialout $USER
 Log out and back in for the group change to take effect.
 
 ## Notes
+
+Route generation requires exactly one **Direction** element across the entire layout. Replace a straight track with it and rotate the green Forward arrow with **R**. You can save an unfinished layout without a valid graph. Only connected tracks inherit the reference direction.
 
 - Use the **emergency stop** controls whenever immediate intervention is needed.
 - Automatic operation depends on correct layout configuration, sensor feedback, turnout states and locomotive assignments. Reed/point events alone do not guarantee a free block. Always test routes on your railway before leaving movements unattended.

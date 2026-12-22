@@ -92,7 +92,7 @@ export class TrackTurnoutDoubleSingleElement extends TrackSingleDriveTurnoutElem
     const inset = this.width / 5;
     for (const [index, [from, to]] of this.getActiveConnectionPairs(closed).entries()) {
       ctx.beginPath();
-      ctx.strokeStyle = this.getStateColor(this.routeConnectionIndices.includes(index));
+      ctx.strokeStyle = this.getConnectionColor(index);
       if (closed) {
         line(from, to, inset);
       } else {

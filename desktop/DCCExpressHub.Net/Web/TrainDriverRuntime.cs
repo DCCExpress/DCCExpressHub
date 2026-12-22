@@ -234,22 +234,24 @@ public sealed class TrainDriverRuntime
 
         // Release only our own hold. Other holds remain in force.
         // MovementRuntime revalidates held Dispatcher authority before applying speed.
-        if (!_movement.Release(current.MovementId, PauseOwnerPrefix + taskId))
-            return false;
+        var released = _movement.Release(current.MovementId, PauseOwnerPrefix + taskId, out var sensor);
 
         DriverState updated;
         lock (_gate)
         {
-            updated = _tasks[taskId] with
+            if (!_tasks.TryGetValue(taskId, out var latest) || latest.Status != "paused" ||
+                !_activeByLoco.TryGetValue(current.LocoAddress, out var active) || active != taskId)
+                return false;
+            updated = released ? latest with
             {
                 Status = "running",
                 Info = "Resume requested; awaiting movement authority",
                 Error = null
-            };
+            } : latest with { Error = sensor.HasValue ? $"resume_sensor:{sensor.Value}" : "resume_blocked" };
             _tasks[taskId] = updated;
         }
         Changed?.Invoke(updated);
-        return true;
+        return released;
     }
 
     public bool Abort(string taskId)

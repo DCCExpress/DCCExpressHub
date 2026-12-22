@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatLocoTaskStatus, resolveLocoTaskStatus } from "../src/services/locoTaskStatus.ts";
+import { load } from "./editor-test-runtime.mjs";
+const { formatLocoTaskStatus, resolveLocoTaskStatus } = await load("services/locoTaskStatus");
 
 const sequence = (status, info) => ({
   sequenceId: "s1", name: "Szabadbattyán–C1", status,

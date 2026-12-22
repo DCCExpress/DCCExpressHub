@@ -1,3 +1,4 @@
+import { hasRouteEndpoints } from "../routes/routeFilters";
 import {
   ActionIcon,
   Alert,
@@ -194,9 +195,11 @@ export default function MovementRouteSelectDialog({
     ]
   );
 
+  const ready = hasRouteEndpoints(fromFilter, toFilter);
   const filteredCandidates =
     useMemo(
       () => {
+        if (!ready) return [];
         const fromNeedle =
           fromFilter
             .trim()
@@ -229,6 +232,7 @@ export default function MovementRouteSelectDialog({
       },
       [
         candidates,
+        ready,
         fromFilter,
         toFilter,
       ]
@@ -440,7 +444,7 @@ export default function MovementRouteSelectDialog({
             py="xl"
           >
             {i18next.t(
-              "ui.movementNoRoutesMatchFilter"
+              ready ? "ui.movementNoRoutesMatchFilter" : "ui.routeChooseEndpoints"
             )}
           </Text>
         )}

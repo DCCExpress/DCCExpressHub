@@ -279,7 +279,7 @@ test("Movement execution script preserves action sequence mode and action semant
       "MAIN_FLOW CONTINUES IMMEDIATELY",
       "MAIN_FLOW WAITS FOR SEQUENCE",
       "SET DESIRED_SPEED ",
-      "SET_LOCO_FUNCTION address=RUNTIME_SOURCE_LOCO F",
+      "SET_LOCO_FUNCTION address=RUNTIME_SOURCE_LOCO ",
       "ON; WAIT ",
       "WAIT_RANDOM ",
       "PLAY_AUDIO ",
@@ -373,7 +373,7 @@ test("Movement script speed/function/horn actions show their physical loco comma
 
   assert.ok(
     actionRenderer.includes(
-      "SET_LOCO_FUNCTION address=RUNTIME_SOURCE_LOCO F"
+      "SET_LOCO_FUNCTION address=RUNTIME_SOURCE_LOCO "
     )
   );
 
@@ -441,7 +441,7 @@ test("Movement editor exposes a small read-only Script dialog", () => {
 
   assert.ok(
     editor.includes(
-      ">\n                      Script\n"
+      'mt("movementScript")'
     )
   );
 
@@ -465,7 +465,7 @@ test("Movement editor exposes a small read-only Script dialog", () => {
 
   assert.ok(
     dialog.includes(
-      "Read-only projection"
+      "movementExecutionScriptDescription"
     )
   );
 });

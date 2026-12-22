@@ -7,6 +7,7 @@ import AppModal from "@/components/common/AppModal";
 import type { Loco } from "@domain/types";
 import PrecisionBrakingRouteSelector, { type BrakingRouteSelection } from "./PrecisionBrakingRouteSelector";
 import PrecisionBrakingDiagram, { CurrentStopDiagram } from "./PrecisionBrakingDiagram";
+import { trialSettingsChanged } from "@domain/brakingTrialSettings";
 
 type Point = { dccStep: number; direction: string; millimetersPerSecond: number; samples: number; baselineStoppingDistanceMm?: number | null; estimatedDecelerationMmS2?: number | null; lastTargetMm?: number | null; lastErrorMm?: number; nextHold?: { seconds: number; reason: string } | null };
 
@@ -115,9 +116,11 @@ async function loadSavedProfile(locoId: string): Promise<SavedProfile> {
 }
 
 export default function PrecisionBrakingPanel({
-  loco, onPatch,
+  loco, savedLoco, saving, onPatch,
 }: {
   loco: Loco;
+  savedLoco: Loco | undefined;
+  saving: boolean;
   onPatch: (patch: Partial<Loco>) => void;
 }) {
   const { t } = useTranslation();
@@ -219,6 +222,8 @@ export default function PrecisionBrakingPanel({
     length - desiredFrontGap >= trainLength &&
     length - desiredFrontGap >= 10 && length - desiredFrontGap <= 10000;
   const startBlockers: string[] = [];
+  if (trialSettingsChanged(loco, savedLoco))
+    startBlockers.push(t("locoEditor.save_before_braking_trial"));
   if (!confirmed) startBlockers.push(locoI18n.t("locoEditor.confirm_that_the_test_track_is_isolated"));
   if (state?.reedMode) startBlockers.push(locoI18n.t("locoEditor.reed"));
   const calibrated = loco.calibration;
@@ -290,6 +295,7 @@ export default function PrecisionBrakingPanel({
             }} />
         </Group>
         <PrecisionBrakingDiagram
+          sensorDistanceMm={useSpeedCalibration ? null : sensorDistanceMm}
           mode={loco.trainConsistMode ?? "pull"}
           locomotiveLengthMm={loco.locomotiveLengthMm ?? loco.length}
           wagonsLengthMm={loco.wagonsLengthMm ?? 0}
@@ -315,8 +321,9 @@ export default function PrecisionBrakingPanel({
           checked={useSpeedCalibration} disabled={!!active || !!other || busy}
           onChange={event => setUseTiming(!event.currentTarget.checked)} />}
         {!useSpeedCalibration && <NumberInput
-          label={locoI18n.t("locoEditor.travel_from_start_off_to_destination_on")}
-          description={locoI18n.t("locoEditor.use_only_if_the_start_section_clears")}
+          label={t("locoEditor.measurementTravel") + " (mm)"}
+          description={t("locoEditor.travel_from_start_off_to_destination_on") + ". " +
+            t("locoEditor.use_only_if_the_start_section_clears")}
           min={1}
           max={100000}
           value={sensorDistanceMm || ""}
@@ -347,7 +354,7 @@ export default function PrecisionBrakingPanel({
           </Stack>
         </Alert>}
         <Group>
-          {!active && <Button disabled={startBlockers.length > 0}
+          {!active && <Button disabled={saving || startBlockers.length > 0}
             loading={busy} onClick={() => void action("/start", {
               locoId: loco.id, locoAddress: loco.address, routeRef: selectedRoute?.routeRef,
               speedStep: Number(speedStep), returnSpeedStep: Number(speedStep),

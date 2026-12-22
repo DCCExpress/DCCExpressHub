@@ -7,7 +7,7 @@ import { DrawOptions, ILabelElement } from "../types/EditorTypes";
 import { IEditableProperty } from "./PropertyDescriptor";
 export class LabelElement extends BaseElement implements ILabelElement {
   override type = ELEMENT_TYPES.LABEL;
-  override layerName = "buildings";
+  override layerName = "labels";
   text: string = "Label";
   fontSize: number = 12;
   color: string = "#ffffff";

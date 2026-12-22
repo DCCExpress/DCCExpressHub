@@ -1,7 +1,8 @@
 import BrakeDiagnostics from "./BrakeDiagnostics";
+import { useTranslation } from "react-i18next";
 import type { TrainDriverStatePayload } from "@/domain/wsTypes";
 import { getSequentialMovementStates, subscribeSequentialMovementStates } from "../../services/sequentialMovementStates";
-import { resolveLocoTaskStatus } from "../../services/locoTaskStatus";
+import { driverPauseMessage, resolveLocoTaskStatus } from "../../services/locoTaskStatus";
 import { ActionIcon, Badge, Button, Group, Paper, Stack, Text, Tooltip, Divider, SimpleGrid, ScrollArea } from "@mantine/core";
 import { IconX, IconPlayerStop, IconPlayerPlay, IconFlag } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -40,6 +41,7 @@ function routeTypeForOwner(owner: Pick<Lease, "ownerId" | "ownerName">): "QR" | 
 }
 
 export default function MovementTaskManager({ document, locos, layout }: Props) {
+  const { t } = useTranslation();
   const [tasks, setTasks] = useState<Task[]>(getMovementTaskStates);
   const [drivers, setDrivers] = useState<TrainDriverStatePayload[]>([]);
   const [sequences, setSequences] = useState(getSequentialMovementStates);
@@ -150,7 +152,10 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
   };
 
   const reservations = [...traffic.leases, ...traffic.routes];
-  const waiting = active.filter(({ state }) => /wait|hold|block|lock|authority|sensor/i.test(state.info || ""));
+  const paused = new Map(drivers.filter(driver => driver.status === "paused").map(driver => {
+    return [driver.movementId, driverPauseMessage(driver, t)] as const;
+  }));
+  const waiting = active.filter(({ pageId, state }) => paused.has(pageId) || /wait|hold|block|lock|authority|sensor/i.test(state.info || ""));
 
   return (
     <Stack h="100%" gap="xs" p="xs" style={{ minHeight: 0, overflow: "hidden" }}>
@@ -222,7 +227,7 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
             ? `${blockLabel(fromId)} → ${blockLabel(toId)}`
             : null;
           return <Group key={lock.address} justify="space-between" gap="xs" wrap="nowrap">
-            <Badge size="xs" color="yellow">Turnout #{lock.address}</Badge>
+            <Badge size="xs" color="yellow">#{lock.address}</Badge>
             <Group gap={6} style={{ flex: 1, minWidth: 0, rowGap: 0 }}>
               {owner && <Text size="xs" fw={600} c="blue" truncate title={owner} maw="100%">{owner}</Text>}
               <Text size="xs" c={route ? "inherit" : "dimmed"} truncate maw="100%">
@@ -236,7 +241,7 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
           <Divider my="xs"/>
           <Text size="sm" fw={600}>Why waiting?</Text>
           {waiting.map(({ pageId, state }) => (
-            <Text key={pageId} size="xs">Loco #{state.locoAddress ?? "?"}: {state.info}</Text>
+            <Text key={pageId} size="xs">Loco #{state.locoAddress ?? "?"}: {paused.get(pageId) ?? state.info}</Text>
           ))}
         </>}
       </Paper>
@@ -357,7 +362,9 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
                 </Tooltip>
               </Group>
             </Group>
-            {taskStatus && (
+            {paused.has(pageId) ? (
+              <Text size="xs" fw={500} mt="xs" c="orange">{paused.get(pageId)}</Text>
+            ) : taskStatus && (
               <Text size="xs" fw={500} mt="xs" style={{ width: "100%" }}>
                 {taskStatus.message}
                 {taskStatus.progress ? ` (${taskStatus.progress})` : ""}

@@ -6,7 +6,7 @@ Branch: alpha14
 Versioning:
 - VERSION is the authoritative release version.
 - web-ui/package.json and web-ui/package-lock.json must match VERSION.
-- dcc-ex-ui package metadata and Android display version are synchronized for Alpha14.
+- The Android display version is synchronized for Alpha14.
 - build-desktop.ps1 generates web-ui/dist/version.json from VERSION and copies the
   built web UI to desktop/DCCExpressHub.Net/wwwroot.
 - For release tags use .\release.ps1 0.1.0-alpha.14 on the alpha14 branch

@@ -75,6 +75,18 @@ export default function VisibilitySettings({
         />
         <Checkbox
           mb={4}
+          label={t("visibility.showPlannedRoutes")}
+          checked={settings.showPlannedRoutes}
+          onChange={e => updateSettings({ showPlannedRoutes: e.currentTarget.checked })}
+        />
+        <Checkbox
+          mb={4}
+          label={t("visibility.showReservedRoutes")}
+          checked={settings.showReservedRoutes}
+          onChange={e => updateSettings({ showReservedRoutes: e.currentTarget.checked })}
+        />
+        <Checkbox
+          mb={4}
           label={t("visibility.showBlockNames")}
           checked={settings.showBlockNames}
           onChange={(e) =>
@@ -98,6 +110,18 @@ export default function VisibilitySettings({
               showBuildings: e.currentTarget.checked,
             })
           }
+        />
+        <Checkbox
+          mb={4}
+          label={t("visibility.showLabels")}
+          checked={settings.showLabels}
+          onChange={e => updateSettings({ showLabels: e.currentTarget.checked })}
+        />
+        <Checkbox
+          mb={4}
+          label={t("visibility.showEconomyCards")}
+          checked={settings.showEconomyCards}
+          onChange={e => updateSettings({ showEconomyCards: e.currentTarget.checked })}
         />
         <Checkbox
           mb={4}

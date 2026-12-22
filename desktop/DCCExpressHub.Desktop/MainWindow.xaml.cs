@@ -1696,6 +1696,24 @@ namespace DCCExpressHub.Desktop
             }
         }
 
+        private void OpenDocumentation(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            const string guide = "https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=";
+            if (!e.IsUserInitiated || (e.Uri != guide + "hu" && e.Uri != guide + "en" && e.Uri != guide + "de"))
+                return;
+
+            try
+            {
+                using var browser = Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+                e.Handled = true;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                // Leave the request unhandled so WebView2 can still open the guide.
+                AppendServerLog("HUB", ex.Message);
+            }
+        }
+
         private async Task LoadHomeAsync()
         {
             // A WPF WebView2 owns a native child window. A sibling overlay alone
@@ -1706,6 +1724,8 @@ namespace DCCExpressHub.Desktop
                 ?? throw new InvalidOperationException(L("webView2InitializationFailed"));
             core.Settings.AreDevToolsEnabled = true;
             core.Settings.AreDefaultContextMenusEnabled = true;
+            core.NewWindowRequested -= OpenDocumentation;
+            core.NewWindowRequested += OpenDocumentation;
 
             var home = HubUrl + "/";
             var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

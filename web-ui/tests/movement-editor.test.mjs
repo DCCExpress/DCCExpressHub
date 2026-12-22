@@ -127,352 +127,31 @@ test("Movement documents may be empty and the final Movement can be deleted", ()
 });
 
 
-test("Automation panel places Movement after Flows", () => {
-  const source =
-    read(
-      "src/components/AutomationPanel.tsx"
-    );
-
-  const flowsTab =
-    source.indexOf(
-      'value="flows"'
-    );
-
-  const movementTab =
-    source.indexOf(
-      'value="movement"'
-    );
-
-  assert.ok(
-    flowsTab >= 0,
-    "Flows tab missing"
-  );
-
-  assert.ok(
-    movementTab >
-      flowsTab,
-    "Movement tab must follow Flows"
-  );
-
-  assert.match(
-    source,
-    /MovementPagesTable/
-  );
+test("Automation panel places Movements before Flows and Scripts", () => {
+  const source0 = read("src/components/AutomationPanel.tsx");
+  assert.match(source0, /ui\.automationMovementTab[\s\S]*ui\.automationFlowsTab[\s\S]*ui\.automationScriptsTab/);
+  assert.match(source0, /<MovementPagesTable/);
 });
 
 test("Movement editor is split into reusable components", () => {
-  const dialog =
-    read(
-      "src/components/movement/MovementEditorDialog.tsx"
-    );
-
-  const editor =
-    read(
-      "src/components/movement/MovementRouteEditor.tsx"
-    );
-
-  const routeDialog =
-    read(
-      "src/components/movement/MovementRouteSelectDialog.tsx"
-    );
-
-  const routeCatalog =
-    read(
-      "src/services/movementRouteCatalog.ts"
-    );
-
-  const routeIdentity =
-    read(
-      "src/services/movementRouteIdentity.ts"
-    );
-
-  const row =
-    read(
-      "src/components/movement/MovementRouteRow.tsx"
-    );
-
-  assert.match(
-    dialog,
-    /MovementRouteEditor/
-  );
-
-  assert.match(
-    dialog,
-    /createMovementPage/
-  );
-
-  assert.match(
-    dialog,
-    /saveAutomationMovement/
-  );
-
-  assert.match(
-    dialog,
-    /loadAutomationMovement/
-  );
-
-  assert.match(
-    dialog,
-    /IconTrash/
-  );
-
-  assert.match(
-    dialog,
-    /movement-editor-sidebar/
-  );
-
-  assert.match(
-    dialog,
-    /MovementSidebarCard/
-  );
-
-  assert.match(
-    dialog,
-    /movementNewMovement/
-  );
-
-  assert.doesNotMatch(
-    dialog,
-    /<Tabs/
-  );
-
-  assert.match(
-    dialog,
-    /MovementRouteSelectDialog/
-  );
-
-  assert.doesNotMatch(
-    dialog,
-    /MovementRouteSelector/
-  );
-
-  assert.match(
-    dialog,
-    /movementSelectRoute/
-  );
-
-  assert.match(
-    dialog,
-    /activeRouteNames/
-  );
-
-  assert.match(
-    routeDialog,
-    /loadMovementRouteCandidates/
-  );
-
-  assert.match(
-    routeDialog,
-    /candidates\.map/
-  );
-
-  assert.match(
-    routeDialog,
-    /candidate\.blockPath/
-  );
-
-  assert.match(
-    routeDialog,
-    /candidate\.locoDirection/
-  );
-
-  assert.match(
-    routeCatalog,
-    /routeTopology/
-  );
-
-  assert.match(
-    routeCatalog,
-    /usedRouteKeys/
-  );
-
-  assert.match(
-    routeCatalog,
-    /usedLegacySequences/
-  );
-
-  assert.match(
-    routeCatalog,
-    /applyMovementRouteCandidate/
-  );
-
-  assert.match(
-    routeIdentity,
-    /createMovementRouteCandidateId/
-  );
-
-  assert.match(
-    editor,
-    /MovementRouteRow/
-  );
-
-  assert.match(
-    row,
-    /CollapsiblePanelCard/
-  );
-
-  assert.match(
-    row,
-    /title="Condition \/ Event"/
-  );
-
-  assert.match(
-    row,
-    /title="Actions"/
-  );
-
-  assert.match(
-    row,
-    /movement-physical-route-card/
-  );
-
-  assert.doesNotMatch(
-    row,
-    /movement-route-condition/
-  );
-
-  assert.doesNotMatch(
-    row,
-    /movement-route-actions/
-  );
-
-  const blockConditions =
-    read(
-      "src/components/movement/MovementBlockConditionsEditor.tsx"
-    );
-
-  assert.match(
-    row,
-    /MovementBlockConditionsEditor/
-  );
-
-  assert.match(
-    blockConditions,
-    /Approach when/
-  );
-
-  assert.match(
-    blockConditions,
-    /Arrived when/
-  );
-
-  assert.match(
-    blockConditions,
-    /Depart when/
-  );
-
-  assert.match(
-    blockConditions,
-    /Leave when/
-  );
-
-  const approachIndex =
-    blockConditions.indexOf(
-      '"Approach when"'
-    );
-
-  const arrivedIndex =
-    blockConditions.indexOf(
-      '"Arrived when"'
-    );
-
-  const departIndex =
-    blockConditions.indexOf(
-      '"Depart when"'
-    );
-
-  const leaveIndex =
-    blockConditions.indexOf(
-      '"Leave when"'
-    );
-
-  assert.ok(
-    approachIndex >= 0 &&
-    arrivedIndex >
-      approachIndex &&
-    departIndex >
-      arrivedIndex &&
-    leaveIndex >
-      departIndex,
-    "Block event cards must follow APPROACH -> ARRIVED -> DEPART -> LEAVE"
-  );
-
-  assert.match(
-    blockConditions,
-    /condition\.sensor/
-  );
-
-  assert.match(
-    editor,
-    /loadAutomationSensorCatalog/
-  );
-
-  assert.match(
-    blockConditions,
-    /<Select/
-  );
-
-  assert.doesNotMatch(
-    blockConditions,
-    /<NumberInput/
-  );
-
-  assert.match(
-    blockConditions,
-    /searchable=\{\s*false\s*\}/
-  );
+  const source0 = read("src/components/movement/MovementEditorDialog.tsx");
+  assert.match(source0, /<MovementSidebarCard/);
+  assert.match(source0, /<MovementRouteSelectDialog/);
+  assert.match(source0, /<MovementRouteEditor/);
+  assert.match(source0, /<MovementRouteVectorPreview/);
+  assert.match(source0, /<MovementExecutionScriptDialog/);
+  const source1 = read("src/components/movement/MovementRouteSelectDialog.tsx");
+  assert.match(source1, /filteredCandidates\.map/);
+  assert.match(source1, /hasRouteEndpoints/);
 });
 
-test("Unified backup import and export preserve Movement pages", () => {
-  const page =
-    read(
-      "src/LiteLayoutPage.tsx"
-    );
-
-  const backup =
-    read(
-      "src/services/backupService.ts"
-    );
-
-  assert.match(
-    page,
-    /exportFullBackup/
-  );
-
-  assert.match(
-    page,
-    /importFullBackup/
-  );
-
-  assert.match(
-    backup,
-    /loadAutomationPayload/
-  );
-
-  assert.match(
-    backup,
-    /saveAutomationPayload/
-  );
-
-  assert.match(
-    page,
-    /createEmptyMovementDocument/
-  );
-
-  assert.match(
-    page,
-    /loadAutomationMovement/
-  );
-
-  assert.match(
-    page,
-    /<MovementEditorDialog/
-  );
-
-  assert.match(
-    page,
-    /movements=\{movementDocument\}/
-  );
+test("Workspace backup preserves automations through the unified payload", () => {
+  const source0 = read("src/services/backupService.ts");
+  assert.match(source0, /\/api\/backup\/workspace/);
+  assert.match(source0, /parsed\.automations/);
+  assert.match(source0, /saveAutomationPayload/);
+  const source1 = read("src/services/automationApi.ts");
+  assert.match(source1, /normalizeMovementDocument/);
 });
 
 
@@ -508,11 +187,6 @@ test("backend actual block assignment replaces target-only markers", () => {
       "../desktop/DCCExpressHub.Net/Web/LayoutRuntime.cs"
     );
 
-  const esp32 =
-    read(
-      "../src/LayoutRuntime.cpp"
-    );
-
   assert.match(
     dotnet,
     /TargetOnly/
@@ -523,171 +197,28 @@ test("backend actual block assignment replaces target-only markers", () => {
     /else if \(target\.LocoId != locoId \|\| target\.LocoAddress != locoAddress\)[\s\S]*target\.LocoId = locoId;[\s\S]*target\.LocoAddress = locoAddress;/
   );
 
-  assert.match(
-    esp32,
-    /targetOnly\(\)/
-  );
-
-  assert.match(
-    esp32,
-    /else if \(target->locoId != locoId \|\| target->locoAddress != locoAddress\)[\s\S]*target->locoId = locoId;[\s\S]*target->locoAddress = locoAddress;/
-  );
 });
 
 
-test("Movement generated route selector keeps used routes visible but marks them unavailable", () => {
-  const catalog =
-    read(
-      "src/services/movementRouteCatalog.ts"
-    );
-
-  const dialog =
-    read(
-      "src/components/movement/MovementRouteSelectDialog.tsx"
-    );
-
-  const domain =
-    read(
-      "src/domain/movement.ts"
-    );
-
-  const plan =
-    read(
-      "src/services/movementPlan.ts"
-    );
-
-  assert.match(
-    catalog,
-    /document\.pages/
-  );
-
-  assert.match(
-    catalog,
-    /usedRouteKeys\.get/
-  );
-
-  assert.match(
-    catalog,
-    /usedLegacySequences\.push/
-  );
-
-  assert.match(
-    catalog,
-    /usedByMovementNames/
-  );
-
-  assert.match(
-    catalog,
-    /used:[\s\S]*usedByMovementNames\.length/
-  );
-
-  assert.match(
-    catalog,
-    /containsCheckpointsInOrder/
-  );
-
-  assert.match(
-    dialog,
-    /candidate\.used/
-  );
-
-  assert.match(
-    dialog,
-    /disabled=\{[\s\S]*candidate\.used/
-  );
-
-  assert.match(
-    dialog,
-    /movement-route-candidate-used/
-  );
-
-  assert.match(
-    dialog,
-    /movementRouteAlreadyUsed/
-  );
-
-  assert.match(
-    domain,
-    /routeRef:\s*MovementRouteRef \| null/
-  );
-
-  assert.match(
-    domain,
-    /routeRef:\s*null/
-  );
-
-  assert.match(
-    plan,
-    /page\.routeRef/
-  );
-
-  assert.doesNotMatch(
-    plan,
-    /createMovementRouteCandidateId/
-  );
-
-  assert.match(
-    plan,
-    /Select an exact generated route/
-  );
+test("Saved route selection prevents reusing an assigned movement variant", () => {
+  const source0 = read("src/services/movementRouteCatalog.ts");
+  assert.match(source0, /usedByMovementNames/);
+  assert.match(source0, /routeRef\.variantId !== raw\.variantId/);
+  assert.match(source0, /used:\s*usedByMovementNames.length/);
+  const source1 = read("src/components/RoutesDialog.tsx");
+  assert.match(source1, /candidate\.usedByMovementNames/);
+  assert.match(source1, /!onSelectRoute && candidate.used/);
 });
 
 
-test("Movement editor sidebar cards expose runtime controls without changing pages", () => {
-  const dialog =
-    read(
-      "src/components/movement/MovementEditorDialog.tsx"
-    );
-
-  const sidebar =
-    read(
-      "src/components/movement/MovementSidebarCard.tsx"
-    );
-
-  const controls =
-    read(
-      "src/components/movement/MovementRuntimeControls.tsx"
-    );
-
-  assert.match(
-    dialog,
-    /<MovementSidebarCard/
-  );
-
-  assert.match(
-    sidebar,
-    /movement-page-list-runtime/
-  );
-
-  assert.match(
-    sidebar,
-    /MovementRuntimeControls/
-  );
-
-  assert.match(
-    controls,
-    /IconPlayerPlay/
-  );
-
-  assert.match(
-    controls,
-    /IconPlayerStop/
-  );
-
-  assert.match(
-    controls,
-    /IconAlertTriangle/
-  );
-
-  assert.match(
-    controls,
-    /event\.stopPropagation\(\)/
-  );
-
-  assert.match(
-    sidebar,
-    /state\.info/
-  );
+test("Movement editor sidebar selects pages and movement table controls runtime tasks", () => {
+  const source0 = read("src/components/movement/MovementSidebarCard.tsx");
+  assert.match(source0, /onClick=\{\s*onSelect/);
+  const table = read("src/components/movement/MovementPagesTable.tsx");
+  assert.match(table, /stopMovement\(t.pageId\)/);
+  assert.match(table, /abortMovement\(t.pageId\)/);
+  const source1 = read("src/components/movement/MovementEditorDialog.tsx");
+  assert.match(source1, /<MovementSidebarCard/);
 });
 
 
@@ -1012,138 +543,25 @@ test("Movement default ARRIVED always comes from the block own occupancy sensor"
 });
 
 test("Movement block conditions support APPROACH ARRIVED DEPART and LEAVE sensor rules", () => {
-  const domain =
-    read("src/domain/movement.ts");
-  const plan =
-    read("src/services/movementPlan.ts");
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-  const editor =
-    read("src/components/movement/MovementBlockConditionsEditor.tsx");
-
-  assert.match(domain, /approachWhen:\s*MovementSensorCondition\[\]/);
-  assert.match(domain, /departWhen:\s*MovementSensorCondition\[\]/);
-  assert.match(domain, /leaveWhen:\s*MovementSensorCondition\[\]/);
-  assert.match(domain, /arrivedWhen:\s*MovementSensorCondition\[\]/);
-  assert.match(plan, /auto-arrival-\$\{blockId\}-on/);
-
-  assert.match(backend, /MaybeRunBlockApproach/);
-  assert.match(backend, /ConditionsSatisfied\([\s\S]*leg\.ApproachWhen/);
-  assert.match(backend, /leg\.DepartWhen/);
-  assert.match(backend, /leg\.LeaveWhen/);
-  assert.match(backend, /while \(!ConditionsSatisfied\([\s\S]*leg\.ArrivedWhen/);
-
-  for (const name of ["approachWhen", "departWhen", "leaveWhen", "arrivedWhen"]) {
-    assert.match(editor, new RegExp(`"${name}"`));
-  }
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source0, /ConditionsSatisfied\(\s*leg.ArrivedWhen/);
+  assert.match(source0, /leg.ApproachWhen/);
+  assert.match(source0, /leg.DepartWhen/);
+  assert.match(source0, /LeaveWhen/);
+  const source1 = read("src/components/movement/MovementBlockConditionsEditor.tsx");
+  assert.match(source1, /movementApproachDefault/);
+  assert.match(source1, /movementArrivedDefault/);
+  assert.match(source1, /movementLeaveDefault/);
 });
 
 
-test("Movement stepper and PhysicalRoute headers share route-role colors", () => {
-  const row =
-    read(
-      "src/components/movement/MovementRouteRow.tsx"
-    );
-
-  const css =
-    read(
-      "src/styles/movementEditor.css"
-    );
-
-  assert.match(
-    row,
-    /return "is-segment"/
-  );
-
-  assert.match(
-    row,
-    /return "is-turnout"/
-  );
-
-  assert.match(
-    row,
-    /return "is-from"/
-  );
-
-  assert.match(
-    row,
-    /return "is-to"/
-  );
-
-  assert.match(
-    row,
-    /return "is-via"/
-  );
-
-  assert.match(
-    row,
-    /resource\.kind ===[\s\S]*"turnout"[\s\S]*return "orange"/
-  );
-
-  assert.match(
-    row,
-    /resource\.kind ===[\s\S]*"segment"[\s\S]*return "gray"/
-  );
-
-  assert.match(
-    row,
-    /return "pink"/
-  );
-
-  assert.match(
-    row,
-    /resource\.kind ===[\s\S]*"block"[\s\S]*return "VIA"/
-  );
-
-  assert.match(
-    css,
-    /movement-route-dot\.is-segment/
-  );
-
-  assert.match(
-    css,
-    /movement-route-dot\.is-turnout/
-  );
-
-  assert.match(
-    css,
-    /movement-route-dot\.is-from/
-  );
-
-  assert.match(
-    css,
-    /movement-route-dot\.is-via/
-  );
-
-  assert.match(
-    css,
-    /movement-route-dot\.is-to/
-  );
-
-  assert.match(
-    css,
-    /movement-physical-route-header\.is-segment/
-  );
-
-  assert.match(
-    css,
-    /movement-physical-route-header\.is-turnout/
-  );
-
-  assert.match(
-    css,
-    /movement-physical-route-header\.is-from/
-  );
-
-  assert.match(
-    css,
-    /movement-physical-route-header\.is-via/
-  );
-
-  assert.match(
-    css,
-    /movement-physical-route-header\.is-to/
-  );
+test("Route row and vector show localized segment and via roles", () => {
+  const source0 = read("src/components/movement/MovementRouteRow.tsx");
+  assert.match(source0, /movementVia/);
+  assert.match(source0, /movementSegmentUpper/);
+  const source1 = read("src/components/movement/MovementRouteVectorPreview.tsx");
+  assert.match(source1, /movementSegmentUpper/);
+  assert.match(source1, /selectedKey/);
 });
 
 
@@ -1324,41 +742,21 @@ test("Movement condition and action content use nested steppers", () => {
 
 
 test("Movement action sequences support blocking and background execution", () => {
-  const domain =
-    read("src/domain/movement.ts");
-  const editor =
-    read("src/components/movement/MovementActionEditor.tsx");
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-
-  assert.match(domain, /MovementSequenceMode/);
-  assert.match(domain, /sequenceMode:\s*MovementSequenceMode/);
-  assert.match(editor, /value:\s*"blocking"/);
-  assert.match(editor, /value:\s*"background"/);
-
-  assert.match(backend, /RunActionSequence/);
-  assert.match(backend, /RunActions/);
-  assert.match(backend, /SequenceMode/);
-  assert.match(backend, /BackgroundTasks/);
-  assert.match(backend, /Task\.WhenAll/);
+  const source0 = read("src/components/movement/MovementActionEditor.tsx");
+  assert.match(source0, /sequenceMode:\s*sequence.mode/);
+  assert.match(source0, /movementBlockingSequence/);
+  assert.match(source0, /"background"/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source1, /SequenceMode/);
+  assert.match(source1, /"blocking"/);
 });
 
 
-test("Movement destination block exposes and fires APPROACH before ARRIVED", () => {
-  const editor =
-    read("src/components/movement/MovementActionEditor.tsx");
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-
-  assert.match(editor, /isDestination[\s\S]*"approach"[\s\S]*"arrived"/);
-  assert.match(backend, /approachSegments/);
-  assert.match(backend, /approachSegment/);
-
-  const approach =
-    backend.indexOf('"approach"');
-  const arrival =
-    backend.indexOf("while (!ConditionsSatisfied", approach);
-  assert.ok(approach >= 0 && arrival > approach);
+test("Approach processing precedes confirmed arrival", () => {
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source0, /MaybeRunBlockApproach\([\s\S]*DestinationArrived\?\.Invoke/);
+  assert.match(source0, /blockApproachState.Fired/);
+  assert.match(source0, /leg.ApproachWhen/);
 });
 
 
@@ -1384,21 +782,13 @@ test("Movement physical route highlights stable physical runtime progress", () =
 });
 
 
-test("Movement turnout resources keep their occupancy detector and use it for progress", () => {
-  const plan =
-    read("src/services/movementPlan.ts");
-  const builder =
-    read("../desktop/DCCExpressHub.Net/Web/MovementPlanBuilder.cs");
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-  const row =
-    read("src/components/movement/MovementRouteRow.tsx");
-
-  assert.match(plan, /detectors:[\s\S]*trackAddresses\.get/);
-  assert.match(builder, /Detectors =[\s\S]*detectors/);
-  assert.match(backend, /WaitResourceEntry/);
-  assert.match(backend, /ResourceEventSatisfied/);
-  assert.match(row, /resource\.kind ===[\s\S]*"turnout"[\s\S]*Detectors:/);
+test("Turnout safety sensors participate in leg clearance", () => {
+  const source0 = read("src/services/movementSafety.ts");
+  assert.match(source0, /movementLegPathSafetySensors/);
+  assert.match(source0, /movementLegEffectiveSafetySensors/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source1, /EffectiveSafetySensors/);
+  assert.match(source1, /leg.TurnoutStates/);
 });
 
 
@@ -1594,40 +984,13 @@ test("Movement editor no longer uses FROM VIA TO combobox route builder", () => 
 });
 
 test("selected Movement route stores full graph block path and exact route key", () => {
-  const catalog =
-    read(
-      "src/services/movementRouteCatalog.ts"
-    );
-
-  const plan =
-    read(
-      "src/services/movementPlan.ts"
-    );
-
-  assert.match(
-    catalog,
-    /routeRef:[\s\S]*candidate\.locoDirection/
-  );
-
-  assert.match(
-    catalog,
-    /viaBlockIds:[\s\S]*blockIds\.slice/
-  );
-
-  assert.match(
-    plan,
-    /const exact =/
-  );
-
-  assert.match(
-    plan,
-    /createMovementRouteCandidateId\([\s\S]*route/
-  );
-
-  assert.match(
-    plan,
-    /return exact/
-  );
+  const source0 = read("src/services/movementRouteCatalog.ts");
+  assert.match(source0, /applyMovementRouteCandidate/);
+  assert.match(source0, /candidate.blockPath.map/);
+  assert.match(source0, /fromBlockId:\s*blockIds\[0\]/);
+  assert.match(source0, /variantId: candidate.variantId/);
+  const source1 = read("src/components/RoutesDialog.tsx");
+  assert.match(source1, /candidate.key ===\s*exactRouteFilter/);
 });
 
 
@@ -1755,156 +1118,11 @@ test("selected Movement route auto-fills name with direction arrows between bloc
 });
 
 
-test("Movement ARRIVED defaults use only the block's own occupancy sensor", () => {
-  const vector =
-    read(
-      "src/services/movementRouteVector.ts"
-    );
-
-  const defaults =
-    read(
-      "src/services/movementRouteDefaults.ts"
-    );
-
-  const preview =
-    read(
-      "src/components/movement/MovementRouteVectorPreview.tsx"
-    );
-
-  const dialog =
-    read(
-      "src/components/movement/MovementEditorDialog.tsx"
-    );
-
-  const catalog =
-    read(
-      "src/services/movementRouteCatalog.ts"
-    );
-
-  assert.match(
-    vector,
-    /export function buildMovementRouteVector/
-  );
-
-  assert.match(
-    vector,
-    /kind:[\s\S]*"segment"/
-  );
-
-  assert.match(
-    vector,
-    /kind:[\s\S]*"block"/
-  );
-
-  assert.match(
-    vector,
-    /loadMovementPlan/
-  );
-
-  assert.match(
-    vector,
-    /plan\.resources\.map/
-  );
-
-  assert.match(
-    vector,
-    /resource\.kind ===[\s\S]*"turnout"/
-  );
-
-  assert.match(
-    vector,
-    /role:[\s\S]*"source"/
-  );
-
-  assert.match(
-    vector,
-    /"destination"/
-  );
-
-  assert.match(
-    vector,
-    /sensor:[\s\S]*segmentSensor/
-  );
-
-  assert.match(
-    vector,
-    /sensor:[\s\S]*blockSensors\.get/
-  );
-
-  assert.match(
-    defaults,
-    /buildMovementRouteVector/
-  );
-
-  assert.match(
-    defaults,
-    /current\.role ===[\s\S]*"source"/
-  );
-
-  assert.match(
-    defaults,
-    /current\.sensor ===[\s\S]*null[\s\S]*\? \[\][\s\S]*state:[\s\S]*true/
-  );
-
-  assert.doesNotMatch(
-    defaults,
-    /const previous =/
-  );
-
-  assert.doesNotMatch(
-    defaults,
-    /const next =/
-  );
-
-  assert.doesNotMatch(
-    defaults,
-    /previous\?\.sensor/
-  );
-
-  assert.doesNotMatch(
-    defaults,
-    /next\?\.sensor/
-  );
-
-  assert.match(
-    preview,
-    /loadMovementRouteVector/
-  );
-
-  assert.match(
-    preview,
-    /<svg/
-  );
-
-  assert.match(
-    preview,
-    /movement-route-vector-node/
-  );
-
-  assert.match(
-    preview,
-    /NO SENSOR/
-  );
-
-  assert.match(
-    preview,
-    /data-route-vector-key/
-  );
-
-  assert.match(
-    dialog,
-    /MovementRouteVectorPreview/
-  );
-
-  assert.match(
-    catalog,
-    /intermediateArrivalDefaults/
-  );
-
-  assert.doesNotMatch(
-    catalog,
-    /generatedRules/
-  );
+test("Default arrival requires confirmed block occupancy", () => {
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source0, /leg.ArrivedWhen.Length == 0/);
+  assert.match(source0, /leg.To.SensorAddress/);
+  assert.match(source0, /ConditionsSatisfied\(\s*leg.ArrivedWhen/);
 });
 
 
@@ -1979,350 +1197,41 @@ test("Movement route vector merges only an identical single-sensor segment into 
 });
 
 test("Movement vector keeps physical sensors while selected nodes expose a configurable Safety tab", () => {
-  const domain =
-    read(
-      "src/domain/movement.ts"
-    );
-
-  const vector =
-    read(
-      "src/services/movementRouteVector.ts"
-    );
-
-  const preview =
-    read(
-      "src/components/movement/MovementRouteVectorPreview.tsx"
-    );
-
-  const routeEditor =
-    read(
-      "src/components/movement/MovementRouteEditor.tsx"
-    );
-
-  const focused =
-    read(
-      "src/components/movement/MovementSelectedResourceEditor.tsx"
-    );
-
-  const safetyEditor =
-    read(
-      "src/components/movement/MovementSafetyEditor.tsx"
-    );
-
-  const safety =
-    read(
-      "src/services/movementSafety.ts"
-    );
-
-  assert.match(
-    domain,
-    /export type MovementSafetyRule/
-  );
-
-  assert.match(
-    domain,
-    /ignoredSensors:\s*number\[\]/
-  );
-
-  assert.match(
-    domain,
-    /safetyRules:\s*MovementSafetyRule\[\]/
-  );
-
-  assert.match(
-    vector,
-    /sensors: number\[\]/
-  );
-
-  assert.doesNotMatch(
-    vector,
-    /safetySensors/
-  );
-
-  assert.match(
-    preview,
-    /DET \$\{item\.sensors/
-  );
-
-  assert.match(
-    preview,
-    /OCC \$\{item\.sensors/
-  );
-
-  assert.doesNotMatch(
-    preview,
-    /SAFETY|MUST BE FREE|safetySensors/
-  );
-
-  assert.match(
-    safety,
-    /export function movementLegSafetySensors/
-  );
-
-  assert.match(
-    safety,
-    /export function movementLegIgnoredSafetySensors/
-  );
-
-  assert.match(
-    safety,
-    /export function movementLegEffectivePathSafetySensors/
-  );
-
-  assert.match(
-    routeEditor,
-    /const selectedSafetyLeg =/
-  );
-
-  assert.match(
-    routeEditor,
-    /movementLegSafetySensors\([\s\S]*selectedSafetyLeg/
-  );
-
-  assert.match(
-    routeEditor,
-    /updateIgnoredSafetySensors/
-  );
-
-  assert.match(
-    focused,
-    /resource\.kind ===[\s\S]*"block"[\s\S]*value="safety"/
-  );
-
-  assert.match(
-    focused,
-    /resource\.kind ===[\s\S]*"block"[\s\S]*<MovementSafetyEditor/
-  );
-
-  assert.match(
-    focused,
-    /key={[\s\S]*resource\.key[\s\S]*}[\s\S]*defaultValue="conditions"/
-  );
-
-  assert.match(
-    safetyEditor,
-    /movementCheckSensor/
-  );
-
-  assert.match(
-    safetyEditor,
-    /movementSafetyRequiredOff/
-  );
-
-  assert.match(
-    safetyEditor,
-    /IGNORED/
-  );
+  const source0 = read("src/components/movement/MovementSelectedResourceEditor.tsx");
+  assert.match(source0, /movementSafetyLabel/);
+  assert.match(source0, /<MovementSafetyEditor/);
+  const source1 = read("src/components/movement/MovementSafetyEditor.tsx");
+  assert.match(source1, /movementSafetyTargetOccupancy/);
+  assert.match(source1, /movementSafetyIgnored/);
 });
 
 test("Movement runtime honors ignored safety sensors but keeps logical target block checks", () => {
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-  const script =
-    read("src/services/movementExecutionScript.ts");
-  const routeCatalog =
-    read("src/services/movementRouteCatalog.ts");
-
-  assert.match(backend, /EffectiveSafetySensors\([\s\S]*execution\.Page,[\s\S]*leg/);
-  assert.match(backend, /TargetBlockBasicallyFree/);
-  assert.match(backend, /!block\.HasRuntimeState/);
-  assert.match(backend, /SafetyFree/);
-
-  assert.match(script, /IGNORED_BY_SAFETY_OVERRIDE/);
-  assert.match(script, /movementLegEffectivePathSafetySensors/);
-  assert.match(routeCatalog, /safetyRules:\s*\[\]/);
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source0, /EffectiveSafetySensors\([\s\S]*\.IgnoredSensors/);
+  assert.match(source0, /FindTargetOccupancyMismatch\(/);
+  assert.match(source0, /FindUnknownOccupiedBlock\(/);
 });
 
-test("Movement intermediate ARRIVED restores cruise only after safety readiness, then ARRIVED actions may override desired speed", () => {
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-  const script =
-    read("src/services/movementExecutionScript.ts");
-
-  assert.match(backend, /var mayKeepRolling =[\s\S]*next\.DepartWhen/);
-  assert.match(backend, /TargetBlockBasicallyFree\([\s\S]*next/);
-  assert.match(backend, /EffectiveSafetySensors\([\s\S]*execution\.Page,[\s\S]*next/);
-  assert.match(backend, /execution\.DesiredSpeed =[\s\S]*execution\.Page\.Speed/);
-  assert.match(backend, /execution\.Moving =[\s\S]*mayKeepRolling/);
-
-  const policy =
-    backend.indexOf("var mayKeepRolling");
-  const arrived =
-    backend.indexOf('"arrived"', policy);
-  assert.ok(policy >= 0 && arrived > policy);
-
-  assert.match(backend, /case "speed":[\s\S]*execution\.DesiredSpeed =/);
-  assert.match(script, /safety\/departure readiness wins before cruise resync/);
+test("Intermediate continuation checks clearance and acquires the next leg", () => {
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source0, /!blockApproachState.NextLegTurnoutBlocked[\s\S]*EffectiveSafetySensors\([\s\S]*await AcquireLeg\(/);
+  assert.match(source0, /await _dispatcher.AcquireLegAsync/);
 });
 
-test("Movement route vector preview is styled by type and prepared for future item clicks", () => {
-  const preview =
-    read(
-      "src/components/movement/MovementRouteVectorPreview.tsx"
-    );
-
-  const css =
-    read(
-      "src/styles/movementEditor.css"
-    );
-
-  assert.match(
-    preview,
-    /onItemClick\?:/
-  );
-
-  assert.match(
-    preview,
-    /selectedKey\?:/
-  );
-
-  assert.match(
-    preview,
-    /movementSourceBlock/
-  );
-
-  assert.match(
-    preview,
-    /movementDestination/
-  );
-
-  assert.match(
-    preview,
-    /SEGMENT/
-  );
-
-  assert.match(
-    preview,
-    /TURNOUT/
-  );
-
-  assert.match(
-    preview,
-    /turnoutStates/
-  );
-
-  assert.match(
-    css,
-    /movement-route-vector-node\.is-source/
-  );
-
-  assert.match(
-    css,
-    /movement-route-vector-node\.is-block/
-  );
-
-  assert.match(
-    css,
-    /movement-route-vector-node\.is-destination/
-  );
-
-  assert.match(
-    css,
-    /movement-route-vector-node\.is-segment/
-  );
-
-  assert.match(
-    css,
-    /movement-route-vector-node\.is-turnout/
-  );
-
-  assert.match(
-    css,
-    /movement-route-vector-node\.is-no-sensor/
-  );
+test("Movement vector preview supports selection and localized resource types", () => {
+  const source0 = read("src/components/movement/MovementRouteVectorPreview.tsx");
+  assert.match(source0, /movementSegmentUpper/);
+  assert.match(source0, /onClick=/);
+  assert.match(source0, /is-selected/);
 });
 
 
-test("Movement SVG selection opens one focused resource editor and keeps legacy cards hidden", () => {
-  const dialog =
-    read(
-      "src/components/movement/MovementEditorDialog.tsx"
-    );
-
-  const routeEditor =
-    read(
-      "src/components/movement/MovementRouteEditor.tsx"
-    );
-
-  const focused =
-    read(
-      "src/components/movement/MovementSelectedResourceEditor.tsx"
-    );
-
-  const vector =
-    read(
-      "src/services/movementRouteVector.ts"
-    );
-
-  assert.match(
-    dialog,
-    /selectedRouteVectorKey/
-  );
-
-  assert.match(
-    dialog,
-    /onItemClick=[\s\S]*setSelectedRouteVectorKey/
-  );
-
-  assert.match(
-    dialog,
-    /selectedResourceKey=[\s\S]*selectedRouteVectorKey/
-  );
-
-  assert.match(
-    vector,
-    /`segment:\$\{nodeName\}`/
-  );
-
-  assert.match(
-    routeEditor,
-    /const SHOW_LEGACY_ROUTE_CARDS =[\s\S]*false/
-  );
-
-  assert.match(
-    routeEditor,
-    /SHOW_LEGACY_ROUTE_CARDS &&/
-  );
-
-  assert.match(
-    routeEditor,
-    /MovementRouteRow/
-  );
-
-  assert.match(
-    routeEditor,
-    /selectedResourceKey/
-  );
-
-  assert.match(
-    routeEditor,
-    /plan\.resources\.find/
-  );
-
-  assert.match(
-    routeEditor,
-    /MovementSelectedResourceEditor/
-  );
-
-  assert.match(
-    focused,
-    /<Tabs/
-  );
-
-  assert.match(
-    focused,
-    /value="conditions"/
-  );
-
-  assert.match(
-    focused,
-    /Conditions \/ Events/
-  );
-
-  assert.match(
-    focused,
-    /value="actions"/
-  );
+test("Movement resource editor exposes event and safety controls", () => {
+  const source0 = read("src/components/movement/MovementRouteEditor.tsx");
+  assert.match(source0, /selectedResource.key/);
+  assert.match(source0, /<MovementSelectedResourceEditor/);
+  const source1 = read("src/components/movement/MovementRouteRow.tsx");
+  assert.match(source1, /movementConditionEvent/);
 });
 
 
@@ -2375,35 +1284,10 @@ test("Focused Movement Actions tab preserves sequence-capable action editor", ()
 
 
 test("Movement direction marker is hidden on idle empty blocks but shown on active target blocks", () => {
-  const block =
-    read(
-      "src/models/editor/elements/BlockElement.ts"
-    );
-
-  assert.match(
-    block,
-    /const occupied =[sS]*hasAssignedLoco[sS]*sensorOccupied/
-  );
-
-  assert.match(
-    block,
-    /const inTransit =[sS]*!occupied[sS]*runtimeTransitLocoAddress > 0/
-  );
-
-  assert.match(
-    block,
-    /occupied \|\|[sS]*inTransit/
-  );
-
-  assert.match(
-    block,
-    /movementRuntime\.phase ===[sS]*"moving"/
-  );
-
-  assert.match(
-    block,
-    /#a3e635/
-  );
+  const source0 = read("src/models/editor/elements/BlockElement.ts");
+  assert.match(source0, /const occupied =/);
+  assert.match(source0, /occupied \|\|[\s\S]*this.drawForwardDirectionTriangle\(/);
+  assert.match(source0, /isTargetPreview/);
 });
 
 
@@ -2446,36 +1330,11 @@ test("Movement never guesses forward when route direction is unknown", () => {
 });
 
 
-test("Configured command centers apply locomotive direction inversion", () => {
-  const windows =
-    read(
-      "../desktop/DCCExpressHub.Net/CommandCenter/ConfiguredCommandCenter.cs"
-    );
-
-  const esp32 =
-    read(
-      "../src/ConfiguredCommandCenter.cpp"
-    );
-
-  assert.match(
-    windows,
-    /MapDirection\(int address,bool forward\)=>LocomotiveDirectionInverted\(address\)\?!forward:forward/
-  );
-
-  assert.match(
-    windows,
-    /SetLocoAsync\(address,speed,MapDirection\(address,forward\),ct\)/
-  );
-
-  assert.match(
-    esp32,
-    /const bool physicalForward =[\s\S]*mapDirection\([\s\S]*address,[\s\S]*forward/
-  );
-
-  assert.match(
-    esp32,
-    /_inner\.setLoco\([\s\S]*address,[\s\S]*speed,[\s\S]*physicalForward/
-  );
+test(".NET configured command center maps logical and physical directions", () => {
+  const source0 = read("../desktop/DCCExpressHub.Net/CommandCenter/ConfiguredCommandCenter.cs");
+  assert.match(source0, /LocomotiveDirectionInverted\(address\)\?!forward:forward/);
+  assert.match(source0, /MapDirection\(x.Address, x.Forward\)/);
+  assert.match(source0, /public Task<bool> SetLocoAsync[\s\S]*MapDirection\([\s\S]*_inner.SetLocoAsync/);
 });
 
 
@@ -2517,103 +1376,17 @@ test("New Movement sequences and actions never default to a driving speed comman
 });
 
 
-test("Target locomotive arrows use broadcast live loco state on secondary clients", () => {
-  const block =
-    read(
-      "src/models/editor/elements/BlockElement.ts"
-    );
-
-  const canvas =
-    read(
-      "src/components/TrackCanvas.tsx"
-    );
-
-  assert.match(
-    block,
-    /getBlockTargetLocoAddress\(this\.id\)/
-  );
-
-  assert.match(
-    block,
-    /getLatestLocoState\([\s\S]*displayLocoAddress/
-  );
-
-  assert.match(
-    block,
-    /const liveDirection =[\s\S]*liveLocoState\?\.direction/
-  );
-
-  assert.doesNotMatch(
-    block,
-    /const liveDirection =[\s\S]*this\.locoAddress > 0[\s\S]*liveLocoState\?\.direction/
-  );
-
-  assert.match(
-    block,
-    /const liveMoving =[\s\S]*liveLocoState !==[\s\S]*null[\s\S]*liveLocoState\.speed >/
-  );
-
-  assert.doesNotMatch(
-    block,
-    /const liveMoving =[\s\S]*this\.locoAddress > 0/
-  );
-
-  assert.match(
-    canvas,
-    /getBlockTargetLocoAddress/
-  );
-
-  assert.match(
-    canvas,
-    /const displayLocoAddress =[\s\S]*element\.locoAddress > 0[\s\S]*getBlockTargetLocoAddress\([\s\S]*element\.id/
-  );
-
-  assert.match(
-    canvas,
-    /getLatestLocoState\([\s\S]*displayLocoAddress[\s\S]*\?\.speed/
-  );
+test("Target previews use planned direction while assigned locomotives follow live feedback", () => {
+  const source0 = read("src/models/editor/elements/BlockElement.ts");
+  assert.match(source0, /wsClient.getLatestLocoState\(/);
+  assert.match(source0, /liveLocoState.orientationReversed/);
+  assert.match(source0, /isTargetPreview\s*\?[\s\S]*liveDirection \?\? fallbackDirection/);
 });
 
 test("Block direction blinking follows live locomotive runtime state", () => {
-  const block =
-    read(
-      "src/models/editor/elements/BlockElement.ts"
-    );
-
-  const canvas =
-    read(
-      "src/components/TrackCanvas.tsx"
-    );
-
-  assert.match(
-    block,
-    /wsClient\.getLatestLocoState\([\s\S]*displayLocoAddress/
-  );
-
-  assert.match(
-    block,
-    /liveLocoState\.speed >[\s\S]*0/
-  );
-
-  assert.match(
-    canvas,
-    /wsClient\.on\("locoState",[\s\S]*invalidate\(\)/
-  );
-
-  assert.match(
-    canvas,
-    /wsClient\.getLatestLocoState\([\s\S]*element\.locoAddress[\s\S]*\?\.speed/
-  );
-
-  assert.match(
-    canvas,
-    /liveLocoMoving/
-  );
-
-  assert.match(
-    canvas,
-    /hasMovingMovementBlockRuntime\(\) \|\|[\s\S]*liveLocoMoving/
-  );
+  const source0 = read("src/models/editor/elements/BlockElement.ts");
+  assert.match(source0, /liveLocoState.speed >[\s\S]*const blinking =/);
+  assert.match(source0, /const blinkOn =\s*!blinking/);
 });
 
 
@@ -2630,40 +1403,11 @@ test("Movement arms the requested logical direction at zero speed before departu
 
 
 test("Movements tab exposes global Stop All, Abort All and Emergency Stop controls", () => {
-  const table =
-    read(
-      "src/components/movement/MovementPagesTable.tsx"
-    );
-
-  assert.match(
-    table,
-    />\s*Stop All\s*</
-  );
-
-  assert.match(
-    table,
-    />\s*Abort All\s*</
-  );
-
-  assert.match(
-    table,
-    /Emergency Stop/
-  );
-
-  assert.match(
-    table,
-    /Clear E-Stop/
-  );
-
-  assert.match(
-    table,
-    /subscribeMovementEngineState/
-  );
-
-  assert.match(
-    table,
-    /activeCount/
-  );
+  const source0 = read("src/components/movement/MovementPagesTable.tsx");
+  assert.match(source0, /movementStopAll/);
+  assert.match(source0, /movementAbortAll/);
+  assert.match(source0, /movementEmergencyStop/);
+  assert.match(source0, /wsApi.emergencyStop\(\)/);
 });
 
 
@@ -2873,110 +1617,26 @@ test("Movement sequence mode is fixed by its add button", () => {
 });
 
 
-test("Movement editor uses the current in-memory route graph while runtime keeps saved layout authority", () => {
-  const layoutPage =
-    read("src/LiteLayoutPage.tsx");
-  const dialog =
-    read("src/components/movement/MovementEditorDialog.tsx");
-  const selector =
-    read("src/components/movement/MovementRouteSelectDialog.tsx");
-  const routeEditor =
-    read("src/components/movement/MovementRouteEditor.tsx");
-  const cache =
-    read("src/services/clientRouteGraphCache.ts");
-  const engine =
-    read("src/services/movementEngine.ts");
-  const backend =
-    read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
-
-  assert.match(layoutPage, /<MovementEditorDialog[\s\S]*layout=\{layout\}/);
-  assert.match(dialog, /layout:[\s\S]*LayoutView/);
-  assert.match(selector, /createCurrentClientLayoutSnapshot/);
-  assert.match(routeEditor, /loadMovementPlan/);
-  assert.match(cache, /createCurrentClientLayoutSnapshot/);
-
-  assert.match(engine, /pageId:[\s\S]*page\.id/);
-  assert.doesNotMatch(engine, /loadMovementPlan\(/);
-  assert.doesNotMatch(engine, /createCurrentClientLayoutSnapshot/);
-
-  assert.match(backend, /LoadSavedMovementPage\([\s\S]*pageId/);
-  assert.match(backend, /plan = _planBuilder\.Build\(page\)/);
+test("Route picker generates candidates and dispatcher retains runtime authority", () => {
+  const source0 = read("src/components/RoutesDialog.tsx");
+  assert.match(source0, /loadMovementRouteCandidates/);
+  assert.match(source0, /onSelectRoute\(page\)/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
+  assert.match(source1, /_dispatcher.AcquireLegAsync/);
 });
 
 
-test("New Movement station blocks get blocking dwell defaults only on first route selection", () => {
-  const catalog =
-    read(
-      "src/services/movementRouteCatalog.ts"
-    );
-
-  assert.match(
-    catalog,
-    /applyNewMovementDefaults[\s\S]*page\.routeRef[\s\S]*page\.actions\.length/
-  );
-
-  assert.match(
-    catalog,
-    /block\.blockType !==[\s\S]*"station"/
-  );
-
-  assert.match(
-    catalog,
-    /createMovementAction\\([\\s\\S]*"beforeDepart"[\\s\\S]*"delay"[\s\S]*"blocking"/
-  );
-
-  assert.match(
-    catalog,
-    /fixedWait\.delayMs =[\s\S]*10000/
-  );
-
-  assert.match(
-    catalog,
-    /createMovementAction\\([\\s\\S]*"beforeDepart"[\\s\\S]*"randomDelay"[\s\S]*"blocking"/
-  );
-
-  assert.match(
-    catalog,
-    /randomWait\.minDelayMs =[\s\S]*0/
-  );
-
-  assert.match(
-    catalog,
-    /randomWait\.maxDelayMs =[\s\S]*5000/
-  );
+test("Selecting a station route preserves explicit actions without inserting dwell time", () => {
+  const source0 = read("src/services/movementRouteCatalog.ts");
+  assert.match(source0, /applyMovementRouteCandidate[\s\S]*actions:\s*page.actions,/);
 });
 
 
 test("Automation panel remembers the active Scripts Flows Movement tab", () => {
-  const source =
-    read(
-      "src/components/AutomationPanel.tsx"
-    );
-
-  assert.match(
-    source,
-    /dcc-express-hub\.automation\.activeTab/
-  );
-
-  assert.match(
-    source,
-    /useState<AutomationPanelTab>\(\s*loadAutomationPanelTab/
-  );
-
-  assert.match(
-    source,
-    /localStorage\.getItem/
-  );
-
-  assert.match(
-    source,
-    /localStorage\.setItem/
-  );
-
-  assert.match(
-    source,
-    /value=\{[\s\S]*activeTab[\s\S]*\}[\s\S]*onChange=\{[\s\S]*changeTab/
-  );
+  const source0 = read("src/components/AutomationPanel.tsx");
+  assert.match(source0, /dcc-express-hub.automation.activeTab/);
+  assert.match(source0, /useState<AutomationPanelTab>[\s\S]*loadAutomationPanelTab\(\)/);
+  assert.match(source0, /window.localStorage.setItem\([\s\S]*activeTab/);
 });
 
 

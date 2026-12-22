@@ -1,3 +1,5 @@
+import { requireSingleDirection } from "@domain/railway/directionCount";
+import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import type {
   SerializedLayoutDto,
   SerializedLayoutElementDto,
@@ -286,6 +288,10 @@ function hash32(
   }
 
   return hash >>> 0;
+}
+
+function directionCount(layout: LayoutView): number {
+  return layout.getAllElements().filter(e => e.type === ELEMENT_TYPES.TRACK_DIRECTION).length;
 }
 
 export function computeClientTopologyFingerprint(
@@ -1172,7 +1178,7 @@ export function hydrateClientRouteGraphCache(
       rawLayout
     );
 
-  if (!persisted) {
+  if (!persisted || directionCount(layout) !== 1) {
     cache.delete(layout);
     return false;
   }
@@ -1275,6 +1281,7 @@ export function ensureClientRouteGraph(
     force?: boolean;
   } = {}
 ): ClientRouteGraphEnsureResult {
+  requireSingleDirection(directionCount(layout));
   const fingerprint =
     computeClientTopologyFingerprint(
       layout

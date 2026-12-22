@@ -31,6 +31,8 @@ export type TrackCanvasMutableRef<T> = {
 export type StopTrackCanvasInteractionContext = {
   canvas: HTMLCanvasElement;
   showBuildings: boolean;
+  showEconomyCards: boolean;
+  showLabels: boolean;
   layoutRef: TrackCanvasMutableRef<LayoutView>;
   dragRef: TrackCanvasMutableRef<DragState>;
   panRef: TrackCanvasMutableRef<PanState>;
@@ -48,7 +50,7 @@ export function stopTrackCanvasInteraction(
 ): void {
   const {
     canvas,
-    showBuildings,
+    showBuildings, showEconomyCards, showLabels,
     layoutRef,
     dragRef,
     panRef,
@@ -73,7 +75,7 @@ export function stopTrackCanvasInteraction(
         layoutRef.current,
         rect,
         selectionRef.current.additive,
-        showBuildings
+        showBuildings, showEconomyCards, showLabels
       );
 
       if (selected.length === 1) {

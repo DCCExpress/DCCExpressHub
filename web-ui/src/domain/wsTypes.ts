@@ -340,6 +340,8 @@ export type SafetyEmergencyExpectedBlock = {
   locoAddress: number;
   blockId: number;
   blockName: string;
+  sensorAddress?: number | null;
+  routeBlocks?: Array<{ blockId: number; blockName: string; sensorAddress: number | null }>;
 };
 
 export type SafetyEmergencyStopPayload = {
@@ -360,6 +362,11 @@ export type SafetyEmergencyStopPayload = {
 };
 
 export type MovementRuntimeStatePayload = {
+  plannedLegs?: Array<{
+    fromBlockId: number;
+    toBlockId: number;
+    turnoutStates: Array<{ address: number; closed: boolean }>;
+  }>;
   pageId: string;
   movementName: string;
   status: "idle" | "running" | "stopping" | "error";

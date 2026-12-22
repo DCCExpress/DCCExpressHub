@@ -58,7 +58,7 @@ export class TrackCrossingElement extends TrackElement {
     const dx = this.width / 5;
     for (const [index, [from, to]] of this.getNeighborPointPairs().entries()) {
       ctx.beginPath();
-      ctx.strokeStyle = this.getStateColor(this.routeConnectionIndices.includes(index));
+      ctx.strokeStyle = this.getConnectionColor(index);
       ctx.moveTo(
         this.centerX + (from.x - this.x) * (this.width / 2 - dx),
         this.centerY + (from.y - this.y) * (this.height / 2 - dx),

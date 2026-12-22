@@ -87,39 +87,3 @@ test(
     );
   }
 );
-
-test(
-  "firmware accepts blockId, locoId and locoAddress",
-  () => {
-    const source =
-      fs.readFileSync(
-        path.resolve(
-          ROOT,
-          "..",
-          "src",
-          "WsProtocol.cpp"
-        ),
-        "utf8"
-      );
-
-    assert.match(
-      source,
-      /"setBlock"/
-    );
-
-    assert.match(
-      source,
-      /data\["locoId"\]/
-    );
-
-    assert.match(
-      source,
-      /data\["locoAddress"\]/
-    );
-
-    assert.match(
-      source,
-      /invalid_block_assignment/
-    );
-  }
-);

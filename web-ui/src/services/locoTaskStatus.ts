@@ -3,6 +3,13 @@ import type {
   TrainDriverStatePayload,
 } from "@/domain/wsTypes";
 import type { MovementEngineState } from "./movementEngine";
+import type { TFunction } from "i18next";
+
+export function driverPauseMessage(driver: TrainDriverStatePayload, t: TFunction): string {
+  const sensor = driver.error?.match(/^resume_sensor:(\d+)$/)?.[1];
+  if (sensor) return t("ui.resumeSensorBlocked", { sensor });
+  return driver.error === "resume_blocked" ? t("ui.resumeAuthorityBlocked") : t("ui.driverPaused");
+}
 
 export type LiveMovementTask = { pageId: string; state: MovementEngineState };
 

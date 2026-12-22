@@ -46,7 +46,7 @@ import {
   IconUserShield,
   IconUpload,
   IconSeparator,
-  IconBrandGithub,
+  IconBook,
   IconGripHorizontal,
   IconBug,
   IconLockOpen,
@@ -125,6 +125,7 @@ import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
 import { IconDeviceGamepad2 } from "@tabler/icons-react";
 import { GamePanel, GamePicker, gamesTitle, useShunting } from "@/components/GamePanel";
+import { backupAccept } from "./domain/backupFile";
 import EconomyPanel from "@/components/CityPanel";
 import { cityText, profiles, cargos, cargoLabel, type BlockTransfer } from "@domain/cityEconomy";
 import { IndustryElement } from "./models/editor/elements/IndustryElement";
@@ -2277,7 +2278,7 @@ export default function LiteLayoutPage({
       <input
         ref={importFileRef}
         type="file"
-        accept=".zip,application/zip,.json,application/json"
+        accept={backupAccept(navigator.userAgent)}
         hidden
         onChange={event => {
           const file = event.currentTarget.files?.[0];
@@ -2376,15 +2377,15 @@ export default function LiteLayoutPage({
             <ActionIcon color="teal" variant="light" loading={saving} onClick={() => void saveLayout()} aria-label={i18next.t("ui.saveLayout")} title={i18next.t("ui.save2")}>
               <IconDeviceFloppy size={19} />
             </ActionIcon>
-            <ActionIcon color="blue" variant="light" onClick={exportLayout} aria-label={i18next.t("ui.exportLayout")} title={i18next.t("ui.exportLayoutJson")}>
+            <ActionIcon color="blue" variant="light" onClick={exportLayout} aria-label={i18next.t("ui.exportBackup")} title={i18next.t("ui.exportBackup")}>
               <IconDownload size={19} />
             </ActionIcon>
             <ActionIcon
               color="cyan"
               variant="light"
               onClick={() => importFileRef.current?.click()}
-              aria-label={i18next.t("ui.importProject")}
-              title={i18next.t("ui.importProjectJson")}
+              aria-label={i18next.t("ui.importBackup")}
+              title={i18next.t("ui.importBackup")}
             >
               <IconUpload size={19} />
             </ActionIcon>
@@ -2446,15 +2447,15 @@ export default function LiteLayoutPage({
             </Button>
             <Button
               component="a"
-              href="https://github.com/DCCExpress/DCCExpressHub"
+              href={`https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=${i18next.resolvedLanguage ?? "en"}`}
               target="_blank"
               rel="noopener noreferrer"
               size="xs"
               variant="light"
               color="blue"
-              leftSection={<IconBrandGithub size={16} />}
-              title="GITHUB"
-            > GITHUB </Button>
+              leftSection={<IconBook size={16} />}
+              title={i18next.t("ui.documentation")}
+            >{i18next.t("ui.documentation")}</Button>
             <ActionIcon size="lg" aria-expanded={!locoPanelCollapsed} variant={locoPanelCollapsed ? "light" : "filled"} onClick={() => setLocoPanelCollapsed(value => !value)} title={i18next.t("ui.toggleLocomotivePanel")} aria-label={i18next.t("ui.toggleLocomotivePanel")}>
               <IconLayoutSidebar size={18} />
             </ActionIcon>

@@ -28,90 +28,6 @@ function read(relativePath) {
   );
 }
 
-test("ESP32 DCC-EX uses one paced FIFO TX path for normal commands", () => {
-  const header =
-    read(
-      "src/DccExBridge.h"
-    );
-
-  const source =
-    read(
-      "src/DccExBridge.cpp"
-    );
-
-  assert.match(
-    header,
-    /_commandIntervalMs\s*=\s*25/
-  );
-
-  assert.match(
-    header,
-    /MAX_TX_QUEUE_DEPTH\s*=\s*128/
-  );
-
-  assert.match(
-    source,
-    /bool DccExBridge::sendCommand\([\s\S]*enqueueCommand\([\s\S]*false\)/
-  );
-
-  assert.match(
-    source,
-    /void DccExBridge::processTxQueue\(\)/
-  );
-
-  assert.match(
-    source,
-    /_nextCommandTxAt[\s\S]*_commandIntervalMs/
-  );
-
-  assert.match(
-    source,
-    /void DccExBridge::loop\(\)[\s\S]*processTxQueue\(\)/
-  );
-
-  assert.match(
-    source,
-    /clearTxQueue\(\)[\s\S]*resetHeartbeatState\(\)/
-  );
-});
-
-test("ESP32 DCC-EX ESTOP has a priority lane and blocks stale loco motion", () => {
-  const bridge =
-    read(
-      "src/DccExBridge.cpp"
-    );
-
-  const compiled =
-    read(
-      "src/CompiledCommandCenter.h"
-    );
-
-  assert.match(
-    bridge,
-    /_priorityTxQueue/
-  );
-
-  assert.match(
-    bridge,
-    /if \(priority\)[\s\S]*_txQueue\.erase[\s\S]*"<t "/
-  );
-
-  assert.match(
-    bridge,
-    /command\.startsWith\([\s\S]*"<t "[\s\S]*!_priorityTxQueue\.empty\(\)/
-  );
-
-  assert.match(
-    compiled,
-    /sendPriorityCommand\([\s\S]*"<!P>"/
-  );
-
-  assert.match(
-    compiled,
-    /sendPriorityCommand\([\s\S]*"<!>"[\s\S]*sendPriorityCommand\([\s\S]*"<!R>"/
-  );
-});
-
 test(".NET DCC-EX normal TX waits for actual worker write completion", () => {
   const source =
     read(
@@ -197,16 +113,6 @@ test(".NET DCC-EX ESTOP bypasses pacing and closes the motion race", () => {
 });
 
 test("DCC-EX command interval is persisted and editable with a 25 ms default", () => {
-  const espConfig =
-    read(
-      "src/HubConfigStore.cpp"
-    );
-
-  const espApi =
-    read(
-      "src/ApiServer.cpp"
-    );
-
   const netConfig =
     read(
       "desktop/DCCExpressHub.Net/Web/CommandCenterConfigStore.cs"
@@ -221,16 +127,6 @@ test("DCC-EX command interval is persisted and editable with a 25 ms default", (
     read(
       "web-ui/src/components/CommandCenterSettingsDialog.tsx"
     );
-
-  assert.match(
-    espConfig,
-    /"csbTxMs"[\s\S]*25/
-  );
-
-  assert.match(
-    espApi,
-    /"commandIntervalMs"/
-  );
 
   assert.match(
     netConfig,
@@ -255,32 +151,5 @@ test("DCC-EX command interval is persisted and editable with a 25 ms default", (
   assert.match(
     ui,
     /Emergency stop bypasses this delay/
-  );
-});
-
-test("generic command-center pacing hooks stay optional so Z21 is not forced through DCC-EX TX policy", () => {
-  const contract =
-    read(
-      "src/ICommandCenter.h"
-    );
-
-  const z21 =
-    read(
-      "src/Z21CommandCenter.h"
-    );
-
-  assert.match(
-    contract,
-    /virtual void setCommandIntervalMs\([\s\S]*\(void\)intervalMs/
-  );
-
-  assert.match(
-    contract,
-    /virtual uint16_t commandIntervalMs\(\) const \{[\s\S]*return 0/
-  );
-
-  assert.doesNotMatch(
-    z21,
-    /commandIntervalMs|setCommandIntervalMs/
   );
 });

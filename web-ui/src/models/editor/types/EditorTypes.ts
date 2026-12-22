@@ -51,6 +51,8 @@ export interface DrawOptions {
   showBlockNames?: boolean;
   showOrientation?: boolean;
   showBuildings?: boolean;
+  showLabels?: boolean;
+  showEconomyCards?: boolean;
   selected?: boolean;
   hovered?: boolean;
   ghost?: boolean;

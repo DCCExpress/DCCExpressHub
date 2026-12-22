@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Badge, Button, Group, Stack, Text } from "@mantine/core";
+import { Alert, Badge, Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
@@ -53,6 +53,48 @@ function formatBlockLabel(
   return trimmed;
 }
 
+export function ReedTripDetails({ trip }: { trip: SafetyEmergencyStopPayload }) {
+  const { t } = useTranslation();
+  const label = (name: string, id: number, sensor?: number | null) =>
+    formatBlockLabel(name, id) + (sensor ? " · #" + sensor : "");
+  return <>
+    <Group justify="space-between">
+      <Text size="sm" fw={600}>{t("ui.reedDetected")}</Text>
+      <Badge color="red" size="lg">{label(trip.blockName, trip.blockId, trip.sensorAddress)}</Badge>
+    </Group>
+    {!trip.expectedBlocks.length && <>
+      <DetailRow label={t("ui.affectedMovements")} value={trip.movementNames.join(", ") || "—"}/>
+      <DetailRow label={t("ui.activeLocomotives")} value={trip.activeLocoAddresses.map(address => "#" + address).join(", ") || "—"}/>
+    </>}
+    {trip.expectedBlocks.map((expected, i) => (
+      <Paper key={i} withBorder radius="md" p="sm">
+        <Stack gap="xs">
+          <Text size="sm" fw={600}>{expected.movementName} · {t("ui.reedLoco", { address: expected.locoAddress })}</Text>
+          <Group justify="space-between">
+            <Text size="sm">{t("ui.reedNext")}</Text>
+            <Badge color="teal" size="lg" variant="light">{label(expected.blockName, expected.blockId, expected.sensorAddress)}</Badge>
+          </Group>
+          {!!expected.routeBlocks?.length && <>
+            <Text size="xs" c="dimmed">{t("ui.reedPath")}</Text>
+            <Group gap={5}>
+              {expected.routeBlocks.map((block, index) => (
+                <Group key={index} gap={5} wrap="nowrap">
+                  {index > 0 && <Text c="dimmed" size="xs">→</Text>}
+                  <Text size="sm" fw={600} c={block.blockId === expected.blockId ? "teal" :
+                    block.blockId === trip.blockId ? "red" : "var(--mantine-color-text)"}>
+                    {label(block.blockName, block.blockId, block.sensorAddress)}
+                  </Text>
+                </Group>
+              ))}
+            </Group>
+          </>}
+        </Stack>
+      </Paper>
+    ))}
+    <Text size="sm">{t(trip.expectedBlocks.length ? "ui.reedCheck" : "ui.reedNoTargetHint")}</Text>
+  </>;
+}
+
 export default function SafetyEmergencyStopDialog() {
   useTranslation();
 
@@ -76,11 +118,12 @@ export default function SafetyEmergencyStopDialog() {
     []
   );
 
+  const showReedPath = trip?.code === "unexpected_reed_sensor";
   const reasonLabel =
     trip?.code === "target_occupancy_mismatch"
       ? i18next.t("ui.safetyTargetOccupancyMismatch")
       : trip?.code === "unexpected_reed_sensor"
-        ? i18next.t("ui.safetyUnexpectedReedSensor")
+        ? i18next.t(trip.expectedBlocks.length ? "ui.reedOutOfOrder" : "ui.reedNoTarget")
         : trip?.code === "ambiguous_reed_sensor"
           ? i18next.t("ui.safetyAmbiguousReedSensor")
           : i18next.t("ui.safetyUnknownOccupancy");
@@ -97,7 +140,7 @@ export default function SafetyEmergencyStopDialog() {
       title={i18next.t(
         "ui.safetyEmergencyStopTitle"
       )}
-      size="md"
+      size={showReedPath ? "lg" : "md"}
       centered
       draggable
       closeOnClickOutside={false}
@@ -118,96 +161,99 @@ export default function SafetyEmergencyStopDialog() {
             {reasonLabel}
           </Alert>
 
-          <DetailRow
-            label={i18next.t(
-              "ui.safetyReason"
-            )}
-            value={trip.reason}
-          />
-
-          <DetailRow
-            label={i18next.t(
-              "ui.safetyExpectedBlocks"
-            )}
-            value={
-              trip.expectedBlocks.length > 0
-                ? trip.expectedBlocks
-                    .map(expected =>
-                      `${expected.movementName}: #${expected.locoAddress} → ${formatBlockLabel(
-                        expected.blockName,
-                        expected.blockId
-                      )}`
-                    )
-                    .join(", ")
-                : "—"
-            }
-          />
-
-          <DetailRow
-            label={i18next.t(
-              "ui.safetyDetectedBlock"
-            )}
-            value={
-              formatBlockLabel(
-                trip.blockName,
-                trip.blockId
-              )
-            }
-          />
-
-          <DetailRow
-            label={i18next.t(
-              "ui.safetySensor"
-            )}
-            value={
-              `#${trip.sensorAddress}`
-            }
-          />
-
-          {trip.expectedLocoAddress !==
-            null && (
+          {showReedPath ? <ReedTripDetails trip={trip}/> : <>
             <DetailRow
               label={i18next.t(
-                "ui.expectedLocomotive"
+                "ui.safetyReason"
+              )}
+              value={trip.reason}
+            />
+
+            <DetailRow
+              label={i18next.t(
+                "ui.safetyExpectedBlocks"
               )}
               value={
-                `#${trip.expectedLocoAddress}`
+                trip.expectedBlocks.length > 0
+                  ? trip.expectedBlocks
+                      .map(expected =>
+                        `${expected.movementName}: #${expected.locoAddress} → ${formatBlockLabel(
+                          expected.blockName,
+                          expected.blockId
+                        )}`
+                      )
+                      .join(", ")
+                  : "—"
               }
             />
-          )}
 
-          <DetailRow
-            label={i18next.t(
-              "ui.activeLocomotives"
+            <DetailRow
+              label={i18next.t(
+                "ui.safetyDetectedBlock"
+              )}
+              value={
+                formatBlockLabel(
+                  trip.blockName,
+                  trip.blockId
+                )
+              }
+            />
+
+            <DetailRow
+              label={i18next.t(
+                "ui.safetySensor"
+              )}
+              value={
+                `#${trip.sensorAddress}`
+              }
+            />
+
+            {trip.expectedLocoAddress !==
+              null && (
+              <DetailRow
+                label={i18next.t(
+                  "ui.expectedLocomotive"
+                )}
+                value={
+                  `#${trip.expectedLocoAddress}`
+                }
+              />
             )}
-            value={
-              trip
-                .activeLocoAddresses
-                .length > 0
-                ? trip
-                    .activeLocoAddresses
-                    .map(
-                      address =>
-                        `#${address}`
+
+            <DetailRow
+              label={i18next.t(
+                "ui.activeLocomotives"
+              )}
+              value={
+                trip
+                  .activeLocoAddresses
+                  .length > 0
+                  ? trip
+                      .activeLocoAddresses
+                      .map(
+                        address =>
+                          `#${address}`
+                      )
+                      .join(", ")
+                  : "—"
+              }
+            />
+
+            <DetailRow
+              label={i18next.t(
+                "ui.affectedMovements"
+              )}
+              value={
+                trip.movementNames.length >
+                  0
+                  ? trip.movementNames.join(
+                      ", "
                     )
-                    .join(", ")
-                : "—"
-            }
-          />
+                  : "—"
+              }
+            />
 
-          <DetailRow
-            label={i18next.t(
-              "ui.affectedMovements"
-            )}
-            value={
-              trip.movementNames.length >
-                0
-                ? trip.movementNames.join(
-                    ", "
-                  )
-                : "—"
-            }
-          />
+          </>}
 
           <Group
             justify="space-between"

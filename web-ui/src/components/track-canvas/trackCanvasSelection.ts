@@ -30,6 +30,7 @@ export function getAllLayoutElements(layout: LayoutView): BaseElement[] {
     ...layout.signals.elements,
     ...layout.blocks.elements,
     ...layout.buildings.elements,
+    ...layout.labels.elements,
     ...layout.buttons.elements,
   ];
 }
@@ -38,8 +39,13 @@ export function applySelectionRect(
   layout: LayoutView,
   rect: SelectionRect,
   additive = false,
-  showBuildings = true
+  showBuildings = true,
+  showEconomyCards = true,
+  showLabels = true
 ): BaseElement[] {
+  const visible = (element: BaseElement, layerId: string) =>
+    layerId === "labels" ? showLabels :
+    element.type === "industry" ? showEconomyCards : showBuildings || layerId !== "buildings";
   const normalized = normalizeSelectionRect(rect);
   const all = getAllLayoutElements(layout);
 
@@ -49,7 +55,7 @@ export function applySelectionRect(
 
   const selected = all.filter(element => {
     const layer = layout.findLayerOfElement(element);
-    if (!layer?.visible || !element.visible || (!showBuildings && layer.id === "buildings")) return false;
+    if (!layer?.visible || !element.visible || !visible(element, layer.id)) return false;
     const bounds = element.getBounds();
     const left = bounds.x;
     const right = bounds.x + bounds.width - 1;
@@ -69,6 +75,6 @@ export function applySelectionRect(
   return all.filter(element => {
     const layer = layout.findLayerOfElement(element);
     return element.selected && element.visible && layer?.visible === true &&
-      (showBuildings || layer.id !== "buildings");
+      visible(element, layer.id);
   });
 }

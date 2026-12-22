@@ -18,6 +18,8 @@ export const TrackColors = {
   free: "#e6e6e6",
   selected: "yellow",
   route: "yellow",
+  reservedRoute: "#00FF00",
+  plannedRoute: "#008000",
   occupied: "red",
   routeOccupied: "#ff3333",
   busy: "orange",
@@ -86,6 +88,8 @@ export abstract class TrackElement extends BaseElement {
 
   /** Runtime indices of the traversed connection pairs (crossing lines). */
   routeConnectionIndices: number[] = [];
+  reservedConnectionIndices: number[] = [];
+  plannedConnectionIndices: number[] = [];
 
   travelDirection: TravelDirection = "unknown";
 
@@ -131,16 +135,24 @@ export abstract class TrackElement extends BaseElement {
     );
   }
 
-  getStateColor(isRoute = this.isRoute): string {
+  getConnectionColor(index: number): string {
+    return this.getStateColor(this.routeConnectionIndices.includes(index),
+      this.reservedConnectionIndices.includes(index), this.plannedConnectionIndices.includes(index));
+  }
+
+  getStateColor(isRoute = this.isRoute, reserved = this.reservedConnectionIndices.length > 0,
+    planned = this.plannedConnectionIndices.length > 0): string {
     const occupied = this.isTrackOccupied();
 
     /**
      * Visual priority:
      *
-     * route + occupied -> orange-red
+     * route + occupied -> red
      * occupied         -> red
      * transit          -> transit red
-     * busy/reserved    -> orange
+     * busy             -> orange
+     * dispatcher       -> lime
+     * movement plan    -> green
      * route            -> yellow (also when the sensor is UNKNOWN)
      * unknown sensor   -> graphite gray (when no route is highlighted)
      * selected         -> yellow
@@ -167,9 +179,9 @@ export abstract class TrackElement extends BaseElement {
     // A route highlight describes the configured physical path, not sensor
     // availability. Keep it visible even when occupancy feedback is UNKNOWN.
     // Train safety still sees and handles the underlying UNKNOWN sensor state.
-    if (isRoute) {
-      return TrackColors.route;
-    }
+    if (isRoute && reserved) return TrackColors.reservedRoute;
+    if (planned) return TrackColors.plannedRoute;
+    if (isRoute) return TrackColors.route;
 
     if (this.hasOccupancySensor && this.isSensorAddressUnknown(this.address)) {
       return TrackColors.unknown;

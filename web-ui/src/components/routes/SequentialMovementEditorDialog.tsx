@@ -1,122 +1,153 @@
-import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
-import { ActionIcon, Alert, Button, Group, NumberInput, ScrollArea, Select,
-  Stack, Switch, Table, Text, TextInput } from "@mantine/core";
-import { IconAlertTriangle, IconPlus, IconTrash, IconRepeat } from "@tabler/icons-react";
+import RouteDirectionBadge from "@/components/routes/RouteDirectionBadge";
+import { useRef, useState } from "react";
+import { ActionIcon, Alert, Badge, Button, Group, NumberInput, Paper, ScrollArea,
+  Select, Stack, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { IconArrowRight, IconEdit,
+  IconPlus, IconRoute, IconTrash } from "@tabler/icons-react";
 import AppModal from "@/components/common/AppModal";
+import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import { useMovementTranslation } from "@/components/movement/movementI18n";
-import type { SequentialMovementDefinition, SequentialMovementStep, SequentialWaitMode } from "@/domain/movement";
+import type { MovementDocument, SequentialMovementDefinition as Sequence, SequentialMovementStep as Step } from "@/domain/movement";
+import type { LayoutView } from "@/models/editor/core/LayoutView";
+import type { PersistedRouteTableEntry } from "@/services/clientRouteGraphCache";
+import SelectMovementRouteDialog from "./SelectMovementRouteDialog";
+import { removeLast, selectLeg } from "./sequenceRouteRows";
 
-type BlockOption = { value: string; label: string };
 type Props = {
-  draft: SequentialMovementDefinition | null;
+  draft: Sequence | null;
   busy: boolean;
   error: string | null;
-  routeTableReady: boolean;
   validationIssue: string | null;
-  blocks: BlockOption[];
-  availableBlocks: (index: number) => BlockOption[];
-  onModify: (patch: Partial<SequentialMovementDefinition>) => void;
-  onChangeStep: (index: number, patch: Partial<SequentialMovementStep>) => void;
-  onRemoveStep: (index: number) => void;
-  onAddStep: () => void;
-  onAddRestart: () => void;
-  onRemoveRestart: () => void;
+  layout: LayoutView;
+  movements: MovementDocument;
+  table: PersistedRouteTableEntry[];
+  blockName: (id: number) => string;
+  onChange: (draft: Sequence) => void;
   onClose: () => void;
   onSave: () => void;
 };
 
-/** New/Edit editor opened by the Sequential Movement collection. */
+function Wait({ step, start, final, update }: {
+  step: Step; start?: boolean; final?: boolean; update: (patch: Partial<Step>) => void;
+}) {
+  const mt = useMovementTranslation();
+  const number = (field: "waitSeconds" | "minSeconds" | "maxSeconds", label: string) =>
+    <NumberInput w={87} size="xs" min={0} max={86400} allowDecimal={false} suffix=" s"
+      aria-label={label} value={step[field]} clampBehavior="strict"
+      onChange={value => update({ [field]: Number(value) || 0 })}/>;
+  return <Group gap={6}>
+    <Select size="xs" w={140} allowDeselect={false} value={step.waitMode}
+      aria-label={mt(start ? "sequenceDeparture" : "sequenceArrival")}
+      data={[
+        ...(!final || step.waitMode === "pass" ? [{ value: "pass", label: mt(start ? "sequenceNow" : final ? "sequenceStop" : "sequencePass") }] : []),
+        { value: "fixed", label: mt("sequenceFixed") },
+        { value: "random", label: mt("sequenceRandom") },
+      ]} onChange={value => update({ waitMode: value as Step["waitMode"] })}/>
+    {step.waitMode === "fixed" && number("waitSeconds", mt("sequenceFixed"))}
+    {step.waitMode === "random" && <>{number("minSeconds", mt("sequenceMin"))}–{number("maxSeconds", mt("sequenceMax"))}</>}
+  </Group>;
+}
+
 export default function SequentialMovementEditorDialog({
-  draft, busy, error, routeTableReady, validationIssue, blocks, availableBlocks,
-  onModify, onChangeStep, onRemoveStep, onAddStep, onAddRestart, onRemoveRestart, onClose, onSave,
+  draft, busy, error, validationIssue, layout, movements, table, blockName, onChange, onClose, onSave,
 }: Props) {
   const mt = useMovementTranslation();
-  return (
-    <AppModal opened={draft !== null} onClose={() => { if (!busy) onClose(); }} title="Sequential Movement Editor"
+  const viewport = useRef<HTMLDivElement>(null);
+  const [picker, setPicker] = useState<"add" | "replace" | null>(null);
+  if (!draft) return null;
+  const { steps, segments } = draft;
+  const origin = steps[0];
+  const last = segments.at(-1);
+  const lock = picker === "replace" ? (segments.length > 1 ? last?.routeRef.fromBlockId : undefined)
+    : last?.routeRef.toBlockId;
+  const closed = !!last && origin?.blockId === last.routeRef.toBlockId;
+  const patch = (change: Partial<Sequence>) => onChange({ ...draft, ...change });
+  const update = (index: number, change: Partial<Step>) =>
+    patch({ steps: steps.map((step, i) => i === index ? { ...step, ...change } : step) });
+  const issue = error || (!table.length ? mt("sequenceRefreshRoutes") : validationIssue);
+  const action = (label: string, icon: React.ReactNode, click: () => void, color = "blue") =>
+    <Tooltip label={label}><ActionIcon aria-label={label} color={color} variant="light" onClick={click}>{icon}</ActionIcon></Tooltip>;
+  return <>
+    <AppModal opened closeOnEscape={!picker} onClose={() => { if (!busy && !picker) onClose(); }} title={mt("sequenceTitle")}
       size="min(1050px, 96vw)" draggable centered
-      styles={{
-        content: {
-          height: "min(720px, calc(100dvh - 32px))",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        },
-        body: {
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        },
-      }}>
-      {draft && <Stack gap="sm" style={{ flex: 1, minHeight: 0, width: "100%" }}>
-        <Group grow>
-          <TextInput label="Name" value={draft.name} onChange={e => onModify({ name: e.currentTarget.value })}/>
-          <Switch label="Enabled" checked={draft.enabled} onChange={e => onModify({ enabled: e.currentTarget.checked })}/>
-        </Group>
-        <CruisingSpeedInfo />
-        <Text size="xs" c="dimmed">Direction = departure from this block. The next block list comes from the saved route graph. The final block always stops.</Text>
-        {validationIssue && <Alert color="orange" variant="light" title="Sequence needs attention" icon={<IconAlertTriangle size={17}/>}>
-          <Text size="sm">{validationIssue}</Text>
-        </Alert>}
-        {!routeTableReady &&
-          <Text size="xs" c="orange">Route topology is missing. Generate and save the route graph to enable block filtering.</Text>}
-        {error && <Alert color="red" variant="light" title="Sequence error" icon={<IconAlertTriangle size={17}/>}>
-          <Text size="sm">{error}</Text>
-        </Alert>}
-        <ScrollArea type="always" style={{ flex: 1, minHeight: 0, width: "100%" }}>
-          <Table striped withTableBorder stickyHeader stickyHeaderOffset={0} miw={820}>
-            <Table.Thead><Table.Tr>
-              <Table.Th>#</Table.Th><Table.Th>Block</Table.Th><Table.Th>Depart</Table.Th><Table.Th>Stop / wait</Table.Th><Table.Th>Fixed (s)</Table.Th><Table.Th>Min (s)</Table.Th><Table.Th>Max (s)</Table.Th><Table.Th/>
-            </Table.Tr></Table.Thead>
-            <Table.Tbody>
-              {draft.steps.map((step, index) => <Table.Tr key={index}>
-                <Table.Td>{index + 1}</Table.Td>
-                <Table.Td><Select size="xs" searchable w={150}
-                  placeholder={index === 0 ? "Start block" : "Reachable block"}
-                  nothingFoundMessage="No reachable blocks in this direction"
-                  data={index === 0 ? blocks : availableBlocks(index)}
-                  value={step.blockId ? String(step.blockId) : null}
-                  onChange={value => onChangeStep(index, { blockId: Number(value) || 0 })}/></Table.Td>
-                <Table.Td><Select size="xs" w={108} allowDeselect={false} data={[{value:"forward",label:"Forward"},{value:"reverse",label:"Reverse"}]}
-                  value={step.direction} onChange={v => onChangeStep(index,{ direction: v === "reverse" ? "reverse" : "forward" })}/></Table.Td>
-                <Table.Td><Select size="xs" w={112} allowDeselect={false}
-                  data={[{value:"pass",label:"Pass"},{value:"fixed",label:"Fixed wait"},{value:"random",label:"Random wait"}]}
-                  value={step.waitMode} onChange={v => onChangeStep(index,{waitMode: (v ?? "pass") as SequentialWaitMode})}/></Table.Td>
-                <Table.Td><NumberInput size="xs" w={75} min={0} max={86400} disabled={step.waitMode !== "fixed"}
-                  value={step.waitSeconds} onChange={v => onChangeStep(index,{waitSeconds:Math.max(0,Math.min(86400,Number(v)||0))})}/></Table.Td>
-                <Table.Td><NumberInput size="xs" w={75} min={0} max={86400} disabled={step.waitMode !== "random"}
-                  value={step.minSeconds} onChange={v => onChangeStep(index,{minSeconds:Math.max(0,Math.min(86400,Number(v)||0))})}/></Table.Td>
-                <Table.Td><NumberInput size="xs" w={75} min={0} max={86400} disabled={step.waitMode !== "random"}
-                  value={step.maxSeconds} onChange={v => onChangeStep(index,{maxSeconds:Math.max(0,Math.min(86400,Number(v)||0))})}/></Table.Td>
-                <Table.Td><Group gap={2} wrap="nowrap">
-                  <ActionIcon size="sm" variant="subtle" color="red" disabled={draft.steps.length<=2}
-                    onClick={() => onRemoveStep(index)}><IconTrash size={15}/></ActionIcon>
-                </Group></Table.Td>
-              </Table.Tr>)}
-              {draft.repeat && <Table.Tr>
-                <Table.Td>{draft.steps.length + 1}</Table.Td>
-                <Table.Td colSpan={6}><Group gap={6} wrap="nowrap"><IconRepeat size={15} stroke={2.5}/><Text fw={600} c="teal">Restart Sequence · return to step 1</Text></Group></Table.Td>
-                <Table.Td><ActionIcon size="sm" variant="subtle" color="red" onClick={onRemoveRestart} aria-label="Remove Restart Sequence"><IconTrash size={15}/></ActionIcon></Table.Td>
-              </Table.Tr>}
-            </Table.Tbody>
-          </Table>
+      styles={{ content: { height: "min(730px, 94dvh)", display: "flex", flexDirection: "column", overflow: "hidden" },
+        body: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } }}>
+      <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
+        <ScrollArea viewportRef={viewport} style={{ flex: 1, minHeight: 0 }} offsetScrollbars>
+          <Stack gap="sm">
+            <Group align="end">
+              <TextInput style={{ flex: 1 }} label={mt("name")} value={draft.name}
+                onChange={e => patch({ name: e.currentTarget.value })}/>
+              <Switch mb={8} label={mt("enabled")} checked={draft.enabled}
+                onChange={e => patch({ enabled: e.currentTarget.checked })}/>
+            </Group>
+            <CruisingSpeedInfo details={mt("sequencePathHelp")} />
+            {origin && <Paper withBorder p="sm" radius="md">
+              <Group justify="space-between">
+                <Group gap="xs"><Badge variant="light">{mt("sequenceDeparture")}</Badge>
+                  <Text fw={600}>{blockName(origin.blockId)}</Text></Group>
+                <Wait step={origin} start update={change => update(0, change)}/>
+              </Group>
+            </Paper>}
+            {!last && <Stack align="center" py="xl" gap="xs">
+              <IconRoute size={38} color="var(--mantine-color-blue-5)"/>
+              <Text fw={600}>{mt("sequenceFirst")}</Text>
+            </Stack>}
+            {segments.map(({ routeRef: ref, endStepIndex: end }, index) => {
+              const final = index === segments.length - 1;
+              const step = steps[end];
+              return <Paper key={index} withBorder radius="md" p="sm">
+                <Group justify="space-between" gap="xs">
+                  <Group gap="xs">
+                    <Badge circle variant="filled">{index + 1}</Badge>
+                    <Text fw={700}>{blockName(ref.fromBlockId)}</Text><IconArrowRight size={17}/>
+                    <Text fw={700}>{blockName(ref.toBlockId)}</Text>
+                    <RouteDirectionBadge direction={ref.direction} />
+                  </Group>
+                  {final && <Group gap={6}>
+                    {action(mt("edit"), <IconEdit size={16}/>, () => setPicker("replace"), "violet")}
+                    {action(mt("sequenceRemove"), <IconTrash size={16}/>, () => onChange(removeLast(draft)), "red")}
+                  </Group>}
+                </Group>
+                <Text size="sm" c="dimmed" mt={4} style={{ overflowWrap: "anywhere" }}>
+                  {mt("path")} · {[ref.fromBlockId, ...ref.viaBlockIds, ref.toBlockId].map(blockName).join(" → ")}
+                </Text>
+                {step && <Group mt="xs" justify="space-between" gap="xs">
+                  <Text size="sm" c="dimmed">{mt("sequenceArrival")} · {blockName(ref.toBlockId)}</Text>
+                  <Wait step={step} final={final} update={change => update(end, change)}/>
+                </Group>}
+              </Paper>;
+            })}
+          </Stack>
         </ScrollArea>
-        <Group justify="space-between" style={{ flexShrink: 0 }}>
-          <Group gap="xs" wrap="nowrap">
-          <Button size="xs" variant="light" leftSection={<IconPlus size={14}/>}
-            disabled={draft.steps.length >= 64 || draft.repeat === true}
-            onClick={onAddStep}>Add block</Button>
-          <Button size="xs" variant="light" color="teal" leftSection={<IconPlus size={14}/>}
-            disabled={draft.repeat === true || draft.steps.length < 2 ||
-              !draft.steps[0]?.blockId ||
-              draft.steps[0].blockId !== draft.steps[draft.steps.length - 1]?.blockId}
-            onClick={onAddRestart}>Restart Sequence</Button>
+        {issue && <Alert color="orange" py="xs" role="alert" mah={96} style={{ overflowY: "auto" }}>{issue}</Alert>}
+        <Group justify="space-between" gap="xs">
+          <Group gap="xs">
+            <Button size="xs" leftSection={<IconPlus size={15}/>} variant="light"
+              disabled={steps.length >= 64 || !!draft.repeat || !table.length || busy}
+              onClick={() => setPicker("add")}>{mt("sequenceAdd")}</Button>
+            <Switch size="xs" color="teal" label={mt("sequenceRepeat")} disabled={!closed && !draft.repeat}
+              checked={!!draft.repeat} onChange={e => patch({ repeat: e.currentTarget.checked })}/>
           </Group>
-          <Group><Button variant="default" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} disabled={Boolean(validationIssue)} onClick={onSave}>Save sequence</Button></Group>
+          <Group gap="xs">
+            <Button variant="default" disabled={busy} onClick={onClose}>{mt("cancel")}</Button>
+            <Button loading={busy} disabled={!last || !draft.name.trim() || !!validationIssue || !table.length}
+              onClick={onSave}>{mt("movementSave")}</Button>
+          </Group>
         </Group>
-      </Stack>}
+      </Stack>
     </AppModal>
-  );
+    {picker && <SelectMovementRouteDialog opened layout={layout} movements={movements} editingMovementId={null}
+      onMovementsChange={() => {}} onClose={() => setPicker(null)}
+      sequenceFrom={lock ? { id: lock, name: blockName(lock) } : null}
+      onSelectRoute={page => {
+        if (!page.routeRef || (lock && page.routeRef.fromBlockId !== lock)) return;
+        onChange(selectLeg(draft, page.routeRef, picker === "replace"));
+        setPicker(null);
+        requestAnimationFrame(() => {
+          const el = viewport.current;
+          if (el) el.scrollTop = el.scrollHeight;
+        });
+      }}/>}
+  </>;
 }

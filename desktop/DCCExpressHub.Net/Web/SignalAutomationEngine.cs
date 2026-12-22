@@ -544,7 +544,12 @@ public sealed class SignalAutomationEngine
         return s.DefaultValue;
     }
 
-    public async Task EvaluateAsync()
+    public Task EvaluateAsync() => EvaluateCoreAsync(null);
+
+    // A decoder may have lost its state while the Hub retained its last command.
+    public Task ResyncAsync(Func<bool> stillCurrent) => EvaluateCoreAsync(stillCurrent);
+
+    async Task EvaluateCoreAsync(Func<bool>? resync)
     {
         if (!_enabled)
             return;
@@ -558,6 +563,11 @@ public sealed class SignalAutomationEngine
 
             foreach (var s in _signals)
             {
+                if (resync is not null)
+                {
+                    if (!resync()) return;
+                    s.HasAppliedValue = false;
+                }
                 await ApplyAsync(
                     s,
                     Desired(s));

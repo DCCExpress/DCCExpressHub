@@ -152,6 +152,7 @@ export type SequentialMovementDefinition = {
   directionMode?: "departure";
   enabled: boolean;
   speed: number;
+  waitBeforeStart?: boolean;
   steps: SequentialMovementStep[];
   /** Restart after the final block; valid only for a closed path. */
   repeat?: boolean;
@@ -1062,7 +1063,7 @@ function normalizeSequentialMovements(raw: unknown): SequentialMovementDefinitio
           routeRef: {
             fromBlockId, toBlockId, direction: ref.direction,
             ...(typeof ref.variantId === "string" && ref.variantId ? { variantId: ref.variantId } : {}),
-            viaBlockIds: ref.viaBlockIds.map(positiveInteger).filter((id): id is number => id !== null),
+            viaBlockIds: ref.viaBlockIds.map(id => positiveInteger(id)).filter((id): id is number => id !== null),
           },
           endStepIndex,
         }];
@@ -1074,6 +1075,7 @@ function normalizeSequentialMovements(raw: unknown): SequentialMovementDefinitio
       enabled: candidate.enabled !== false,
       speed: integerRange(candidate.speed, 20, 1, 126),
       steps,
+      ...(candidate.waitBeforeStart === true ? { waitBeforeStart: true } : {}),
       repeat: candidate.repeat === true,
       segments,
     }];

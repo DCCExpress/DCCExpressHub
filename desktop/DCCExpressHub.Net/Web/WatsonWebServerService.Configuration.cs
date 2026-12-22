@@ -9,6 +9,23 @@ public sealed partial class WatsonWebServerService
     void RegisterConfigurationRoutes(
         Webserver server)
     {
+        var shunting = new ShuntingStore();
+        Add(server, WatsonHttpMethod.GET, "/api/shunting-state", async ctx =>
+            await SendAsync(ctx, shunting.Request(_paths)));
+        Add(server, WatsonHttpMethod.POST, "/api/shunting-state", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            ShuntingStore.State? state;
+            try
+            {
+                state = await System.Text.Json.JsonSerializer.DeserializeAsync<ShuntingStore.State>(
+                    input, System.Text.Json.JsonSerializerOptions.Web, ctx.Token);
+            }
+            catch (System.Text.Json.JsonException) { state = null; }
+            await SendAsync(ctx, state is null
+                ? HubApiResponse.Error(400, new { error = "invalid_puzzle" })
+                : shunting.Request(_paths, state));
+        });
         Add(server, WatsonHttpMethod.GET, "/api/city-economy", async ctx =>
             await SendAsync(ctx, Service<CityEconomyRuntime>().Request()));
         Add(server, WatsonHttpMethod.POST, "/api/city-economy", async ctx =>

@@ -77,7 +77,7 @@ const enTranslation = {
       gamepad: { title: "Gamepad", description: "Test Bluetooth and USB game controllers" },
       console: { title: "Console", description: "Send raw DCC-EX commands and inspect WebSocket traffic" },
       files: { title: "Files", description: "Browse, upload and delete files across the complete LittleFS filesystem" },
-      backup: { title: "Export / Import", description: "Back up or restore the layout, locomotives and images" },
+      backup: { title: "Export / Import", description: "Back up or restore the full workspace using a ZIP file" },
     },
   },
   locopanel: {
@@ -231,7 +231,7 @@ const huTranslation = {
       gamepad: { title: "Gamepad", description: "Bluetooth és USB játékvezérlők tesztelése" },
       console: { title: "Konzol", description: "Nyers DCC-EX parancsok küldése és WebSocket forgalom figyelése" },
       files: { title: "Fájlok", description: "A teljes LittleFS fájlrendszer böngészése, feltöltése és törlése" },
-      backup: { title: "Export / Import", description: "Terepasztal, mozdonyok és képek mentése vagy visszaállítása" },
+      backup: { title: "Export / Import", description: "A teljes munkaterület mentése és visszaállítása ZIP-fájlban" },
     },
   },
   locopanel: {
@@ -385,7 +385,7 @@ const deTranslation = {
       gamepad: { title: "Gamepad", description: "Bluetooth- und USB-Gamecontroller testen" },
       console: { title: "Konsole", description: "Direkte DCC-EX Befehle senden und WebSocket-Verkehr prüfen" },
       files: { title: "Dateien", description: "Das vollständige LittleFS-Dateisystem durchsuchen, hochladen und löschen" },
-      backup: { title: "Export / Import", description: "Anlage, Lokomotiven und Bilder sichern oder wiederherstellen" },
+      backup: { title: "Export / Import", description: "Den gesamten Arbeitsbereich als ZIP sichern oder wiederherstellen" },
     },
   },
   locopanel: {

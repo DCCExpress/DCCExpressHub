@@ -1,3 +1,5 @@
+import { hasRouteEndpoints } from "./routes/routeFilters";
+import RouteDirectionBadge from "@/components/routes/RouteDirectionBadge";
 import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import {
   Alert,
@@ -98,6 +100,7 @@ type RoutesDialogProps = {
   onSelectRoute?: (page: MovementPage) => void;
   /** Network inspection vs. the standalone Movement route chooser. */
   mode?: "network" | "movement";
+  sequenceFrom?: { id: number; name: string } | null;
   initialRoute?: Pick<MovementPage, "name" | "speed" | "routeRef"> | null;
 };
 
@@ -223,6 +226,7 @@ export default function RoutesDialog({
   onSelectRoute,
   mode = "network",
   initialRoute,
+  sequenceFrom,
 }: RoutesDialogProps) {
   const { t } = useTranslation();
 
@@ -836,38 +840,18 @@ export default function RoutesDialog({
       ]
     );
 
-  const filteredRoutes =
-    useMemo(
-      () =>
-        routes.filter(
-          route =>
-            (
-              fromFilter ===
-                null ||
-              String(
-                route.fromBlock.id
-              ) ===
-                fromFilter
-            ) &&
-            (
-              toFilter ===
-                null ||
-              String(
-                route.toBlock.id
-              ) ===
-                toFilter
-            )
-        ),
-      [
-        routes,
-        fromFilter,
-        toFilter,
-      ]
-    );
+  const networkReady = hasRouteEndpoints(fromFilter, toFilter);
+  const pickerReady = hasRouteEndpoints(selectFromFilter, selectToFilter, !!sequenceFrom);
+
+  const filteredRoutes = useMemo(() =>
+    networkReady ? routes.filter(route =>
+      String(route.fromBlock.id) === fromFilter && String(route.toBlock.id) === toFilter
+    ) : [], [networkReady, routes, fromFilter, toFilter]);
 
   const filteredCandidates =
     useMemo(
       () => {
+        if (!pickerReady) return [];
         const fromNeedle =
           selectFromFilter
             .trim()
@@ -880,6 +864,7 @@ export default function RoutesDialog({
 
         return candidates.filter(
           candidate =>
+            (!sequenceFrom || candidate.fromBlockId === sequenceFrom.id) &&
             (
               exactRouteFilter ===
                 null ||
@@ -887,7 +872,7 @@ export default function RoutesDialog({
                 exactRouteFilter
             ) &&
             (
-              !fromNeedle ||
+              !!sequenceFrom ||
               candidate.fromBlockName
                 .toLocaleLowerCase()
                 .includes(
@@ -895,7 +880,6 @@ export default function RoutesDialog({
                 )
             ) &&
             (
-              !toNeedle ||
               candidate.toBlockName
                 .toLocaleLowerCase()
                 .includes(
@@ -906,7 +890,9 @@ export default function RoutesDialog({
       },
       [
         candidates,
+        pickerReady,
         selectFromFilter,
+        sequenceFrom,
         selectToFilter,
         exactRouteFilter,
       ]
@@ -1073,13 +1059,14 @@ export default function RoutesDialog({
   return (
     <AppModal
       opened={opened}
+      closeOnEscape={!previewPage}
       onClose={onClose}
       draggable
       title={
         <Group gap="xs">
           <IconRoute size={19} />
           <Text fw={700}>
-            {mode === "movement" ? t("ui.movementSelectRouteTitle") : t("ui.routes")}
+            {sequenceFrom !== undefined ? t("ui.sequenceSelectRoute") : mode === "movement" ? t("ui.movementSelectRouteTitle") : t("ui.routes")}
           </Text>
         </Group>
       }
@@ -1245,7 +1232,7 @@ export default function RoutesDialog({
               }}
             >
               <Stack gap="sm">
-                {mode === "movement" && <Stack gap="xs">
+                {mode === "movement" && sequenceFrom === undefined && <Stack gap="xs">
                   <TextInput
                     label={t("ui.movementName")}
                     value={movementName}
@@ -1272,7 +1259,8 @@ export default function RoutesDialog({
                   <TextInput
                     label={t("ui.movementFromFilter")}
                     placeholder={t("ui.movementFilterPlaceholder")}
-                    value={selectFromFilter}
+                    value={sequenceFrom?.name ?? selectFromFilter}
+                    disabled={!!sequenceFrom}
                     onChange={
                       event => {
                         setExactRouteFilter(
@@ -1285,7 +1273,7 @@ export default function RoutesDialog({
                       }
                     }
                     rightSection={
-                      selectFromFilter ? (
+                      !sequenceFrom && selectFromFilter ? (
                         <Button
                           size="compact-xs"
                           variant="subtle"
@@ -1374,7 +1362,9 @@ export default function RoutesDialog({
 
                 {
                   !candidatesLoading &&
-                  !candidatesError && (
+                  !candidatesError && (!pickerReady ? (
+                    <Alert color="blue">{t(sequenceFrom ? "ui.routeChooseDestination" : "ui.routeChooseEndpoints")}</Alert>
+                  ) : (
                     <ScrollArea.Autosize mah="54dvh">
                       <Table
                         striped
@@ -1409,6 +1399,8 @@ export default function RoutesDialog({
                         </Table.Thead>
 
                         <Table.Tbody>
+                          {!filteredCandidates.length &&
+                            <Table.Tr><Table.Td colSpan={5}><Text ta="center" c="dimmed" py="lg">{t("ui.sequenceNoRoute")}</Text></Table.Td></Table.Tr>}
                           {
                             filteredCandidates.map(
                               candidate => (
@@ -1433,7 +1425,7 @@ export default function RoutesDialog({
                                       </Text>
 
                                       {
-                                        mode === "movement" && candidate.used && (
+                                        mode === "movement" && sequenceFrom === undefined && candidate.used && (
                                           <Text
                                             size="xs"
                                             c="red"
@@ -1487,28 +1479,7 @@ export default function RoutesDialog({
                                   </Table.Td>
 
                                   <Table.Td>
-                                    <Badge
-                                      variant="light"
-                                      color={
-                                        candidate.locoDirection ===
-                                          "forward"
-                                          ? "blue"
-                                          : candidate.locoDirection ===
-                                              "reverse"
-                                            ? "orange"
-                                            : "gray"
-                                      }
-                                    >
-                                      {
-                                        candidate.locoDirection ===
-                                          "forward"
-                                          ? t("ui.forward")
-                                          : candidate.locoDirection ===
-                                              "reverse"
-                                            ? t("ui.reverse")
-                                            : t("ui.unknown")
-                                      }
-                                    </Badge>
+                                    <RouteDirectionBadge direction={candidate.locoDirection} />
                                   </Table.Td>
 
                                   <Table.Td>
@@ -1523,7 +1494,7 @@ export default function RoutesDialog({
                                       >
                                         {t("ui.preview")}
                                       </Button>
-                                      <Button
+                                      {sequenceFrom === undefined && <Button
                                         size="xs"
                                         variant="light"
                                         color="orange"
@@ -1543,7 +1514,7 @@ export default function RoutesDialog({
                                         }
                                       >
                                         {t("ui.test")}
-                                      </Button>
+                                      </Button>}
                                     </Group>
                                   </Table.Td>
 
@@ -1586,7 +1557,7 @@ export default function RoutesDialog({
                         </Table.Tbody>
                       </Table>
                     </ScrollArea.Autosize>
-                  )
+                  ))
                 }
               </Stack>
             </Tabs.Panel>
@@ -1825,7 +1796,9 @@ export default function RoutesDialog({
                   </Badge>
                 </Group>
 
-                <ScrollArea.Autosize mah="54dvh">
+                {!networkReady ? <Alert color="blue">{t("ui.routeChooseEndpoints")}</Alert>
+                  : !filteredRoutes.length ? <Text ta="center" c="dimmed">{t("ui.sequenceNoRoute")}</Text>
+                  : <ScrollArea.Autosize mah="54dvh">
                 <Table
                   striped
                   highlightOnHover
@@ -1946,7 +1919,7 @@ export default function RoutesDialog({
                     )}
                   </Table.Tbody>
                 </Table>
-              </ScrollArea.Autosize>
+              </ScrollArea.Autosize>}
               </Stack>
             </Tabs.Panel>}
           </Tabs>

@@ -25,7 +25,18 @@ public sealed record MovementRuntimeState(
     string? CurrentBlockName = null,
     string? TargetBlockName = null,
     string? TargetReferenceDirection = null,
-    bool? TargetOrientationReversed = null);
+    bool? TargetOrientationReversed = null)
+{
+    public MovementDisplayLeg[] PlannedLegs { get; init; } = [];
+}
+
+public sealed record MovementDisplayLeg(int? FromBlockId, int? ToBlockId,
+    DispatcherTurnoutRequirement[] TurnoutStates)
+{
+    public static MovementDisplayLeg[] FromPlan(MovementPlanModel plan) =>
+        plan.Legs.Select(leg => new MovementDisplayLeg(leg.From.BlockId,
+            leg.To.BlockId, leg.TurnoutStates)).ToArray();
+}
 
 public sealed record MovementAudioRequest(
     string RequestId,
@@ -161,7 +172,13 @@ public sealed record MovementSafetyExpectedBlock(
     string MovementName,
     int LocoAddress,
     int BlockId,
-    string BlockName);
+    string BlockName)
+{
+    public int? SensorAddress { get; init; }
+    public MovementSafetyRouteBlock[] RouteBlocks { get; init; } = [];
+}
+
+public sealed record MovementSafetyRouteBlock(int BlockId, string BlockName, int? SensorAddress);
 
 public sealed record MovementSafetyEmergencyStop(
     string Code,
@@ -547,7 +564,20 @@ public sealed class MovementRuntime
                         BlockId:
                             blockId,
                         BlockName:
-                            targetName);
+                            targetName)
+                    {
+                        SensorAddress = target?.SensorAddress,
+                        RouteBlocks = code == "unexpected_reed_sensor"
+                            ? x.Plan.Blocks.Where(b => b.BlockId.HasValue).Select(b =>
+                            {
+                                var id = b.BlockId!.Value;
+                                var live = blocks.FirstOrDefault(item => item.Id == id);
+                                return new MovementSafetyRouteBlock(id,
+                                    live is null ? b.Name : BlockLabel(live),
+                                    live?.SensorAddress ?? b.SensorAddress);
+                            }).ToArray()
+                            : []
+                    };
                 })
                 .Distinct()
                 .OrderBy(x =>
@@ -2740,7 +2770,8 @@ public sealed class MovementRuntime
         execution.Plan = candidate.Plan;
         Publish(execution, execution.State with
         {
-            RouteDescription = string.Join(" → ",
+            PlannedLegs = MovementDisplayLeg.FromPlan(candidate.Plan),
+            RouteDescription = string.Join(" â†’ ",
                 candidate.Plan.Blocks.Select(item => item.Name)),
             Info = "Station Route replanned at " + blockedLeg.From.Name +
                 ": destination " + currentPlan.Blocks[^1].Name +
@@ -3437,12 +3468,31 @@ public sealed class MovementRuntime
                 throw new InvalidOperationException(
                     "reed_destination_sensor_missing");
 
+            // ENTER observes the destination detector once per dispatched leg.
+            // It must not commit arrival, release authority or start the stop delay.
+            // Publish on the movement loop, never inside the sensor/brake callback.
+            var blockEntered = false;
+            void PublishBlockEntry()
+            {
+                if (blockEntered || execution.Cancellation.IsCancellationRequested)
+                    return;
+                blockEntered = true;
+                EmitTrainEvent(execution, "enter", leg.To);
+            }
+
             while (!ArrivalSatisfied(
                        leg,
                        reedArrivalBaseline,
                        execution.LocoAddress))
             {
                 execution.Cancellation.Token.ThrowIfCancellationRequested();
+
+                // Custom Arrived conditions may still be waiting for the tail.
+                // Reed uses the existing pulse/assignment check, not a stale ON.
+                if (!blockEntered && !_layout.ReedDetectionMode && !precise &&
+                    leg.To.SensorAddress is >= 1 and <= 65535 &&
+                    _layout.TryGetSensorState(sensor, out var occupied) && occupied)
+                    PublishBlockEntry();
 
                 await DrainReadyResourceLeaves(
                     execution);
@@ -3474,6 +3524,7 @@ public sealed class MovementRuntime
             {
                 // A missing event timestamp cannot justify additional coasting.
                 edge.TrySetResult(0);
+                PublishBlockEntry();
                 await brake!;
                 execution.Cancellation.Token.ThrowIfCancellationRequested();
                 if (!_layout.TryGetSensorState(sensor, out var stillOn) || !stillOn)
@@ -3486,6 +3537,9 @@ public sealed class MovementRuntime
                 throw new InvalidOperationException("movement_destination_commit_failed");
             execution.CurrentBlockId = lease.ToBlockId;
             execution.TargetBlockId = null;
+            // If entry and arrival coincide, preserve the immediate handoff
+            // before running subscribers, including for short reed pulses.
+            PublishBlockEntry();
             Patch(execution, currentResourceKey: leg.To.Key, setCurrentResource: true);
 
             await WaitBlockEventDelay(
@@ -4600,7 +4654,8 @@ public sealed class MovementRuntime
                         source.Key,
                         "Starting from " + source.Name,
                         null,
-                        string.Join(" → ", plan.Blocks.Select(block => block.Name)))
+                        string.Join(" â†’ ", plan.Blocks.Select(block => block.Name)))
+                    { PlannedLegs = MovementDisplayLeg.FromPlan(plan) }
             };
 
         foreach (var pair in LoadFunctionBindingMap(execution.LocoAddress))
@@ -4729,10 +4784,12 @@ public sealed class MovementRuntime
         return true;
     }
 
-    public bool Release(
-        string pageId,
-        string ownerId)
+    public bool Release(string pageId, string ownerId) =>
+        Release(pageId, ownerId, out _);
+
+    public bool Release(string pageId, string ownerId, out ushort? blockingSensor)
     {
+        blockingSensor = null;
         Execution? execution;
 
         lock (_gate)
@@ -4749,76 +4806,44 @@ public sealed class MovementRuntime
                 ? "external"
                 : ownerId.Trim();
 
-        bool resumeNow;
-
+        bool restart;
         lock (execution.ExternalHolds)
         {
-            execution.ExternalHolds.Remove(
-                owner);
+            if (!execution.ExternalHolds.Contains(owner) ||
+                execution.Cancellation.IsCancellationRequested)
+                return false;
 
-            resumeNow =
-                execution.ExternalHolds.Count == 0 &&
+            restart = execution.ExternalHolds.Count == 1 &&
                 execution.ResumeAfterExternalHold;
-
-            if (resumeNow)
-                execution.ResumeAfterExternalHold =
-                    false;
+            if (restart)
+            {
+                // A failed check must leave the hold and the restart intent intact.
+                // Only another explicit release may retry, never a sensor edge.
+                if (execution.PrecisionStopped || string.IsNullOrWhiteSpace(execution.ActiveLegOwnerId))
+                    return false;
+                var authority = _dispatcher.ValidateHeldLeg(execution.ActiveLegOwnerId);
+                if (!authority.Ok)
+                {
+                    blockingSensor = authority.BlockingSensor;
+                    return false;
+                }
+                execution.ResumeAfterExternalHold = false;
+                execution.DesiredSpeed = execution.Page.Speed;
+                execution.Moving = true;
+            }
+            execution.ExternalHolds.Remove(owner);
         }
 
-        if (resumeNow &&
-            !string.IsNullOrWhiteSpace(
-                execution.ActiveLegOwnerId))
+        if (restart)
         {
-            var authority =
-                _dispatcher.ValidateHeldLeg(
-                    execution.ActiveLegOwnerId);
-
-            if (authority.Ok)
-            {
-                execution.DesiredSpeed =
-                    execution.Page.Speed;
-                execution.Moving =
-                    true;
-
-                Patch(
-                    execution,
-                    desiredSpeed:
-                        execution.DesiredSpeed,
-                    info:
-                        "Movement hold released; resuming active leg",
-                    setInfo: true);
-
-                _ = ApplySpeed(
-                        execution,
-                        force: true,
-                        cancellationToken:
-                            CancellationToken.None)
-                    .ContinueWith(
-                        _ => { },
-                        CancellationToken.None,
-                        TaskContinuationOptions.ExecuteSynchronously,
-                        TaskScheduler.Default);
-            }
-            else
-            {
-                Patch(
-                    execution,
-                    info:
-                        authority.BlockingSensor.HasValue
-                            ? "Movement hold released; waiting for safety sensor #" +
-                              authority.BlockingSensor.Value
-                            : "Movement hold released; active leg is not safe to resume",
-                    setInfo: true);
-            }
+            Patch(execution, desiredSpeed: execution.DesiredSpeed,
+                info: "Movement hold released; resuming active leg", setInfo: true);
+            _ = ApplySpeed(execution, force: true, cancellationToken: CancellationToken.None)
+                .ContinueWith(_ => { }, CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
         else
-        {
-            Patch(
-                execution,
-                info:
-                    "Movement hold released",
-                setInfo: true);
-        }
+            Patch(execution, info: "Movement hold released", setInfo: true);
 
         return true;
     }

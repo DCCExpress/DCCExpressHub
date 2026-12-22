@@ -1,4 +1,22 @@
 {
+  "trackReference": {
+    "title": "Pályairány (Direction)",
+    "description": "A zöld nyíl a pálya szerinti előre irányt jelöli. Az R billentyűvel forgathatod. Az irány a csatlakozó vágányokon terjed tovább.",
+    "rule": "A gráfépítéshez a teljes pályán pontosan egy Direction elem szükséges, különálló vágányok esetén is.",
+    "missing": "A teljes pályán pontosan egy Direction elem szükséges. Talált elemek száma: 0. Cserélj egy egyenes sínt Direction elemre, majd generáld újra az útvonalakat.",
+    "extra": "A teljes pályán pontosan egy Direction elem szükséges. Talált elemek száma: {{total}}. A felesleges Direction elemeket cseréld egyenes sínre, majd generáld újra az útvonalakat."
+  },
+  "shuntingStore": {
+    "loading": "Kirakós betöltése…",
+    "saving": "Mentés…",
+    "import": "Korábbi helyi játék átvétele",
+    "readError": "Nem sikerült betölteni a kirakóst a munkaterületről.",
+    "writeError": "A mentés sikertelen. Próbáld újra a játék bezárása előtt.",
+    "conflict": "A munkaterületen másik mentés van. A helyi módosítások nem kerültek mentésre. Az újratöltés elveti őket.",
+    "reload": "Mentett játék újratöltése",
+    "retry": "Újra",
+    "help": "A beállítások és a játékállás a munkaterületre kerülnek. Ha még nincs ott mentés, átveheted az ezen az eszközön elérhető korábbi helyi játékot."
+  },
   "locoEditor": {
     "outside": "±20 mm-en kívül",
     "reed": "Foglaltságérzékelés szükséges. Reed módban a próba nem használható.",
@@ -188,13 +206,15 @@
     "use_saved_speed_calibration_for_both_directions": "Mentett sebességkalibráció mindkét irányban",
     "recommended_for_adjacent_occupied_sections_make_sure": "Szomszédos szakaszokhoz ajánlott. A szerelvény a belépés előtt érje el az állandó sebességet.",
     "travel_from_start_off_to_destination_on": "Megtett út az induló blokk felszabadulásától a célblokk foglaltságáig (mm)",
-    "use_only_if_the_start_section_clears": "Csak akkor használd, ha az induló blokk előbb felszabadul. Átfedő foglaltságnál előbb kalibráld ezt a fokozatot mindkét irányban.",
+    "measurementTravel": "Mérési út",
+    "use_only_if_the_start_section_clears": "Ide a vonat által a két jelzés között megtett utat írd. Ez eltérhet a B szakasz teljes hosszától. Csak akkor használd, ha az induló blokk előbb felszabadul. Átfedő foglaltságnál előbb kalibráld ezt a fokozatot mindkét irányban.",
     "a_block": "A blokk:",
     "mm_c_block": "mm · C blokk:",
     "mm_train": "mm · Szerelvény:",
     "desired_front_clearance_to_block_end_mm": "Kívánt távolság a vonat eleje és a blokk vége között (mm)",
     "the_backend_detects_whether_the_locomotive_is": "A Hub az A vagy C blokk foglaltsága alapján választ menetirányt és fékprofilt, majd a másik blokk felé mér.",
     "i_confirm_the_track_is_physically_isolated": "Megerősítem, hogy a tesztpálya fizikailag elkülönített, szabad és felügyelet alatt áll.",
+    "save_before_braking_trial": "A mozdony beállításai megváltoztak. A fékpróba indítása előtt mentsd a módosításokat.",
     "why_start_trial_is_disabled": "Miért nem indítható a próba?",
     "start_trial": "Próba indítása",
     "continue_trial": "Próba folytatása",
@@ -457,8 +477,12 @@
     "showTurnoutAddress": "Váltócím mutatása",
     "showSignalAddress": "Jelzőcím mutatása",
     "showSegments": "Szegmensek mutatása",
+    "showReservedRoutes": "Lefoglalt útvonalak mutatása",
+    "showPlannedRoutes": "Tervezett útvonalak mutatása",
     "showBlockNames": "Blokknevek mutatása",
     "showOrientation": "Orientáció megjelenítése",
+    "showLabels": "Feliratok mutatása",
+    "showEconomyCards": "City Economy kártyák mutatása",
     "showBuildings": "Épületek mutatása",
     "showGrid": "Rács mutatása"
   },
@@ -948,6 +972,11 @@
     "distance": "Becsült többletút"
   },
   "precisionAuto": {
+    "passedChecks": "{{total}} sikeres ellenőrzés",
+    "warningChecks": "{{total}} figyelmeztetés",
+    "coverage": "{{trains}} szerelvény · {{blocks}} blokk · {{directions}} menetirány",
+    "showPassed": "Sikeres ellenőrzések megjelenítése",
+    "hidePassed": "Sikeres ellenőrzések elrejtése",
     "legacyAction": "Indítás előtt töröld a régi sebességműveletet.",
     "review": "Utazósebesség ellenőrzése · a felsorolt mozdonyok gyorsabban mehetnek a tárolt útvonalsebességnél.",
     "stop_position": "A megállási hely nem hagy elég helyet a szerelvénynek. Ellenőrizd a blokk megállási beállításait.",

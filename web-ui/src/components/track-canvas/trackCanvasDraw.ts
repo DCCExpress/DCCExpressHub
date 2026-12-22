@@ -243,6 +243,8 @@ export function drawScene(
     showBlockNames: settings.showBlockNames,
     showOrientation: settings.showOrientation !== false,
     showBuildings: settings.showBuildings,
+    showLabels: settings.showLabels,
+    showEconomyCards: settings.showEconomyCards,
     darkMode: isDark,
     locos: locos || [],
   };

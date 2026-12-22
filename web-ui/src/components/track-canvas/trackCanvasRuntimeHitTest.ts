@@ -14,10 +14,13 @@ export function getTrackCanvasHitElement(
   y: number,
   editMode: boolean,
   showBuildings = true,
+  showEconomyCards = true,
+  showLabels = true,
 ): BaseElement | null {
   // Hidden layers must never participate in canvas hit-testing.
   const visibleElements = layout.getAllVisibleElements().filter(element =>
-    element.visible && (showBuildings || layout.findLayerOfElement(element)?.id !== "buildings")
+    element.visible && (showLabels || !(element instanceof LabelElement)) &&
+    (element instanceof IndustryElement ? showEconomyCards : showBuildings || layout.findLayerOfElement(element)?.id !== "buildings")
   );
 
   if (editMode) {
@@ -27,7 +30,8 @@ export function getTrackCanvasHitElement(
       ? [...layout.buttons.elements].reverse().find(element =>
           element.visible && element.hitTest(x, y))
       : undefined;
-    return button ?? visibleElements.find(element => element.hitTest(x, y)) ?? null;
+    const label = visibleElements.find(element => element instanceof LabelElement && element.hitTest(x, y));
+    return button ?? label ?? visibleElements.find(element => element.hitTest(x, y)) ?? null;
   }
 
   const block = layout.blocks.visible && layout.blocks.elements.find(

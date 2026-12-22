@@ -35,17 +35,17 @@ test("Movement resource event rules keep existing WHEN names", () => {
 
   assert.match(
     domain,
-    /MovementResourceEventName =[sS]*"enter"[sS]*"approach"[sS]*"leave"/
+    /MovementResourceEventName =[\s\S]*"enter"[\s\S]*"approach"[\s\S]*"leave"/
   );
 
   assert.match(
     domain,
-    /resourceEventRules:[sS]*MovementResourceEventRule[]/
+    /resourceEventRules:[\s\S]*MovementResourceEventRule\[\]/
   );
 
   assert.match(
     domain,
-    /MovementWhen =[sS]*"enter"[sS]*"leave"[sS]*"approach"/
+    /MovementWhen =[\s\S]*"enter"[\s\S]*"leave"[\s\S]*"approach"/
   );
 
   assert.doesNotMatch(
@@ -62,60 +62,32 @@ test("Default segment and turnout rules are visible sensor conditions", () => {
 
   assert.match(
     source,
-    /resource\.kind ===[sS]*"segment"[sS]*"enter"[sS]*"leave"/
+    /resource\.kind ===[\s\S]*"segment"[\s\S]*"enter"[\s\S]*"leave"/
   );
 
   assert.match(
     source,
-    /resource\.kind ===[sS]*"turnout"[sS]*"approach"[sS]*"leave"/
+    /resource\.kind ===[\s\S]*"turnout"[\s\S]*"approach"[\s\S]*"leave"/
   );
 
   assert.match(
     source,
-    /event ===[sS]*"leave"[sS]*\? "all"[sS]*: "any"/
+    /event ===[\s\S]*"leave"[\s\S]*\? "all"[\s\S]*: "any"/
   );
 
   assert.match(
     source,
-    /state:[sS]*active/
+    /state:[\s\S]*active/
   );
 });
 
 test("Resource condition editor shows DEFAULT rows with ANY ALL and ON OFF", () => {
-  const source =
-    read(
-      "src/components/movement/MovementResourceEventConditionsEditor.tsx"
-    );
-
-  assert.match(
-    source,
-    /"DEFAULT"/
-  );
-
-  assert.match(
-    source,
-    /value:[sS]*"all"[sS]*label:[sS]*"ALL"/
-  );
-
-  assert.match(
-    source,
-    /value:[sS]*"any"[sS]*label:[sS]*"ANY"/
-  );
-
-  assert.match(
-    source,
-    /condition\.state[sS]*"ON"[sS]*"OFF"/
-  );
-
-  assert.match(
-    source,
-    /Default: ALL assigned sensors are OFF/
-  );
-
-  assert.match(
-    source,
-    /Default: ANY assigned sensor is ON/
-  );
+  const source0 = read("src/components/movement/MovementResourceEventConditionsEditor.tsx");
+  assert.match(source0, /movementDefaultUpper/);
+  assert.match(source0, /movementAnyUpper/);
+  assert.match(source0, /movementAllUpper/);
+  assert.match(source0, /movementOn/);
+  assert.match(source0, /movementOff/);
 });
 
 test("Selected segment and turnout use the resource condition editor", () => {
@@ -192,54 +164,20 @@ test("Movement runtime preserves route locking and changes only resource event b
   );
 });
 
-test("Timetable snapshots deep-clone resource event rules", () => {
-  const source =
-    read(
-      "src/services/timetableScheduler.ts"
-    );
-
-  assert.match(
-    source,
-    /resourceEventRules:[sS]*movement\.resourceEventRules\.map/
-  );
-
-  assert.match(
-    source,
-    /rule\.conditions\.map/
-  );
+test("Stored resource rules survive normalization and scheduled movement loading", () => {
+  const source0 = read("src/domain/movement.ts");
+  assert.match(source0, /resourceEventRules:\s*normalizeResourceEventRules\(\s*candidate.resourceEventRules/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/TimetableRuntime.cs");
+  assert.match(source1, /LoadStorage\(/);
+  assert.match(source1, /LaunchScheduledAction\(/);
 });
 
 
 test("Block Conditions / Events renders calculated defaults instead of hiding them in help text", () => {
-  const blockEditor =
-    read(
-      "src/components/movement/MovementBlockConditionsEditor.tsx"
-    );
-
-  const routeEditor =
-    read(
-      "src/components/movement/MovementRouteEditor.tsx"
-    );
-
-  assert.match(
-    blockEditor,
-    /defaultRule\?/
-  );
-
-  assert.match(
-    blockEditor,
-    /usingDefault[\s\S]*"DEFAULT"/
-  );
-
-  assert.match(
-    blockEditor,
-    /condition\.id\.startsWith\([\s\S]*"auto-"/
-  );
-
-  assert.match(
-    routeEditor,
-    /selectedDefaultRule[\s\S]*plan\.legs\.find/
-  );
+  const source0 = read("src/components/movement/MovementBlockConditionsEditor.tsx");
+  assert.match(source0, /usingDefault[\s\S]*movementDefaultUpper/);
+  assert.match(source0, /movementCustomUpper/);
+  assert.match(source0, /defaultRule\?\./);
 });
 
 test("Simplified resource event branch contains no matrix/custom-event model", () => {

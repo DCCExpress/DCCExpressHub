@@ -68,6 +68,7 @@ export default function ShuntingHelp(){
       <ScrollArea h="100%" type="always" scrollbars="y" offsetScrollbars="y" scrollbarSize={10}
         styles={{viewport:{overscrollBehavior:"contain"}}}>
       <div className="sh-help" style={{padding:"clamp(8px, 1.5vw, 18px)"}}>
+        <p>{i18n.t("shuntingStore.help")}</p>
         <section className="sh-demo">
           <div className="sh-board">
             <div className="sh-line sh-target"><b>{t("Cél","Goal","Ziel")} A1</b><Wagons items={p.target} size={5}/></div>

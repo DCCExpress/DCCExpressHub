@@ -66,6 +66,7 @@ export class Layout<
   ) {
     this.layers = [
       this.layerFactory("buildings", "Épületek"),
+      this.layerFactory("labels", "Feliratok"),
       this.layerFactory("buttons", "Buttons"),
       this.layerFactory("blocks", "Blokkok"),
       this.layerFactory("sensors", "Sensors"),
@@ -95,6 +96,7 @@ export class Layout<
   public get sensors(): TLayer { return this.requireLayer("sensors"); }
   public get signals(): TLayer { return this.requireLayer("signals"); }
   public get buildings(): TLayer { return this.requireLayer("buildings"); }
+  public get labels(): TLayer { return this.requireLayer("labels"); }
   public get buttons(): TLayer { return this.requireLayer("buttons"); }
 
   public addLayer(id: LayerId, name: string, options?: LayerOptions): TLayer {
@@ -172,9 +174,11 @@ export class Layout<
       ELEMENT_TYPES.BUTTON_EMERGENCY,
       ELEMENT_TYPES.BUTTON_ROUTE, ELEMENT_TYPES.BUTTON_ROUTE_EXTENDED,
     ]);
-    const destination = buttonTypes.has(element.type) ? "buttons" : layerId;
+    const forcedLayer = element.type === ELEMENT_TYPES.LABEL ? "labels" :
+      buttonTypes.has(element.type) ? "buttons" : undefined;
+    const destination = forcedLayer ?? layerId;
     const layer = destination ? this.requireLayer(destination) : this.activeLayer;
-    if (buttonTypes.has(element.type)) element.layerName = "buttons";
+    if (forcedLayer) element.layerName = forcedLayer;
     if (layer.locked) return;
 
     const duplicate =
@@ -214,6 +218,7 @@ export class Layout<
       ...this.signals.elements,
       ...this.sensors.elements,
       ...this.buildings.elements,
+      ...this.labels.elements,
       ...this.buttons.elements,
     ];
   }

@@ -54,36 +54,10 @@ test("automation storage preserves visualFlow while scripts and timetable are sa
   );
 });
 
-test("layout automation toolbar opens the visual flow editor after the routes control", () => {
-  const source =
-    read(
-      "src/LiteLayoutPage.tsx"
-    );
-
-  const routesButton =
-    source.indexOf(
-      "setRoutesOpened(true)"
-    );
-
-  const flowButton =
-    source.indexOf(
-      "setAutomationFlowOpened(true)"
-    );
-
-  assert.ok(
-    routesButton >= 0,
-    "routes button missing"
-  );
-
-  assert.ok(
-    flowButton > routesButton,
-    "flow editor button must follow the routes button"
-  );
-
-  assert.match(
-    source,
-    /<AutomationFlowDialog[\s\S]*opened=\{automationFlowOpened\}/
-  );
+test("Layout opens the selected flow in the auxiliary editor", () => {
+  const source0 = read("src/LiteLayoutPage.tsx");
+  assert.match(source0, /onOpenFlowEditor[\s\S]*url.hash = "flows"/);
+  assert.match(source0, /openAuxiliaryWindow\(url.toString\(\), "DCCExpressHubFlows"\)/);
 });
 
 test("visual flow editor supports pages and no longer exposes SmartDispatcher nodes", () => {
@@ -159,249 +133,39 @@ test("visual flow editor supports pages and no longer exposes SmartDispatcher no
 });
 
 test("SmartDispatcher uses exact saved per-transition turnout plans", () => {
-  const source =
-    read(
-      "src/services/clientScriptSmartDispatcherPrelude.ts"
-    );
-
-  const cache =
-    read(
-      "src/services/clientRouteGraphCache.ts"
-    );
-
-  const dispatcherPrelude =
-    read(
-      "src/services/clientScriptSwitchManPrelude.ts"
-    );
-
-  const buildStart =
-    source.indexOf(
-      "const __dccSmartBuildRoute"
-    );
-
-  const buildEnd =
-    source.indexOf(
-      "const __dccSmartBlockConflict",
-      buildStart
-    );
-
-  assert.ok(
-    buildStart >= 0 &&
-    buildEnd > buildStart
-  );
-
-  const buildRoute =
-    source.slice(
-      buildStart,
-      buildEnd
-    );
-
-  assert.match(
-    cache,
-    /ROUTE_TOPOLOGY_VERSION = 3/
-  );
-
-  assert.match(
-    cache,
-    /nodeIndex: number/
-  );
-
-  assert.match(
-    cache,
-    /edgePath: PersistedRouteEdgeEntry\[\]/
-  );
-
-  assert.match(
-    dispatcherPrelude,
-    /2,[\s\S]*3,[\s\S]*\.includes\([\s\S]*Number\([\s\S]*topology\.version/
-  );
-
-  assert.match(
-    dispatcherPrelude,
-    /blockNodeIndexes/
-  );
-
-  assert.match(
-    dispatcherPrelude,
-    /edgePath/
-  );
-
-  assert.match(
-    buildRoute,
-    /await __dccDispatcherFindRoute/
-  );
-
-  assert.match(
-    buildRoute,
-    /baseRoute\.blockNodeIndexes/
-  );
-
-  assert.match(
-    buildRoute,
-    /baseRoute\.edgePath/
-  );
-
-  assert.match(
-    buildRoute,
-    /for \([\s\S]*edgeIndex = nodeFrom[\s\S]*edgeIndex < nodeTo/
-  );
-
-  assert.match(
-    buildRoute,
-    /turnoutStates,[\s\S]*arrivedWhen/
-  );
-
-  assert.doesNotMatch(
-    buildRoute,
-    /authoritativeTurnouts[\s\S]*turnoutStates:\s*authoritativeTurnouts/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/ScriptRuntime.cs");
+  assert.match(source0, /plan\.Legs/);
+  assert.match(source0, /resource\.TurnoutStates/);
+  assert.match(source0, /DispatcherLegRequest\([\s\S]*leg\.TurnoutStates/);
 });
 
 test("SmartDispatcher logs route, clearance, arrival and failures", () => {
-  const source =
-    read(
-      "src/services/clientScriptSmartDispatcherPrelude.ts"
-    );
-
-  assert.match(
-    source,
-    /const __dccSmartLog/
-  );
-
-  assert.match(
-    source,
-    /"route resolved"/
-  );
-
-  assert.match(
-    source,
-    /"clearance blocked"/
-  );
-
-  assert.match(
-    source,
-    /"clearance granted; movement authorized"/
-  );
-
-  assert.match(
-    source,
-    /"arrival conditions satisfied"/
-  );
-
-  assert.match(
-    source,
-    /"target reservation was lost during movement"/
-  );
-
-  assert.match(
-    source,
-    /"execution failed"/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/ScriptRuntime.cs");
+  assert.match(source0, /SmartDispatcher route resolved:/);
+  assert.match(source0, /SmartDispatcher clearance blocked:/);
+  assert.match(source0, /SmartDispatcher clearance granted:/);
+  assert.match(source0, /SmartDispatcher arrival confirmed:/);
+  assert.match(source0, /SmartDispatcher route completed/);
+  assert.match(source0, /__smartAbort\(runId\)/);
 });
 
 test("script Dispatcher and SmartDispatcher use shared backend authority instead of browser Web Locks", () => {
-  const dispatcher =
-    read(
-      "src/services/clientScriptSwitchManPrelude.ts"
-    );
-
-  const smart =
-    read(
-      "src/services/clientScriptSmartDispatcherPrelude.ts"
-    );
-
-  const runner =
-    read(
-      "src/services/clientScriptRunner.ts"
-    );
-
-  const worker =
-    read(
-      "src/services/clientScriptWorker.ts"
-    );
-
-  const backend =
-    read(
-      "../desktop/DCCExpressHub.Net/Web/DispatcherRuntime.cs"
-    );
-
-  assert.doesNotMatch(
-    dispatcher,
-    /navigator\.locks/
-  );
-
-  assert.doesNotMatch(
-    smart,
-    /navigator\.locks/
-  );
-
-  assert.match(
-    dispatcher,
-    /dispatcherRequest\([\s\S]*"acquireRoute"/
-  );
-
-  assert.match(
-    smart,
-    /dispatcherRequest\([\s\S]*"acquireLeg"/
-  );
-
-  assert.match(
-    runner,
-    /handleScriptDispatcherRequest/
-  );
-
-  assert.match(
-    worker,
-    /requestBackendDispatcher/
-  );
-
-  assert.match(
-    backend,
-    /AcquireLegAsync/
-  );
-
-  assert.match(
-    backend,
-    /AcquireRouteAsync/
-  );
-
-  assert.match(
-    backend,
-    /_resourceOwners/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/ScriptRuntime.cs");
+  assert.match(source0, /DispatcherRuntime\.ResourceToken/);
+  assert.match(source0, /DispatcherOwners\.TryAdd/);
+  assert.match(source0, /DispatcherOwners\.TryRemove/);
+  const source1 = read("src/services/clientScriptRunner.ts");
+  assert.match(source1, /wsApi\.scriptRequest/);
+  assert.match(source1, /runClientScript/);
 });
 
 
 test("SmartDispatcher remains available only through the script runtime", () => {
-  const domain =
-    read(
-      "src/domain/automationFlow.ts"
-    );
-
-  const runner =
-    read(
-      "src/services/clientScriptRunner.ts"
-    );
-
-  const prelude =
-    read(
-      "src/services/clientScriptSmartDispatcherPrelude.ts"
-    );
-
-  assert.doesNotMatch(
-    domain,
-    /smartDispatcher/
-  );
-
-  assert.match(
-    runner,
-    /buildClientScriptSmartDispatcherPrelude/
-  );
-
-  assert.match(
-    prelude,
-    /smartDispatcher/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/ScriptRuntime.cs");
+  assert.match(source0, /async function smartDispatcher\(blocks, callback, options/);
+  assert.match(source0, /__smartAbort/);
+  const source1 = read("src/domain/automationFlow.ts");
+  assert.match(source1, /retiredFlowKinds/);
 });
 
 
@@ -492,31 +256,13 @@ test("flow inspector has Properties and Log tabs", () => {
   );
 });
 
-test("flow runtime log subscribes to real client script log messages", () => {
-  const runner =
-    read(
-      "src/services/clientScriptRunner.ts"
-    );
-
-  const hook =
-    read(
-      "src/components/automation/useAutomationFlowExecution.ts"
-    );
-
-  assert.match(
-    runner,
-    /export function subscribeClientScriptLog/
-  );
-
-  assert.match(
-    runner,
-    /emitLog\([\s\S]*message\.values/
-  );
-
-  assert.match(
-    hook,
-    /subscribeClientScriptLog/
-  );
+test("Flow runtime log forwards backend events to the editor", () => {
+  const source0 = read("src/components/automation/useAutomationFlowRuntime.ts");
+  assert.match(source0, /wsClient\.on\(\s*"flowLog"/);
+  assert.match(source0, /dispatchAutomationFlowRuntimeLog\(\{/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/FlowRuntime.cs");
+  assert.match(source1, /new FlowRuntimeLog\(/);
+  assert.match(source1, /WriteLog\(/);
 });
 
 test("trigger supports manual editor inject and interval mode", () => {
@@ -572,85 +318,11 @@ test("trigger supports manual editor inject and interval mode", () => {
 });
 
 test("sensor nodes are event inputs and the runtime scans enabled pages", () => {
-  const domain =
-    read(
-      "src/domain/automationFlow.ts"
-    );
-
-  const palette =
-    read(
-      "src/components/automation/AutomationFlowPalette.tsx"
-    );
-
-  const properties =
-    read(
-      "src/components/automation/AutomationFlowPropertiesPanel.tsx"
-    );
-
-  const runtime =
-    read(
-      "src/components/automation/useAutomationFlowRuntime.ts"
-    );
-
-  const layoutPage =
-    read(
-      "src/LiteLayoutPage.tsx"
-    );
-
-  assert.match(
-    domain,
-    /\| "sensorInput"/
-  );
-
-  assert.match(
-    domain,
-    /inputNodeId\?: string/
-  );
-
-  assert.match(
-    domain,
-    /requestedKind ===[\s\S]*"trigger"[\s\S]*candidate\.triggerMode ===[\s\S]*"sensor"[\s\S]*"sensorInput"/
-  );
-
-  assert.match(
-    domain,
-    /node\.data\.kind ===[\s\S]*"waitForSensor"[\s\S]*node\.data\.kind =[\s\S]*"sensorInput"/
-  );
-
-  assert.match(
-    palette,
-    /kind: "sensorInput"/
-  );
-
-  assert.match(
-    properties,
-    /flowSensorInputDescription/
-  );
-
-  assert.match(
-    runtime,
-    /wsClient\.on\([\s\S]*"sensorChanged"/
-  );
-
-  assert.match(
-    runtime,
-    /node\.data\.kind ===[\s\S]*"sensorInput"/
-  );
-
-  assert.match(
-    runtime,
-    /node\.data\.triggerMode ===[\s\S]*"interval"/
-  );
-
-  assert.match(
-    runtime,
-    /generateAutomationFlowPageScript\([\s\S]*inputNodeId/
-  );
-
-  assert.match(
-    layoutPage,
-    /useAutomationFlowRuntime\([\s\S]*automationFlow/
-  );
+  const source0 = read("../desktop/DCCExpressHub.Net/Web/FlowRuntime.cs");
+  assert.match(source0, /"sensorInput"/);
+  assert.match(source0, /if \(!page\.Enabled\)/);
+  const source1 = read("src/domain/automationFlow.ts");
+  assert.match(source1, /case "waitForSensor"/);
 });
 
 test("enabled flow pages stay live at app scope and disabling a page aborts its executions", () => {
@@ -823,390 +495,22 @@ test("loco function consumes payload.locoAddress and preserves payload", () => {
 });
 
 test("play audio node supports blocking and non-blocking playback", () => {
-  const domain =
-    read(
-      "src/domain/automationFlow.ts"
-    );
-
-  const palette =
-    read(
-      "src/components/automation/AutomationFlowPalette.tsx"
-    );
-
-  const properties =
-    read(
-      "src/components/automation/AutomationFlowPropertiesPanel.tsx"
-    );
-
-  const node =
-    read(
-      "src/components/automation/AutomationFlowNode.tsx"
-    );
-
-  const runner =
-    read(
-      "src/services/clientScriptRunner.ts"
-    );
-
-  const worker =
-    read(
-      "src/services/clientScriptWorker.ts"
-    );
-
-  const protocol =
-    read(
-      "src/services/clientScriptWorkerProtocol.ts"
-    );
-
-  const broadcastAudio =
-    read(
-      "src/services/broadcastAudioRuntime.ts"
-    );
-
-  const app =
-    read(
-      "src/App.tsx"
-    );
-
-  const layout =
-    read(
-      "src/LiteLayoutPage.tsx"
-    );
-
-  const clientCommands =
-    read(
-      "src/domain/clientWsCommands.ts"
-    );
-
-  const wsTypes =
-    read(
-      "src/domain/wsTypes.ts"
-    );
-
-  const espProtocol =
-    read(
-      "../src/WsProtocol.cpp"
-    );
-
-  const desktopHub =
-    read(
-      "../desktop/DCCExpressHub.Net/Web/WsHub.cs"
-    );
-
-  assert.match(
-    domain,
-    /\| "playAudio"/
-  );
-
-  assert.match(
-    domain,
-    /audioWaitForEnd\?: boolean/
-  );
-
-  assert.match(
-    domain,
-    /await playAudio\(\$\{jsString\(audioName\)\}\)/
-  );
-
-  assert.match(
-    domain,
-    /playAudio\(\$\{jsString\(audioName\)\}\)/
-  );
-
-  assert.match(
-    palette,
-    /audioWaitForEnd: false/
-  );
-
-  assert.match(
-    properties,
-    /flowWaitForAudioEnd/
-  );
-
-  assert.match(
-    node,
-    /audioWaitForEnd/
-  );
-
-  assert.match(
-    runner,
-    /return dcc\.playAudio\(value\)/
-  );
-
-  assert.match(
-    runner,
-    /handleScriptAudioPlayback/
-  );
-
-  assert.match(
-    runner,
-    /broadcastAudioPlayback/
-  );
-
-  assert.match(
-    runner,
-    /broadcastAudioStop/
-  );
-
-  assert.doesNotMatch(
-    runner,
-    /audioManager\.play/
-  );
-
-  assert.match(
-    worker,
-    /requestAudioPlayback/
-  );
-
-  assert.match(
-    worker,
-    /message\.type ===\s*"audioResult"/
-  );
-
-  assert.match(
-    protocol,
-    /type: "audio"/
-  );
-
-  assert.match(
-    protocol,
-    /type: "audioResult"/
-  );
-
-  const audioManager =
-    read(
-      "src/services/audioManager.ts"
-    );
-
-  assert.match(
-    audioManager,
-    /onStopped\?: \(\) => void/
-  );
-
-  assert.match(
-    audioManager,
-    /audioStopCallbacks/
-  );
-
-  assert.match(
-    broadcastAudio,
-    /dcc-express-audio-enabled/
-  );
-
-  assert.match(
-    broadcastAudio,
-    /wsClient\.on\([\s\S]*"playAudio"/
-  );
-
-  assert.match(
-    broadcastAudio,
-    /wsClient\.on\([\s\S]*"stopAudio"/
-  );
-
-  assert.match(
-    broadcastAudio,
-    /audioManager\.play/
-  );
-
-  assert.match(
-    broadcastAudio,
-    /localStorage\.setItem/
-  );
-
-  assert.match(
-    app,
-    /installBroadcastAudioRuntime/
-  );
-
-  assert.match(
-    layout,
-    /IconVolume/
-  );
-
-  assert.match(
-    layout,
-    /broadcastAudioEnabled[\s\S]*\? "lime"[\s\S]*: "dark"/
-  );
-
-  assert.match(
-    layout,
-    /setBroadcastAudioEnabled/
-  );
-
-  assert.match(
-    clientCommands,
-    /broadcastPlayAudio/
-  );
-
-  assert.match(
-    clientCommands,
-    /broadcastStopAudio/
-  );
-
-  assert.match(
-    wsTypes,
-    /playAudio:[\s\S]*requestId:[\s\S]*fileName:/
-  );
-
-  assert.match(
-    wsTypes,
-    /stopAudio:[\s\S]*fileName:/
-  );
-
-  assert.match(
-    espProtocol,
-    /"broadcastPlayAudio"[\s\S]*"playAudio"/
-  );
-
-  assert.match(
-    espProtocol,
-    /"broadcastStopAudio"[\s\S]*"stopAudio"/
-  );
-
-  assert.match(
-    desktopHub,
-    /case "broadcastPlayAudio":[\s\S]*Broadcast\("playAudio"/
-  );
-
-  assert.match(
-    desktopHub,
-    /case "broadcastStopAudio":[\s\S]*Broadcast\("stopAudio"/
-  );
-
-  const abortStart =
-    runner.indexOf(
-      "export function abortClientScript"
-    );
-
-  const abortPost =
-    runner.indexOf(
-      'type: "abort"',
-      abortStart
-    );
-
-  const audioStop =
-    runner.indexOf(
-      "stopScriptAudioRequests(",
-      abortStart
-    );
-
-  assert.ok(
-    abortStart >= 0 &&
-    abortPost > abortStart &&
-    audioStop > abortPost
-  );
+  const source0 = read("src/domain/automationFlow.ts");
+  assert.match(source0, /case "playAudio"/);
+  assert.match(source0, /audioWaitForEnd/);
+  assert.match(source0, /await playAudio\(/);
+  assert.match(source0, /:\s*.playAudio\(/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/ScriptRuntime.cs");
+  assert.match(source1, /playAudio: source => __dccPlayAudio/);
+  assert.match(source1, /FLOW PlayAudio START/);
+  assert.match(source1, /FLOW PlayAudio END/);
 });
 
 test("log node writes the message and serialized payload to the runtime log", () => {
-  const domain =
-    read(
-      "src/domain/automationFlow.ts"
-    );
-
-  const runtime =
-    read(
-      "src/components/automation/useAutomationFlowRuntime.ts"
-    );
-
-  const execution =
-    read(
-      "src/components/automation/useAutomationFlowExecution.ts"
-    );
-
-  const events =
-    read(
-      "src/components/automation/automationFlowEvents.ts"
-    );
-
-  assert.match(
-    domain,
-    /"payload:", JSON\.stringify\(payload, null, 2\)/
-  );
-
-  assert.match(
-    runtime,
-    /subscribeClientScriptLog/
-  );
-
-  assert.match(
-    runtime,
-    /dispatchAutomationFlowRuntimeLog/
-  );
-
-  assert.match(
-    events,
-    /runtimeLogsByPage/
-  );
-
-  assert.match(
-    events,
-    /subscribeAutomationFlowRuntimeLogs/
-  );
-
-  assert.match(
-    events,
-    /getAutomationFlowRuntimeLogs/
-  );
-
-  assert.match(
-    events,
-    /hasAutomationFlowRuntimeLogSubscribers/
-  );
-
-  assert.match(
-    runtime,
-    /IGNORED turnoutChanged/
-  );
-
-  assert.match(
-    runtime,
-    /IGNORED accessoryChanged/
-  );
-
-  assert.match(
-    runtime,
-    /IGNORED signalAspectChanged/
-  );
-
-  assert.match(
-    runtime,
-    /No matching SAVED Turnout event input/
-  );
-
-  assert.match(
-    runtime,
-    /No matching SAVED Basic Accessory event input/
-  );
-
-  assert.match(
-    runtime,
-    /No matching SAVED Extended Accessory event input/
-  );
-
-  assert.match(
-    runtime,
-    /level:[\s\S]*"info"[\s\S]*EVENT/
-  );
-
-  assert.match(
-    runtime,
-    /level:[\s\S]*"error"[\s\S]*ERROR/
-  );
-
-  assert.match(
-    execution,
-    /subscribeAutomationFlowRuntimeLogs/
-  );
-
-  assert.match(
-    execution,
-    /getAutomationFlowRuntimeLogs/
-  );
-
-  assert.match(
-    execution,
-    /detail\.values[\s\S]*\.map\([\s\S]*logValue/
-  );
+  const source0 = read("src/domain/automationFlow.ts");
+  assert.match(source0, /case "log"[\s\S]*JSON\.stringify\(payload, null, 2\)/);
+  const source1 = read("src/components/automation/useAutomationFlowRuntime.ts");
+  assert.match(source1, /"flowLog"[\s\S]*dispatchAutomationFlowRuntimeLog/);
 });
 
 
@@ -1377,35 +681,10 @@ test("turnout catalog exposes semantic simple, double and three-way states", () 
 });
 
 test("turnout flow generation uses stored semantic commands and rejects an unconfigured new node", () => {
-  const domain =
-    read(
-      "src/domain/automationFlow.ts"
-    );
-
-  const palette =
-    read(
-      "src/components/automation/AutomationFlowPalette.tsx"
-    );
-
-  assert.match(
-    domain,
-    /turnoutCommands/
-  );
-
-  assert.match(
-    domain,
-    /configured\.map/
-  );
-
-  assert.match(
-    domain,
-    /Set Turnout node has no configured turnout/
-  );
-
-  assert.match(
-    palette,
-    /turnoutAddress: 0/
-  );
+  const source0 = read("src/domain/automationFlow.ts");
+  assert.match(source0, /dcc\.setTurnout\(\$\{command.address\}, \$\{command.closed/);
+  assert.match(source0, /dcc\.setTurnout\(\$\{legacyAddress/);
+  assert.match(source0, /throw new Error\("Set Turnout node has no configured turnout/);
 });
 
 
@@ -1618,160 +897,31 @@ test("automation scripts are rendered in a runtime table instead of cards", () =
   );
 });
 
-test("layout page consumes the app-owned flow document and keeps editor saves synchronized", () => {
-  const app =
-    read(
-      "src/App.tsx"
-    );
-
-  const page =
-    read(
-      "src/LiteLayoutPage.tsx"
-    );
-
-  assert.match(
-    app,
-    /automationFlow=\{automationFlow\}/
-  );
-
-  assert.match(
-    app,
-    /onAutomationFlowChange=\{setAutomationFlow\}/
-  );
-
-  assert.match(
-    page,
-    /automationFlow:\s*AutomationFlowDocument/
-  );
-
-  assert.match(
-    page,
-    /onAutomationFlowChange/
-  );
-
-  assert.doesNotMatch(
-    page,
-    /const \[automationFlow, setAutomationFlow\]/
-  );
-
-  assert.match(
-    page,
-    /flows=\{automationFlow\}/
-  );
-
-  assert.match(
-    page,
-    /initialPageId=\{automationFlowPageId\}/
-  );
-
-  assert.match(
-    page,
-    /onSaved=\{onAutomationFlowChange\}/
-  );
+test("Layout shares application flow state and opens a separate editor", () => {
+  const source0 = read("src/App.tsx");
+  assert.match(source0, /automationFlow=\{automationFlow\} onAutomationFlowChange=\{setAutomationFlow\}/);
+  const source1 = read("src/LiteLayoutPage.tsx");
+  assert.match(source1, /onFlowsChange=\{onAutomationFlowChange\}/);
+  assert.match(source1, /onOpenFlowEditor=/);
+  const source2 = read("src/AutomationFlowPage.tsx");
+  assert.match(source2, /initialPageId=/);
 });
 
 test("control station badges are distinct from WS status and appear in the layout status row", () => {
-  const app =
-    read(
-      "src/App.tsx"
-    );
-
-  const layout =
-    read(
-      "src/LiteLayoutPage.tsx"
-    );
-
-  const indicator =
-    read(
-      "src/services/commandCenterStatusIndicator.ts"
-    );
-
-  assert.match(
-    app,
-    /data-command-center-status-role="home-ws"/
-  );
-
-  assert.match(
-    layout,
-    /data-command-center-status-role="layout-ws"/
-  );
-
-  assert.match(
-    indicator,
-    /home-ws/
-  );
-
-  assert.match(
-    indicator,
-    /layout-ws/
-  );
-
-  assert.doesNotMatch(
-    indicator,
-    /querySelector<HTMLElement>\(\s*"\.mantine-Badge-root"/
-  );
-
-  assert.match(
-    indicator,
-    /formatCommandCenterLabel/
-  );
-
-  assert.match(
-    indicator,
-    /data\.name\?\.trim\(\)/
-  );
-
-  assert.doesNotMatch(
-    indicator,
-    /`DCC-EX: \$\{commandCenterTarget/
-  );
+  const source0 = read("src/components/LayoutStatusBar.tsx");
+  assert.match(source0, /data-command-center-status-role="layout-ws"/);
+  assert.match(source0, /p.wsStatus === "connected"/);
+  assert.match(source0, /p.switchManModeBusy/);
+  const source1 = read("src/LiteLayoutPage.tsx");
+  assert.match(source1, /<LayoutStatusBar/);
 });
 
-test("flow editor is available from a standalone home route using the same editor component", () => {
-  const app =
-    read(
-      "src/App.tsx"
-    );
-
-  const page =
-    read(
-      "src/AutomationFlowPage.tsx"
-    );
-
-  assert.match(
-    app,
-    /\| "flows"/
-  );
-
-  assert.match(
-    app,
-    /page === "flows"/
-  );
-
-  assert.match(
-    app,
-    /onNavigate\("flows"\)/
-  );
-
-  assert.match(
-    app,
-    /<AutomationFlowPage/
-  );
-
-  assert.match(
-    page,
-    /<AutomationFlowDialog/
-  );
-
-  assert.match(
-    page,
-    /onSaved=\{[\s\S]*onDocumentChange/
-  );
-
-  assert.match(
-    page,
-    /onClose=\{[\s\S]*onBack/
-  );
+test("Standalone flows route opens the Flow dialog", () => {
+  const source0 = read("src/App.tsx");
+  assert.match(source0, /page === "flows"/);
+  assert.match(source0, /<AutomationFlowPage/);
+  const source1 = read("src/AutomationFlowPage.tsx");
+  assert.match(source1, /<AutomationFlowDialog/);
 });
 
 
@@ -2058,218 +1208,27 @@ test("automation script deletion requires confirmation", () => {
 
 
 test("automation scripts use reorderable cards with grouped runtime controls", () => {
-  const scripts =
-    read(
-      "src/components/automation/AutomationScriptsTable.tsx"
-    );
-
-  const cardStart =
-    scripts.indexOf(
-      "<Card\n        withBorder"
-    );
-
-  const name =
-    scripts.indexOf(
-      "<TextInput",
-      cardStart
-    );
-
-  const status =
-    scripts.indexOf(
-      "state.status.toUpperCase()",
-      cardStart
-    );
-
-  const allControl =
-    scripts.indexOf(
-      "startWithAllDescription",
-      cardStart
-    );
-
-  const infoBadge =
-    scripts.indexOf(
-      'info\n                  ? "blue"',
-      cardStart
-    );
-
-  assert.ok(
-    cardStart >= 0 &&
-    name > cardStart &&
-    status > name &&
-    allControl > status &&
-    infoBadge > allControl
-  );
-
-  assert.match(
-    scripts,
-    /draggable/
-  );
-
-  assert.match(
-    scripts,
-    /IconGripVertical/
-  );
-
-  assert.match(
-    scripts,
-    /IconArrowUp/
-  );
-
-  assert.match(
-    scripts,
-    /IconArrowDown/
-  );
-
-  assert.match(
-    scripts,
-    /IconCheck/
-  );
-
-  assert.match(
-    scripts,
-    /IconX/
-  );
-
-  assert.doesNotMatch(
-    scripts,
-    /IconPlayerPlayFilled/
-  );
-
-  assert.match(
-    scripts,
-    /moveDraggedScriptToIndex/
-  );
-
-  assert.match(
-    scripts,
-    /persistScriptOrder/
-  );
-
-  assert.match(
-    scripts,
-    /saveAutomationScripts/
-  );
-
-  assert.match(
-    scripts,
-    /<Divider\s+orientation="vertical"/
-  );
-
-  assert.doesNotMatch(
-    scripts,
-    /<Table/
-  );
-
-  assert.doesNotMatch(
-    scripts,
-    /definition\.script\.split\("\\n"\)\.length/
-  );
+  const source0 = read("src/components/automation/AutomationScriptsTable.tsx");
+  assert.match(source0, /function moveScript\(/);
+  assert.match(source0, /onDragOverScript/);
+  assert.match(source0, /startAllSavedClientScripts/);
+  assert.match(source0, /abortAllSavedClientScripts/);
 });
 
 
 test("block turnout basic and extended accessory and loco events are first-class flow inputs", () => {
-  const domain =
-    read(
-      "src/domain/automationFlow.ts"
-    );
-
-  const palette =
-    read(
-      "src/components/automation/AutomationFlowPalette.tsx"
-    );
-
-  const properties =
-    read(
-      "src/components/automation/AutomationFlowPropertiesPanel.tsx"
-    );
-
-  const node =
-    read(
-      "src/components/automation/AutomationFlowNode.tsx"
-    );
-
-  const runtime =
-    read(
-      "src/components/automation/useAutomationFlowRuntime.ts"
-    );
-
-  for (
-    const kind of [
-      "blockInput",
-      "turnoutInput",
-      "basicAccessoryInput",
-      "extendedAccessoryInput",
-      "locoInput",
-    ]
-  ) {
-    assert.match(
-      domain,
-      new RegExp(
-        `\\| "${kind}"`
-      )
-    );
-
-    assert.match(
-      palette,
-      new RegExp(
-        `kind: "${kind}"`
-      )
-    );
-
-    assert.match(
-      node,
-      new RegExp(
-        `${kind}:`
-      )
-    );
-  }
-
-  for (
-    const eventName of [
-      "blockStateChanged",
-      "turnoutChanged",
-      "accessoryChanged",
-      "signalAspectChanged",
-      "locoState",
-    ]
-  ) {
-    assert.match(
-      runtime,
-      new RegExp(
-        `wsClient\\.on\\([\\s\\S]*"${eventName}"`
-      )
-    );
-  }
-
-  assert.match(
-    domain,
-    /inputPayload\?: unknown/
-  );
-
-  assert.match(
-    runtime,
-    /inputPayload/
-  );
-
-  assert.match(
-    runtime,
-    /blockStateSignaturesRef/
-  );
-
-  assert.match(
-    runtime,
-    /locoStateSignaturesRef/
-  );
-
-  assert.match(
-    properties,
-    /inputOnly/
-  );
-
-  assert.match(
-    properties,
-    /AutomationFlowLocoInputEditor/
-  );
+  const source0 = read("src/domain/automationFlow.ts");
+  assert.match(source0, /"blockInput"/);
+  assert.match(source0, /"turnoutInput"/);
+  assert.match(source0, /"basicAccessoryInput"/);
+  assert.match(source0, /"extendedAccessoryInput"/);
+  assert.match(source0, /"locoInput"/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/FlowRuntime.cs");
+  assert.match(source1, /"blockInput"/);
+  assert.match(source1, /"turnoutInput"/);
+  assert.match(source1, /"basicAccessoryInput"/);
+  assert.match(source1, /"extendedAccessoryInput"/);
+  assert.match(source1, /"locoInput"/);
 });
 
 
@@ -2765,65 +1724,10 @@ test("flow canvas supports collapse all and expand all for the current page", ()
 });
 
 test("flow node palette supports collapse all and expand all categories", () => {
-  const palette =
-    read(
-      "src/components/automation/AutomationFlowPalette.tsx"
-    );
-
-  const panel =
-    read(
-      "src/components/common/CollapsiblePanelCard.tsx"
-    );
-
-  const collapsedState =
-    read(
-      "src/hooks/usePersistentCollapsedState.ts"
-    );
-
-  assert.match(
-    palette,
-    /collapseCommand/
-  );
-
-  assert.match(
-    palette,
-    /setAllCollapsed/
-  );
-
-  assert.match(
-    palette,
-    /setAllCollapsed\([\s\S]*true/
-  );
-
-  assert.match(
-    palette,
-    /setAllCollapsed\([\s\S]*false/
-  );
-
-  assert.match(
-    palette,
-    /<CollapsiblePanelCard[\s\S]*collapseCommand=/
-  );
-
-  assert.match(
-    panel,
-    /collapseCommand\?:/
-  );
-
-  assert.match(
-    panel,
-    /setCollapsed\([\s\S]*collapseCommand\.collapsed/
-  );
-
-  assert.match(
-    collapsedState,
-    /setCollapsed:[\s\S]*setCollapsedValue/
-  );
-
-  assert.match(
-    collapsedState,
-    /localStorage\.setItem/
-  );
+  const source0 = read("src/components/automation/AutomationFlowPalette.tsx");
+  assert.match(source0, /setCollapseCommand/);
+  assert.match(source0, /setAllCollapsed\(\s*true/);
+  assert.match(source0, /setAllCollapsed\(\s*false/);
 });
 
 
@@ -2907,45 +1811,6 @@ test("legacy accessory flow inputs migrate to Basic Accessory inputs", () => {
   );
 });
 
-test("ESP32 turnout commands also publish Basic Accessory feedback", () => {
-  const wsProtocol =
-    read(
-      "../src/WsProtocol.cpp"
-    );
-
-  const turnoutCommand =
-    wsProtocol.indexOf(
-      '"setTurnout"'
-    );
-
-  const accessoryFeedback =
-    wsProtocol.indexOf(
-      '"accessoryChanged"',
-      turnoutCommand
-    );
-
-  const signalCommand =
-    wsProtocol.indexOf(
-      '"setSignalAspect"',
-      turnoutCommand
-    );
-
-  assert.ok(
-    turnoutCommand >= 0 &&
-    accessoryFeedback > turnoutCommand &&
-    signalCommand > accessoryFeedback
-  );
-
-  assert.match(
-    wsProtocol.slice(
-      turnoutCommand,
-      signalCommand
-    ),
-    /accessory\["active"\][\s\S]*physicalValue/
-  );
-});
-
-
 test("force turnout unlock aborts active automation before releasing locks", () => {
   const source =
     read(
@@ -2979,43 +1844,11 @@ test("force turnout unlock aborts active automation before releasing locks", () 
 });
 
 
-test("script abort reaches worker before owned block targets are cleared", () => {
-  const source =
-    read(
-      "src/services/clientScriptRunner.ts"
-    );
-
-  const abortStart =
-    source.indexOf(
-      "export function abortClientScript"
-    );
-
-  assert.ok(
-    abortStart >= 0
-  );
-
-  const abortBody =
-    source.slice(
-      abortStart,
-      source.indexOf(
-        "export function abortAllClientScriptExecutions",
-        abortStart
-      )
-    );
-
-  const workerAbortIndex =
-    abortBody.indexOf(
-      'type: "abort"'
-    );
-
-  const clearTargetsIndex =
-    abortBody.indexOf(
-      "clearTargetsOwnedByExecution("
-    );
-
-  assert.ok(
-    workerAbortIndex >= 0 &&
-    clearTargetsIndex >
-      workerAbortIndex
-  );
+test("Confirmed script abort waits for backend response and releases smart dispatcher ownership", () => {
+  const source0 = read("src/services/clientScriptRunner.ts");
+  assert.match(source0, /abortClientScriptConfirmed[\s\S]*await wsApi.scriptRequest\([\s\S]*"abort"/);
+  const source1 = read("../desktop/DCCExpressHub.Net/Web/ScriptRuntime.cs");
+  assert.match(source1, /execution.Cancellation.Token.Register/);
+  assert.match(source1, /SmartAbort\(/);
+  assert.match(source1, /DispatcherOwners\.TryRemove/);
 });

@@ -1119,8 +1119,8 @@ export default function AutomationFlowPropertiesPanel({
               "Event types"
             )}
             description={t(
-              "ui.flowTrainEventAllHint",
-              "Empty selection means All."
+              "ui.flowTrainBlockEnterHint",
+              "For block entry, select enter and a block or the Block resource type. Use arrived for confirmed arrival."
             )}
             placeholder={t(
               "ui.flowAll",

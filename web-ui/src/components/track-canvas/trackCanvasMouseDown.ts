@@ -95,6 +95,8 @@ export type TrackCanvasMouseDownContext = {
   turnoutSelectionModeRef: MouseDownRef<boolean>;
   selectedElementRef: MouseDownRef<BaseElement | null>;
   showBuildings: boolean;
+  showEconomyCards: boolean;
+  showLabels: boolean;
   currentCursorRef: MouseDownRef<BaseElement | null>;
   signalAspectPopoverRef: MouseDownRef<SignalAspectPopoverState>;
   doubleTurnoutPopoverRef: MouseDownRef<DoubleTurnoutPopoverState>;
@@ -151,7 +153,7 @@ export function handleTrackCanvasMouseDown(
     editModeRef,
     turnoutSelectionModeRef,
     selectedElementRef,
-    showBuildings,
+    showBuildings, showEconomyCards, showLabels,
     currentCursorRef,
     signalAspectPopoverRef,
     doubleTurnoutPopoverRef,
@@ -212,7 +214,7 @@ export function handleTrackCanvasMouseDown(
     currentLayout.gridSize
   );
 
-  const hitElement = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, currentEditMode, showBuildings);
+  const hitElement = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, currentEditMode, showBuildings, showEconomyCards, showLabels);
 
   if (!editModeRef.current && hitElement instanceof EmergencyButtonElement) {
     hitElement.press();
@@ -356,7 +358,7 @@ export function handleTrackCanvasMouseDown(
   }
 
   if (currentTool.mode === "delete") {
-    const element = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, true);
+    const element = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, true, showBuildings, showEconomyCards, showLabels);
 
     if (element) {
       onBeforeLayoutChange?.();

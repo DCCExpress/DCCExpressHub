@@ -6,12 +6,16 @@ export type EditorSettings = {
     showSignalAddress: boolean;
     showTurnoutAddress: boolean;
     showSegments: boolean;
+    showReservedRoutes: boolean;
+    showPlannedRoutes: boolean;
     showGrid: boolean;
     snapToGrid: boolean;
     showElementNames: boolean;
     showBlockNames: boolean;
     showOrientation?: boolean;
     showBuildings: boolean;
+    showLabels: boolean;
+    showEconomyCards: boolean;
 };
 
 const STORAGE_KEY = "dcc-express.editor.settings";
@@ -22,12 +26,16 @@ const defaultEditorSettings: EditorSettings = {
     showSignalAddress: false,
     showTurnoutAddress: false,
     showSegments: false,
+    showReservedRoutes: true,
+    showPlannedRoutes: true,
     showGrid: true,
     snapToGrid: true,
     showElementNames: false,
     showBlockNames: false,
     showOrientation: true,
     showBuildings: true,
+    showLabels: true,
+    showEconomyCards: true,
 };
 
 type EditorSettingsContextValue = {
@@ -78,6 +86,10 @@ function loadSettings(): EditorSettings {
                     ? parsed.showBuildings
                     : defaultEditorSettings.showBuildings,
 
+            showLabels: parsed.showLabels !== false,
+            showReservedRoutes: parsed.showReservedRoutes !== false,
+            showPlannedRoutes: parsed.showPlannedRoutes !== false,
+            showEconomyCards: parsed.showEconomyCards !== false,
             showGrid:
                 typeof parsed.showGrid === "boolean"
                     ? parsed.showGrid

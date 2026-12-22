@@ -30,7 +30,10 @@ public sealed record DispatcherLegLeaseInfo(
     ushort[] SafetySensors,
     uint[] ResourceTokens,
     string TargetMarker,
-    long AcquiredAtMs);
+    long AcquiredAtMs)
+{
+    public DispatcherTurnoutRequirement[] TurnoutStates { get; init; } = [];
+}
 
 public sealed record DispatcherAcquireResult(
     bool Ok,
@@ -69,7 +72,10 @@ public sealed record DispatcherRouteLeaseInfo(
     ushort[] TurnoutAddresses,
     uint[] ResourceTokens,
     DispatcherRouteTargetLease[] Targets,
-    long AcquiredAtMs);
+    long AcquiredAtMs)
+{
+    public DispatcherTurnoutRequirement[] TurnoutStates { get; init; } = [];
+}
 
 public sealed record DispatcherRouteAcquireResult(
     bool Ok,
@@ -972,7 +978,7 @@ public sealed class DispatcherRuntime
                     sensors,
                     resourceTokens,
                     marker,
-                    Environment.TickCount64);
+                    Environment.TickCount64) { TurnoutStates = turnouts };
 
             lock (_gate)
                 _leases[request.OwnerId] = lease;
@@ -1320,7 +1326,7 @@ public sealed class DispatcherRuntime
                     turnoutAddresses,
                     resourceTokens,
                     targets.ToArray(),
-                    Environment.TickCount64);
+                    Environment.TickCount64) { TurnoutStates = turnouts };
 
             lock (_gate)
                 _routeLeases[

@@ -32,6 +32,7 @@ export function useLocoDialogState(
   persistLocos: (locos: Loco[]) => Promise<void> = saveLocos
 ) {
   const [locos, setLocos] = useState<Loco[]>([]);
+  const [savedLocos, setSavedLocos] = useState<Loco[]>([]);
   const [
     functionBindings,
     setFunctionBindings,
@@ -57,7 +58,9 @@ export function useLocoDialogState(
           getFunctionBindings(),
         ]);
 
-        setLocos(data.map(ensureLocoFunctions));
+        const loaded = data.map(ensureLocoFunctions);
+        setLocos(loaded);
+        setSavedLocos(loaded);
         setFunctionBindings(bindings);
         setSelectedId(data[0]?.id ?? "");
       } catch (error) {
@@ -236,13 +239,14 @@ export function useLocoDialogState(
     try {
       setSaving(true);
       setMessage("");
-      await Promise.all([
-        persistLocos(locos.map(loco => ensureLocoFunctions({
+      const submitted = locos.map(loco => ensureLocoFunctions({
           ...loco,
           minimumSpeed: loco.minimumSpeed ?? 8,
           mediumSpeed: loco.mediumSpeed ?? 24,
           cruisingSpeed: loco.cruisingSpeed ?? Math.min(20, loco.maxSpeed || 126),
-        }))),
+        }));
+      await Promise.all([
+        persistLocos(submitted).then(() => setSavedLocos(submitted)),
         saveFunctionBindings(
           functionBindings
         ),
@@ -269,6 +273,7 @@ export function useLocoDialogState(
     activeActionHook,
     setActiveActionHook,
     selectedLoco,
+    savedLoco: savedLocos.find(loco => loco.id === selectedId),
     functionOptions,
     updateSelectedLoco,
     setLocoActive,

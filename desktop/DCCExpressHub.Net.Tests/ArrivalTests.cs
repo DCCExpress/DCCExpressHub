@@ -38,7 +38,10 @@ internal static class ArrivalTests
         await Scenario(true, false, true, false, true, "doubleFlip");
         await Scenario(true, true, true, true, true, "doubleFlip");
         await Scenario(true, true, true, false, false, "before");
-        Console.WriteLine("Movement arrival, orientation, STOP and persistence: 70 scenarios PASS");
+        await Scenario(false, true, false, false, false, "resume");
+        Console.WriteLine("Movement arrival, orientation, STOP, Resume and persistence: 71 scenarios PASS");
+        await Scenario(false, true, false, false, false, "entry");
+        Console.WriteLine("Block enter before multi-sensor arrived: PASS");
         foreach (var reverse in new[] { false, true })
             await Scenario(reverse, true, false, false, false, "precision");
         await Scenario(false, true, false, false, true, "precision");
@@ -57,16 +60,18 @@ internal static class ArrivalTests
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
         var doubleFlip = stop == "doubleFlip";
         var precision = stop is "precision" or "lostSensor";
-        var complete = stop == "" || doubleFlip || precision;
+        var complete = stop is "" or "resume" or "entry" || doubleFlip || precision;
         var count = via ? 3 : 2;
         var nodes = new[] { "A", "B", "C" }.Take(count).ToArray();
         var blocks = nodes.Select((name, i) => new { id = i + 1, name, nodeIndex = i }).ToArray();
         // A stale event rule must not replace the real occupancy edge in precision mode.
         var stale = new[] { new { sensor = 999, state = true } };
         var legacy = new { arrival = stale, arrived = stale, leave = stale };
+        var overlap = new { arrived = new[] { new { sensor = 11, state = false }, new { sensor = 12, state = true } } };
         var elements = blocks.SelectMany(b => new object[] {
             new { b.id, b.name, type = "trackblock", text = b.name, sensorAddress = b.id + 10, length = b.id == 1 ? 400 : 600,
-                eventConfig = precision ? new { forward = legacy, reverse = legacy } : null },
+                eventConfig = precision ? (object)new { forward = legacy, reverse = legacy } :
+                    stop == "entry" && b.id == 2 ? new { forward = overlap } : null },
             new { id = b.id + 10, type = "tracksensor", address = b.id + 10 }
         });
         var edges = new List<object>();
@@ -94,6 +99,10 @@ internal static class ArrivalTests
         var switches = new SwitchManManager();
         var dispatcher = new DispatcherRuntime(layout, cc, switches, NullLogger<DispatcherRuntime>.Instance);
         var events = new TrainEventRuntime(env, NullLogger<TrainEventRuntime>.Instance);
+        var observed = new System.Collections.Concurrent.ConcurrentQueue<TrainEventPayload>();
+        events.Changed += e => {
+            if (e.ResourceType == "block" && e.Event is "enter" or "arrived") observed.Enqueue(e);
+        };
         var movement = new MovementRuntime(layout, dispatcher, switches, new(env), events, cc, state,
             env, new(), new(), NullLogger<MovementRuntime>.Instance);
         var tracking = new TrainTrackingRuntime(env, layout, state, cc, movement, NullLogger<TrainTrackingRuntime>.Instance);
@@ -126,6 +135,7 @@ internal static class ArrivalTests
             Verify();
             layout.SetSensor(12, true);
             Verify();
+            Check(observed.IsEmpty, "manual tracking emitted train events");
             return;
         }
         // A stale marker cannot promote or overwrite the active reservation.
@@ -214,8 +224,25 @@ internal static class ArrivalTests
         {
             if (e.Event == stop && stop is "arrived" or "afterLeave") Stop();
         };
+        var driver = new TrainDriverRuntime(movement);
         movement.MotionStarted += (_, _) =>
         {
+            if (stop == "resume")
+            {
+                var task = driver.Snapshot().Single().TaskId;
+                Check(driver.Stop(task), "driver pause");
+                layout.SetSensor(12, true);
+                Check(!driver.Resume(task) && driver.Snapshot().Single() is
+                    { Status: "paused", Error: "resume_sensor:12" } &&
+                    movement.GetState("test").DesiredSpeed == 0 &&
+                    dispatcher.Snapshot().Length == 1, "blocked resume lost hold or authority");
+                layout.SetSensor(12, false);
+                Check(SpinWait.SpinUntil(() => layout.TryGetSensorState(12, out var on) && !on, 2000),
+                    "sensor OFF did not settle");
+                Check(movement.GetState("test").DesiredSpeed == 0 && driver.Resume(task) &&
+                    movement.GetState("test").DesiredSpeed == 24 &&
+                    driver.Snapshot().Single() is { Status: "running", Error: null }, "explicit retry");
+            }
             if (precision)
             {
                 if (entered != 0) return;
@@ -228,7 +255,7 @@ internal static class ArrivalTests
             if (stop == "before") { Stop(); return; }
             layout.SetSensor(12, true);
             if (stop == "reedPulse") Stop();
-            if (!reed && stop != "waitLeave") layout.SetSensor(11, false);
+            if (!reed && stop is not ("waitLeave" or "entry")) layout.SetSensor(11, false);
         };
         bool sent = false;
         movement.Changed += s =>
@@ -252,6 +279,17 @@ internal static class ArrivalTests
         }
         var result = movement.StartTransient(new() { Id = "test", Name = "test", Speed = 43,
             RouteRef = new() { FromBlockId = 1, ToBlockId = count, Direction = direction } });
+        if (stop == "entry")
+        {
+            Check(SpinWait.SpinUntil(() => !observed.IsEmpty, 3000), "missing block enter");
+            layout.SetSensor(12, true);
+            await Task.Delay(250);
+            Check(observed.Count == 1 && observed.Single() is
+                { Event: "enter", ResourceId: 2, SensorAddress: 12, LocoAddress: 7 } &&
+                Position() == 1 && dispatcher.Snapshot().Length == 1,
+                "repeated enter or premature handoff during overlap");
+            layout.SetSensor(11, false);
+        }
         Check(result.Ok, description + " " + result.Error);
         var timeout = Environment.TickCount64 + 6000;
         while (movement.IsLocoManaged(7) && Environment.TickCount64 < timeout)
@@ -259,6 +297,11 @@ internal static class ArrivalTests
         var final = movement.GetState("test");
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
         var history = movement.BrakeHistory();
+        if (complete && stop != "lostSensor")
+            Check(observed.Select(e => $"{e.Event}:{e.ResourceId}").SequenceEqual(
+                Enumerable.Range(2, count-1).SelectMany(id => new[] { $"enter:{id}", $"arrived:{id}" })),
+                "block event order " + description + " " + string.Join(",", observed.Select(e=>e.Event)));
+        if (stop == "before") Check(observed.IsEmpty, "cancelled leg emitted enter");
         if (!precision) Check(history.Length == 0, "unexpected precision trace");
         if (precision && stop != "lostSensor")
         {

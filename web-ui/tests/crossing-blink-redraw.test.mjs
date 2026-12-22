@@ -20,6 +20,6 @@ test("TrackCanvas owns level-crossing blink redraw", () => {
 
   assert.match(
     source,
-    /window\.setInterval\(\(\) => \{[\s\S]*?element instanceof TrackLevelCrossingElement[\s\S]*?requestDraw\(\)[\s\S]*?\}, 225\)/
+    /window\.setInterval\(\(\) => \{[\s\S]*?element instanceof TrackLevelCrossingElement[\s\S]*?requestDraw\(\)[\s\S]*?\}, 500\)/
   );
 });

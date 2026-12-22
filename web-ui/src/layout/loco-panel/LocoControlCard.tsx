@@ -5,7 +5,7 @@ import type { TrainDriverStatePayload } from "@domain/wsTypes";
 import { wsClient } from "../../services/wsClient";
 import { getMovementTaskStates, subscribeMovementTaskStates } from "../../services/movementEngine";
 import { getSequentialMovementStates, subscribeSequentialMovementStates } from "../../services/sequentialMovementStates";
-import { resolveLocoTaskStatus, formatLocoTaskStatus, movementBlockLabel } from "../../services/locoTaskStatus";
+import { driverPauseMessage, resolveLocoTaskStatus, formatLocoTaskStatus, movementBlockLabel } from "../../services/locoTaskStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -521,7 +521,7 @@ export default function LocoControlCard({
               </Badge>
             </Group>
             <Text size="xs" c="dimmed" lineClamp={2}>
-              {formatLocoTaskStatus(taskStatus)}
+              {driver?.status === "paused" ? driverPauseMessage(driver, t) : formatLocoTaskStatus(taskStatus)}
             </Text>
           </Stack>
         )}

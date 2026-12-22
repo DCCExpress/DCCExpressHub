@@ -5,6 +5,7 @@ export type LayerId =
   | "track"
   | "blocks"
   | "buildings"
+  | "labels"
   | "buttons"
   | "sensors"
   | "signals"

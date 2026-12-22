@@ -28,6 +28,7 @@ public sealed class WsRuntimeCoordinator : BackgroundService
     readonly object _powerResyncGate = new();
     DateTimeOffset? _powerResyncDue;
     bool? _powerOn;
+    int _powerGeneration;
 
 
     public WsRuntimeCoordinator(
@@ -75,6 +76,7 @@ public sealed class WsRuntimeCoordinator : BackgroundService
             lock (_powerResyncGate)
             {
                 _powerOn = null;
+                _powerGeneration++;
                 _powerResyncDue = null;
                 _runtime.InvalidateSensorStates();
                 _runtime.InvalidateTurnoutFeedback();
@@ -98,6 +100,7 @@ public sealed class WsRuntimeCoordinator : BackgroundService
             if (_powerOn == feedback.On)
                 return; // Duplicate broadcast must not repeatedly discard valid states.
             _powerOn = feedback.On;
+            _powerGeneration++;
             _powerResyncDue = feedback.On
                 ? DateTimeOffset.UtcNow.AddMilliseconds(1500)
                 : null;
@@ -226,6 +229,7 @@ public sealed class WsRuntimeCoordinator : BackgroundService
                 _nextDccExTurnoutRefresh = now.AddSeconds(60);
             }
             bool requestPowerOnSensors = false;
+            int generation = 0;
             if (_cc.Connected)
             {
                 lock (_powerResyncGate)
@@ -234,12 +238,21 @@ public sealed class WsRuntimeCoordinator : BackgroundService
                     {
                         _powerResyncDue = null;
                         requestPowerOnSensors = true;
+                        generation = _powerGeneration;
                     }
                 }
             }
             if (requestPowerOnSensors)
             {
                 var requested = await _cc.RequestSensorSnapshotAsync(ct);
+                // Snapshot requests do not guarantee a sensorChanged event.
+                // Recheck after asynchronous I/O and before each signal.
+                await _signalAutomation.ResyncAsync(() =>
+                {
+                    lock (_powerResyncGate)
+                        return _powerOn == true && generation == _powerGeneration &&
+                            !ct.IsCancellationRequested;
+                });
                 _log.LogInformation(
                     "{CommandCenter} power ON sensor interrogation {Result}; missing feedback remains UNKNOWN",
                     _cc.Name,

@@ -7,7 +7,7 @@ const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'u
 const source = ts.transpileModule(read('domain/automationFlow.ts'), {
   compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}
 }).outputText;
-const {normalizeAutomationFlowDocument: normalize, retiredFlowKinds, isAutomationFlowInputNodeKind: input}
+const {generateAutomationFlowPageScript: generate, normalizeAutomationFlowDocument: normalize, retiredFlowKinds, isAutomationFlowInputNodeKind: input}
   = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 test('33 selectable event nodes and 11 readable retired kinds', () => {
@@ -48,3 +48,20 @@ test('settings and branch handles survive JSON persistence and old sensor waits 
  assert.deepEqual(saved.edges.map(e=>e.sourceHandle),[undefined,'success','timeout','true']);
  data.forEach((item,i)=>Object.entries(item).forEach(([key,value])=>assert.deepEqual(saved.nodes[i].data[key],value,key)));
 });
+
+for (const wait of [false, true]) {
+  test("sensor-triggered audio preserves wait mode " + wait, () => {
+    const doc = normalize({
+      pages: [{id: "p", name: "Arrival"}],
+      nodes: [
+        {id: "s", data: {pageId: "p", kind: "sensorInput", sensorAddress: 1001}},
+        {id: "a", data: {pageId: "p", kind: "playAudio", audioName: "arrival.mp3", audioWaitForEnd: wait}},
+        {id: "l", data: {pageId: "p", kind: "log", message: "done"}},
+      ],
+      edges: [{source: "s", target: "a"}, {source: "a", target: "l"}],
+    });
+    const {code} = generate(doc, "p", {inputNodeId: "s", inputPayload: {address: 1001, state: true}});
+    assert.match(code, /playAudio\("arrival\.mp3"\);[\s\S]*log\("done"/);
+    assert.equal(code.includes('await playAudio("arrival.mp3")'), wait);
+  });
+}

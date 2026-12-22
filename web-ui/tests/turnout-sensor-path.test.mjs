@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collectTurnoutSensorPaths } from "../src/services/turnoutSensorPath.ts";
+import { load } from "./editor-test-runtime.mjs";
+const { collectTurnoutSensorPaths } = await load("services/turnoutSensorPath");
 
 const layout = {
   layers: [{

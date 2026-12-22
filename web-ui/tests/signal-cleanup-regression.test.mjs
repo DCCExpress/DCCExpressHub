@@ -14,15 +14,10 @@ assert.match(editor, /Output not configured/);
 
 const maintenance = read("src/api/signalLogicMaintenance.ts");
 assert.match(maintenance, /deleteSignalAutomationById/);
-assert.match(maintenance, /rawContainsSignalId/);
-assert.match(maintenance, /still present after cleanup/);
-assert.match(maintenance, /deleteAutomationReference/);
-assert.match(maintenance, /still referenced after cleanup/);
-
-const integrity = read("src/components/IntegrityCheckDialog.tsx");
-assert.match(integrity, /deleteSignalAutomationById/);
-assert.match(integrity, /deleteAutomationReference/);
-assert.match(integrity, /Delete orphan signal automation/);
+assert.match(maintenance, /deleteSignalAutomationByAddress/);
+assert.match(maintenance, /Number\(row.address\)===signalAddress/);
+assert.match(maintenance, /Refusing to delete signal automation by layout ID/);
+assert.match(maintenance, /Conditions are address-authoritative/);
 
 const element = read("src/models/editor/elements/TrackSignalElement.ts");
 assert.match(element, /createDefaultSignalOutputConfiguration\(0, 2\)/);
