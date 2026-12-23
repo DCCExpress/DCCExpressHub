@@ -37,6 +37,18 @@ These projects inspired our approach to layout management and automation.
 
 We are still tracing the original artists and permissions for the Bobó, Csörgő, Szergej, TRAXX and passenger coach illustrations. If you recognize a drawing, please contact us so we can credit the artist, clarify permission or replace the image.
 
+### Help identify a drawing
+
+Open the original file to check the livery, details and proportions.
+
+- [Bobó](web-ui/public/images/bobo.png)
+- [Csörgő](web-ui/public/images/csorgo.png)
+- [Szergej](web-ui/public/images/szergej.png)
+- [TRAXX](web-ui/public/images/traxx.png)
+- [Passenger coach](web-ui/public/images/vagon.png)
+
+In your issue, include the filename, the artist’s preferred credit and a link to the original publication. If the artist published reuse terms, link to those too. Please keep private correspondence and personal contact details out of public issues.
+
 - [GitHub Issues](https://github.com/DCCExpress/DCCExpressHub/issues) — Help identify the artists
 
 ## User interface and tools

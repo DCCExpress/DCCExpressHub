@@ -13,7 +13,7 @@
 ![Mantine](https://img.shields.io/badge/Mantine-9-339AF0?logo=mantine&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
 
-![Vite](https://img.shields.io/badge/Development-AI--Assisted-7C3AED)
+[![AI-assisted development](https://img.shields.io/badge/Development-AI--Assisted-7C3AED)](CREDITS.md#ai-assisted-development)
 
 ![DCC-EX](https://img.shields.io/badge/DCC--EX-Supported-E67E22)
 ![YaMoRC](https://img.shields.io/badge/YaMoRC-Supported-1B8B58)
@@ -395,6 +395,15 @@ Route generation requires exactly one **Direction** element across the entire la
 - [Project website](https://dccexpress.github.io/DCCExpressHubWeb/?lang=en)
 - [DCC-EX](https://dcc-ex.com/)
 - [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter)
+
+## Contributors
+
+| [![Ervin Jung](https://avatars.githubusercontent.com/u/10694715?s=64&v=4)](https://github.com/jungervin) | [![Codex](https://avatars.githubusercontent.com/u/267193182?s=64&v=4)](https://github.com/codex) |
+| :---: | :---: |
+| [Ervin Jung](https://github.com/jungervin) | [OpenAI Codex](https://github.com/codex) |
+| Project maintainer · Railway design and testing | AI coding assistant · Implementation, tests and documentation |
+
+[View the contribution history](https://github.com/DCCExpress/DCCExpressHub/graphs/contributors)
 
 ## Credits & acknowledgements
 
