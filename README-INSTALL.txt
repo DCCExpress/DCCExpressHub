@@ -9,8 +9,8 @@ Versioning:
 - The Android display version is synchronized for Alpha14.
 - build-desktop.ps1 generates web-ui/dist/version.json from VERSION and copies the
   built web UI to desktop/DCCExpressHub.Net/wwwroot.
-- For release tags use .\release.ps1 0.1.0-alpha.14 on the alpha14 branch
-  after validating a clean working tree and reviewing changes.
+- The .NET and Android prerelease uses the alpha14 tag on main.
+  Tags beginning with v trigger a separate firmware workflow.
 
 Windows desktop:
 - .\build-desktop.ps1 -Configuration Release -Publish
@@ -18,7 +18,8 @@ Windows desktop:
 
 Linux:
 - .\run-linux.sh --build (on Linux, with the alpha14 branch checked out)
-- No prepackaged Linux release is currently documented.
+- Prebuilt Linux x64 and ARM64 archives include the .NET runtime.
+  Extract the archive and run bash start-hub.sh from its directory.
 
 Android:
 - Experimental .NET 10 / MAUI app; network command-station connections only.

@@ -166,6 +166,8 @@ public sealed class MovementPlanModel
     public MovementPlanResourceModel[] Resources { get; set; } = [];
     public MovementPlanResourceModel[] Blocks { get; set; } = [];
     public MovementPlanLegModel[] Legs { get; set; } = [];
+
+    public string DescribeRoute() => string.Join(" \u2192 ", Blocks.Select(block => block.Name));
 }
 
 public sealed record MovementSafetyExpectedBlock(
@@ -2771,8 +2773,7 @@ public sealed class MovementRuntime
         Publish(execution, execution.State with
         {
             PlannedLegs = MovementDisplayLeg.FromPlan(candidate.Plan),
-            RouteDescription = string.Join(" â†’ ",
-                candidate.Plan.Blocks.Select(item => item.Name)),
+            RouteDescription = candidate.Plan.DescribeRoute(),
             Info = "Station Route replanned at " + blockedLeg.From.Name +
                 ": destination " + currentPlan.Blocks[^1].Name +
                 " unavailable; new destination " +
@@ -4654,7 +4655,7 @@ public sealed class MovementRuntime
                         source.Key,
                         "Starting from " + source.Name,
                         null,
-                        string.Join(" â†’ ", plan.Blocks.Select(block => block.Name)))
+                        plan.DescribeRoute())
                     { PlannedLegs = MovementDisplayLeg.FromPlan(plan) }
             };
 

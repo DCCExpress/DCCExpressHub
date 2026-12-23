@@ -267,48 +267,21 @@ function toEditorRow(
   };
 }
 
-function createDefaultAction(
-  scripts:
-    AutomationScriptDefinition[],
-  movements:
-    MovementPage[]
-): TimetableActionDefinition {
-  const targetType:
-    TimetableTargetType =
-    scripts.length > 0
-      ? "script"
-      : "movement";
-
-  return {
-    id:
-      createTimetableActionId(),
-    targetType,
-    targetId:
-      targetType ===
-        "script"
-        ? scripts[0]?.id ??
-          ""
-        : movements[0]?.id ??
-          "",
-  };
+function createDefaultAction(scripts: AutomationScriptDefinition[]): TimetableActionDefinition {
+  const id = createTimetableActionId();
+  return scripts[0]
+    ? { id, targetType: "script", targetId: scripts[0].id }
+    : { id, targetType: "fromto", targetId: "", routeRef: null, speed: 20 };
 }
 
-function createEditorRow(
-  scripts:
-    AutomationScriptDefinition[],
-  movements:
-    MovementPage[]
-): EditorRow {
+function createEditorRow(scripts: AutomationScriptDefinition[]): EditorRow {
   return {
     id:
       createTimetableEntryId(),
     enabled:
       true,
     actions: [
-      createDefaultAction(
-        scripts,
-        movements
-      ),
+      createDefaultAction(scripts),
     ],
     cron:
       "0 8",
@@ -522,10 +495,7 @@ export default function TimetableDialog({
           ...row,
           actions: [
             ...row.actions,
-            createDefaultAction(
-              scripts,
-              movements
-            ),
+            createDefaultAction(scripts),
           ],
         })
       );
@@ -1015,10 +985,7 @@ export default function TimetableDialog({
                               );
 
                             return (
-                              <Table.Tr
-                                key={
-                                  row.id
-                                }
+                              <Table.Tr id={"timetable-row-" + row.id} key={row.id}
                               >
                                 <Table.Td>
                                   <Switch
@@ -1255,9 +1222,7 @@ export default function TimetableDialog({
 
                                               <Select
                                                 size="xs"
-                                                clearable={
-                                                  false
-                                                }
+                                                allowDeselect={false}
                                                 searchable={
                                                   false
                                                 }
@@ -1324,10 +1289,10 @@ export default function TimetableDialog({
                                               {action.targetType === "fromto" ? (
                                                 <Group gap={4} wrap="nowrap">
                                                   <Stack gap={3} w={225} align="flex-start">
-                                                    <Text size="xs" maw="100%" truncate>{action.targetId || "Select exact route"}</Text>
+                                                    <Text size="xs" maw="100%" truncate>{action.routeRef ? action.targetId : t("ui.movementSelectRoute")}</Text>
                                                     {action.targetId && <CruisingSpeedInfo compact />}
                                                   </Stack>
-                                                  <Button size="compact-xs" variant="light" onClick={() => setRoutePicker({ rowId: row.id, actionId: action.id })}>...</Button>
+                                                  <Button size="compact-xs" aria-label={t("ui.movementSelectRoute")} variant="light" onClick={() => setRoutePicker({ rowId: row.id, actionId: action.id })}>...</Button>
                                                 </Group>
                                               ) : <Select
                                                 size="xs"
@@ -1422,12 +1387,7 @@ export default function TimetableDialog({
                                           size={14}
                                         />
                                       }
-                                      disabled={
-                                        scripts.length ===
-                                          0 &&
-                                        movements.length ===
-                                          0
-                                      }
+                                      disabled={saving || !!loadError}
                                       onClick={
                                         () =>
                                           addAction(
@@ -1495,28 +1455,15 @@ export default function TimetableDialog({
                 size={16}
               />
             }
-            disabled={
-              loading ||
-              saving ||
-              (
-                scripts.length ===
-                  0 &&
-                movements.length ===
-                  0
-              )
-            }
-            onClick={
-              () =>
-                setRows(
-                  current => [
-                    ...current,
-                    createEditorRow(
-                      scripts,
-                      movements
-                    ),
-                  ]
-                )
-            }
+            disabled={loading || saving || !!loadError}
+            onClick={() => {
+              const row = createEditorRow(scripts);
+              setViewMode("editor");
+              setRows(current => [...current, row]);
+              requestAnimationFrame(() => {
+                document.getElementById("timetable-row-" + row.id)?.scrollIntoView({ block: "nearest" });
+              });
+            }}
           >
             {
               t(
@@ -1553,7 +1500,7 @@ export default function TimetableDialog({
               loading={
                 saving
               }
-              disabled={loading}
+              disabled={loading || !!loadError}
               onClick={
                 () => {
                   void persist();

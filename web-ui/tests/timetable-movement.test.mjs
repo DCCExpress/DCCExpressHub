@@ -456,3 +456,12 @@ test("timetable can jump FastClock to fifteen seconds before earliest runnable s
     /timetableJumpBeforeFirst/
   );
 });
+
+test("timetable accepts new rows and actions without saved scripts or legacy movements", () => {
+  const dialog = read("src/components/TimetableDialog.tsx");
+  assert.doesNotMatch(dialog, /movements\.length/);
+  assert.match(dialog, /function createDefaultAction[^]*?targetType: "fromto", targetId: "", routeRef: null/);
+  assert.equal(dialog.match(/createDefaultAction\(scripts\)/g)?.length, 2);
+  assert.match(dialog, /setViewMode\("editor"\);\s*setRows/);
+  assert.match(dialog, /action.targetType === "fromto"\s*\? !action.routeRef/);
+});

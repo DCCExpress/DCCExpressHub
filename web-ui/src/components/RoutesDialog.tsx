@@ -1,4 +1,4 @@
-import { hasRouteEndpoints } from "./routes/routeFilters";
+import { hasRouteEndpoints, matchesRouteBlock } from "./routes/routeFilters";
 import RouteDirectionBadge from "@/components/routes/RouteDirectionBadge";
 import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import {
@@ -8,6 +8,7 @@ import {
   Group,
   NumberInput,
   ScrollArea,
+  Autocomplete,
   Select,
   Stack,
   TextInput,
@@ -840,13 +841,16 @@ export default function RoutesDialog({
       ]
     );
 
-  const networkReady = hasRouteEndpoints(fromFilter, toFilter);
+  const [fromSearch, setFromSearch] = useState("");
+  const [toSearch, setToSearch] = useState("");
+  const networkReady = hasRouteEndpoints(fromFilter ?? fromSearch, toFilter ?? toSearch);
   const pickerReady = hasRouteEndpoints(selectFromFilter, selectToFilter, !!sequenceFrom);
 
   const filteredRoutes = useMemo(() =>
     networkReady ? routes.filter(route =>
-      String(route.fromBlock.id) === fromFilter && String(route.toBlock.id) === toFilter
-    ) : [], [networkReady, routes, fromFilter, toFilter]);
+      matchesRouteBlock(route.fromBlock, fromFilter, fromSearch) &&
+      matchesRouteBlock(route.toBlock, toFilter, toSearch)
+    ) : [], [networkReady, routes, fromFilter, toFilter, fromSearch, toSearch]);
 
   const filteredCandidates =
     useMemo(
@@ -1765,25 +1769,29 @@ export default function RoutesDialog({
                   align="flex-end"
                   wrap="wrap"
                 >
-                  <Select
+                  <Autocomplete
                     label={t("ui.from")}
                     placeholder={t("ui.from")}
                     data={routeBlockOptions}
-                    value={fromFilter}
-                    onChange={setFromFilter}
+                    value={fromSearch}
+                    onChange={setFromSearch}
+                    onInput={() => setFromFilter(null)}
+                    onOptionSubmit={setFromFilter}
+                    onClear={() => setFromFilter(null)}
                     clearable
-                    searchable
                     w={220}
                   />
 
-                  <Select
+                  <Autocomplete
                     label={t("ui.to")}
                     placeholder={t("ui.to")}
                     data={routeBlockOptions}
-                    value={toFilter}
-                    onChange={setToFilter}
+                    value={toSearch}
+                    onChange={setToSearch}
+                    onInput={() => setToFilter(null)}
+                    onOptionSubmit={setToFilter}
+                    onClear={() => setToFilter(null)}
                     clearable
-                    searchable
                     w={220}
                   />
 

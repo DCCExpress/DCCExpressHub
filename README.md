@@ -22,6 +22,8 @@
 
 **Version: 0.1.0-alpha.14**
 
+**User guide · v0.1.0-alpha.14** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
+
 🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
 **DCCExpressHub** is a model railway control and automation application supporting the **DCC-EX**, **Z21 + R-BUS**, and **LocoNet** protocols.
@@ -68,7 +70,7 @@ If the Resume safety check fails, the train stays paused. Traffic control and th
 - **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
 - **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
 - **[Shunting puzzle](#playing-the-shunting-puzzle)** — rearrange real wagons to match a target order and track your time, pulls and coupling operations.
-- **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts. Enter both endpoint filters to list routes. Sequential movements reuse the previous destination as the next start block.
+- **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts. Type in either From or To to see matching routes immediately. Use both fields to narrow the list. Sequential movements reuse the previous destination as the next start block.
 - **Timetables** — schedule automatic operations.
 - **Flows and scripts** — set up event-driven automation; generate a starter script from a saved route graph.
 - **Sound** — use audio announcements and other event-driven actions.
@@ -78,6 +80,9 @@ If the Resume safety check fails, the train stays paused. Traffic control and th
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
 
 ## What's new in Alpha14
+
+- Build a sequence by choosing each route from the graph. The next leg starts at the previous destination. Check the full block path to distinguish routes with the same endpoints.
+- In the timetable, add a From–To action even if the workspace has no scripts or saved Movements.
 
 - In Flow Editor, select Train Event → `enter` and a specific block or the Block resource type to detect entry into a controlled movement's destination. This fires once per leg, independently of any extra Arrived conditions or delay. Use `arrived` for confirmed arrival. Unscoped inputs keep their previous behavior.
 
@@ -106,7 +111,7 @@ profile. Reload the workspace version if another client has saved a newer round.
 
 ### Running a timetable
 
-In **Games → Timetable**, use **Edit timetable** on a PC to schedule a script or Movement. For a test, jump to just before the first departure, start the timetable and check that FastClock is advancing. A departure at `08:15` follows FastClock. A delay of `+00:02:00` fires two real minutes after starting the timetable, even if FastClock is paused.
+In **Games → Timetable**, use **Edit timetable** on a PC to schedule a From–To route, a sequence or a script. You can add a row without an existing script or Movement. For From–To, click **…** to select a route. For a test, jump to just before the first departure, start the timetable and check that FastClock is advancing. A departure at `08:15` follows FastClock. A delay of `+00:02:00` fires two real minutes after starting the timetable, even if FastClock is paused.
 
 **Finish** stops new scheduled departures for all clients. Check running scripts, movements and the clock separately.
 
@@ -259,9 +264,9 @@ The application can also be made available to other devices on your trusted loca
 
 DCCExpressHub runs on Linux as a server. Open its interface from a browser on the computer or another device on your local network.
 
-**Requirements:** Linux (x64 or ARM64), Git, .NET 10 SDK, Node.js 20.19+ or 22.12+, and npm. Debian 12 (x64) is a tested environment.
+**Prebuilt server (experimental)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
 
-There is no prepackaged Linux release yet. Install the prerequisites if needed (instructions below), then use this quick start:
+**Building from source** requires Linux (x64 or ARM64), Git, .NET 10 SDK, Node.js 20.19+ or 22.12+, and npm. Debian 12 (x64) is a tested environment for the source installation.
 
 #### Quick Start
 

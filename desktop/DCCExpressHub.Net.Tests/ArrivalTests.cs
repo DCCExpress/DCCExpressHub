@@ -13,6 +13,12 @@ internal static class ArrivalTests
 
     public static async Task Run()
     {
+        var route = new MovementPlanModel
+        {
+            Blocks = [new() { Name = "A3" }, new() { Name = "B2" }, new() { Name = "C4" }]
+        };
+        Check(route.DescribeRoute() == "A3 → B2 → C4", "TaskMan route arrows");
+
         using (var temp = new TempLayout())
         {
             var env = new AppPaths(temp.Root);
