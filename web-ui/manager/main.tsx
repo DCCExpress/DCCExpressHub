@@ -25,6 +25,51 @@ import { version } from "../../hub-manager/version.json";
 import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
+  hubUpdates: ["Hub updates", "Hub-Updates", "Hub frissítése"],
+  hubCheck: [
+    "Check for Hub updates",
+    "Nach Hub-Updates suchen",
+    "Hub-frissítések keresése",
+  ],
+  hubCurrent: ["Up to date", "Aktuell", "Naprakész"],
+  hubInstalled: ["Installed", "Installiert", "Telepítve"],
+  hubLatest: [
+    "Latest compatible release",
+    "Neueste kompatible Version",
+    "Legújabb kompatibilis verzió",
+  ],
+  hubChoice: ["Hub version", "Hub-Version", "Hub-verzió"],
+  hubNotes: ["Release notes", "Versionshinweise", "Kiadási megjegyzések"],
+  hubInstall: [
+    "Install {{version}}",
+    "{{version}} installieren",
+    "{{version}} telepítése",
+  ],
+  hubUpgrade: [
+    "Update to {{version}}",
+    "Auf {{version}} aktualisieren",
+    "Frissítés erre: {{version}}",
+  ],
+  hubOlder: [
+    "Older version. Back up your workspace before switching.",
+    "Ältere Version. Vor dem Wechsel den Arbeitsbereich sichern.",
+    "Régebbi verzió. Váltás előtt mentsd a munkamappádat.",
+  ],
+  confirmOlder: [
+    "Switch to {{version}}",
+    "Zu {{version}} wechseln",
+    "Váltás erre: {{version}}",
+  ],
+  hubEmpty: [
+    "No compatible Linux releases found.",
+    "Keine kompatible Linux-Version gefunden.",
+    "Nincs kompatibilis Linux-kiadás.",
+  ],
+  advanced: [
+    "Advanced settings",
+    "Erweiterte Einstellungen",
+    "Speciális beállítások",
+  ],
   managerCheck: [
     "Check for updates",
     "Nach Updates suchen",
@@ -274,6 +319,7 @@ type Status = {
   arch: string;
   previous: boolean;
 };
+type HubRelease = { tag: string; version: string; directory: string };
 const protocols = [
   ["tcp", "DCC-EX TCP", "2560"],
   ["serial", "DCC-EX Serial", ""],
@@ -358,6 +404,13 @@ function Manager() {
   const [key, setKey] = useState(sessionStorage.getItem("managerKey") || "");
   const [state, setState] = useState<Status>();
   const [release, setRelease] = useState("");
+  const [releases, setReleases] = useState<HubRelease[]>();
+  const [selectedTag, setSelectedTag] = useState("");
+  const [downgrade, setDowngrade] = useState<{
+    directory: string;
+    version: string;
+    ref: string;
+  }>();
   const [confirmed, confirm] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -400,8 +453,10 @@ function Manager() {
     }
     setError("network");
   }
-  async function run(action: string) {
+  async function run(action: string, ref = release.trim(), approved?: string) {
     if (busy) return;
+    setDowngrade(undefined);
+    if (action === "hubCheck") setReleases(undefined);
     setPower(undefined);
     setBusy(action);
     if (action !== "journal") {
@@ -419,13 +474,21 @@ function Manager() {
         body: JSON.stringify({
           action,
           target: action === "managerUpdate" ? latest : undefined,
-          confirm: action === power ? power : undefined,
-          release: release.trim(),
+          confirm: action === power ? power : approved,
+          release: ref,
           config: state?.config,
         }),
       });
       const result = await response.json();
       if (!response.ok) {
+        if (result.error === "downgrade") {
+          setDowngrade({
+            directory: result.directory,
+            version: result.version,
+            ref,
+          });
+          return;
+        }
         if (response.status === 401) {
           sessionStorage.removeItem("managerKey");
           setState(undefined);
@@ -436,6 +499,11 @@ function Manager() {
         return;
       }
       sessionStorage.setItem("managerKey", key.trim());
+      if (action === "hubCheck") {
+        setReleases(result.releases);
+        setSelectedTag(result.releases[0]?.tag ?? "");
+        return;
+      }
       if (action === "managerCheck") {
         setLatest(result.latest);
         return;
@@ -465,6 +533,13 @@ function Manager() {
     if (key) void run("status");
   }, []);
   const c = state?.config;
+  const newest = releases?.[0];
+  const installedIndex =
+    releases?.findIndex((item) => item.directory === state?.version) ?? -1;
+  const selectedIndex =
+    releases?.findIndex((item) => item.tag === selectedTag) ?? -1;
+  const selected = releases?.[selectedIndex];
+  const older = installedIndex >= 0 && selectedIndex > installedIndex;
   const edit = (change: Partial<Config>) => {
     if (state) {
       setDone(false);
@@ -748,17 +823,153 @@ function Manager() {
               </Card>
               <Card withBorder>
                 <Stack>
-                  <TextInput
-                    label={t("release")}
-                    placeholder={hubVersion.replace(/^.*-alpha\./, "alpha")}
-                    value={release}
-                    onChange={(e) => setRelease(e.currentTarget.value)}
-                  />
-                  <Group>
-                    {button("install", state.running || !release.trim())}
-                    {state.previous &&
-                      button("rollback", state.running, "orange")}
+                  <Group justify="space-between">
+                    <Title order={4}>{t("hubUpdates")}</Title>
+                    {button("hubCheck")}
                   </Group>
+                  {releases && !newest && (
+                    <Alert color="orange">{t("hubEmpty")}</Alert>
+                  )}
+                  {newest && releases && (
+                    <>
+                      <Group justify="space-between">
+                        <Stack gap={2}>
+                          <Text size="sm" c="dimmed">
+                            {t("hubInstalled")}
+                          </Text>
+                          <Text fw={600}>
+                            {releases[installedIndex]?.version ||
+                              state.version ||
+                              t("missing")}
+                          </Text>
+                        </Stack>
+                        <Stack gap={2}>
+                          <Text size="sm" c="dimmed">
+                            {t("hubLatest")}
+                          </Text>
+                          <Group gap="xs">
+                            <Text fw={600}>{newest.version}</Text>
+                            {installedIndex === 0 && (
+                              <Badge color="teal">{t("hubCurrent")}</Badge>
+                            )}
+                          </Group>
+                        </Stack>
+                      </Group>
+                      <Select
+                        label={t("hubChoice")}
+                        allowDeselect={false}
+                        value={selectedTag}
+                        onChange={(value) => {
+                          setSelectedTag(value || "");
+                          setDowngrade(undefined);
+                          setDone(false);
+                        }}
+                        data={releases.map((item) => ({
+                          value: item.tag,
+                          label: item.version + " · " + item.tag,
+                        }))}
+                      />
+                      {selected && (
+                        <>
+                          {older && !downgrade && (
+                            <Alert color="orange">{t("hubOlder")}</Alert>
+                          )}
+                          <Group>
+                            {selected.directory !== state.version &&
+                              !downgrade && (
+                                <Button
+                                  color={older ? "orange" : "teal"}
+                                  disabled={state.running || !!busy}
+                                  onClick={() =>
+                                    void run(
+                                      "install",
+                                      selected.tag,
+                                      older ? selected.directory : undefined,
+                                    )
+                                  }
+                                >
+                                  {t(
+                                    older
+                                      ? "confirmOlder"
+                                      : state.version
+                                        ? "hubUpgrade"
+                                        : "hubInstall",
+                                    { version: selected.version },
+                                  )}
+                                </Button>
+                              )}
+                            <Button
+                              variant="light"
+                              component="a"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              href={
+                                "https://github.com/DCCExpress/DCCExpressHub/releases/tag/" +
+                                encodeURIComponent(selected.tag)
+                              }
+                            >
+                              {t("hubNotes")}
+                            </Button>
+                          </Group>
+                          {state.running &&
+                            selected.directory !== state.version && (
+                              <Text size="sm" c="orange">
+                                {t("stopHub")}
+                              </Text>
+                            )}
+                        </>
+                      )}
+                    </>
+                  )}
+                  <details>
+                    <summary style={{ cursor: "pointer" }}>
+                      {t("advanced")}
+                    </summary>
+                    <Stack mt="sm">
+                      <TextInput
+                        label={t("release")}
+                        placeholder={hubVersion.replace(/^.*-alpha\./, "alpha")}
+                        value={release}
+                        onChange={(e) => {
+                          setRelease(e.currentTarget.value);
+                          setDowngrade(undefined);
+                        }}
+                      />
+                      {button(
+                        "install",
+                        state.running || !release.trim() || !!downgrade,
+                      )}
+                    </Stack>
+                  </details>
+                  {downgrade && (
+                    <Alert color="orange">
+                      {t("hubOlder")}
+                      <Group mt="xs">
+                        <Button
+                          variant="default"
+                          onClick={() => setDowngrade(undefined)}
+                        >
+                          {t("cancel")}
+                        </Button>
+                        <Button
+                          color="orange"
+                          disabled={state.running || !!busy}
+                          onClick={() =>
+                            void run(
+                              "install",
+                              downgrade.ref,
+                              downgrade.directory,
+                            )
+                          }
+                        >
+                          {t("confirmOlder", { version: downgrade.version })}
+                        </Button>
+                      </Group>
+                    </Alert>
+                  )}
+                  {state.previous && (
+                    <Group>{button("rollback", state.running, "orange")}</Group>
+                  )}
                 </Stack>
               </Card>
               <Card withBorder>

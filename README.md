@@ -378,7 +378,7 @@ wget -O install-manager.sh https://raw.githubusercontent.com/DCCExpress/DCCExpre
 sudo bash install-manager.sh
 ```
 
-Open the address printed by the installer and enter the generated access key. Enter a published release tag such as `alpha15` or paste its DCCExpressHub GitHub release URL. The Alpha 16 Manager can install earlier Hub releases. A development branch alone has no downloadable Hub package.
+Open the address printed by the installer and enter the generated access key. Under **Hub updates**, select **Check for Hub updates** to list releases with a Linux package for your machine, including alpha and beta versions. The latest compatible version is selected automatically. Choose a version to read its release notes or switch to an earlier release. **Advanced settings** also accepts a release tag or a DCCExpressHub GitHub release URL.
 
 **Updating the Manager** — Install Manager 1.0.0 or later with the two commands above once. Sign in and select **Check for updates** beside the Manager version. If a newer Manager is available, save your edits and select **Update Manager**. The browser reconnects automatically. The Hub keeps running. The Manager retains the previous installation and reverts to it if the new process fails its startup checks.
 

@@ -107,6 +107,31 @@ class ManagerTest(unittest.TestCase):
                 m.unpack(io.BytesIO(data), self.home, name, digest)
         self.assertFalse((self.home / "escape").exists())
 
+    def test_compatible_hub_releases(self):
+        def item(tag, version, arch="arm64", digest="sha256:" + "a"*64):
+            return dict(tag_name=tag, prerelease=True, assets=[
+                dict(name=f"DCCExpressHub-{version}-linux-{arch}.tar.gz", digest=digest)])
+        rows = [item("alpha9", "0.1.0-alpha.9"), item("alpha15", "0.1.0-alpha.15"),
+                item("other", "0.2.0", "x64"), item("beta1", "0.1.0-beta.1"),
+                item("manager-v1.0.2", "1.0.2"), item("bad", "2.0.0", digest=None),
+                dict(item("draft", "3.0.0"), draft=True), item("stable", "0.1.0")]
+        import json
+        with patch.object(m, "ARCH", "arm64"), patch.object(m.urllib.request, "urlopen",
+                side_effect=[io.BytesIO(json.dumps(page).encode()) for page in [rows[:1]*100, rows[1:]]]):
+            self.assertEqual([x["tag"] for x in m.hub_releases()], ["stable","beta1","alpha15","alpha9"])
+
+    def test_downgrade_confirmation(self):
+        with patch.object(m, "ARCH", "arm64"):
+            self.install("0.1.0-alpha.15")
+            with self.assertRaises(m.Downgrade):
+                self.install("0.1.0-alpha.14")
+            self.assertIn("alpha.15", m.folder().name)
+            name, data = package("0.1.0-alpha.14")
+            with patch.object(m, "release", return_value=(name, "mock", hashlib.sha256(data).hexdigest())), \
+                 patch.object(m.urllib.request, "urlopen", return_value=io.BytesIO(data)):
+                m.install("alpha14", m.public(m.read_config(m.folder())), name[:-7])
+            self.assertIn("alpha.14", m.folder().name)
+
     def test_protocols(self):
         for protocol, (_, port, default) in m.PROFILES.items():
             settings = dict(m.public({}), protocol=protocol, host="localhost" if port else "/dev/ttyUSB0", port=default)

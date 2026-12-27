@@ -167,6 +167,39 @@ def write_config(root, values):
     atomic(root / ENV, "".join(f"export {k}={shlex.quote(v)}\n" for k, v in values.items()))
 
 
+def hub_version(directory):
+    match = re.fullmatch(r"DCCExpressHub-((\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+))?)-linux-(arm64|x64)", directory)
+    if not match or match[7] != ARCH:
+        return None
+    phase = ("alpha", "beta", "rc", None).index(match[5])
+    return (int(match[2]), int(match[3]), int(match[4]), phase, int(match[6] or 0)), match[1]
+
+
+def hub_releases():
+    if not ARCH:
+        raise Problem("unsupported")
+    found = {}
+    page = 1
+    while True:
+        with urllib.request.urlopen(f"{API}?per_page=100&page={page}", timeout=20) as response:
+            releases = json.load(response)
+        for item in releases:
+            tag = item["tag_name"]
+            if item.get("draft") or tag.startswith("manager-") or not re.fullmatch(r"[\w.-]{1,80}", tag):
+                continue
+            for asset in item["assets"]:
+                name = asset["name"]
+                if not name.endswith(".tar.gz") or not re.fullmatch("sha256:[0-9a-f]{64}", asset.get("digest") or ""):
+                    continue
+                version = hub_version(name[:-7])
+                if version:
+                    found.setdefault(version[0], dict(tag=tag, version=version[1], directory=name[:-7]))
+                    break
+        if len(releases) < 100:
+            return [found[key] for key in sorted(found, reverse=True)]
+        page += 1
+
+
 def release(ref):
     match = re.fullmatch(r"(?:https://github\.com/DCCExpress/DCCExpressHub/releases/(?:tag|download)/)?"
                          r"([\w.-]{1,80})(?:/([\w.-]+\.tar\.gz))?", ref)
@@ -213,9 +246,14 @@ def stopped():
         raise Problem("stopFirst")
 
 
-def install(ref, fields):
+def install(ref, fields, confirmed=None):
     stopped()
     name, url, digest = release(ref)
+    current = folder()
+    before = hub_version(current.name) if current else None
+    after = hub_version(name[:-7])
+    if before and after and after[0] < before[0] and confirmed != name[:-7]:
+        raise Downgrade(name[:-7], after[1])
     dest = BASE / "versions" / name[:-7]
     dest.parent.mkdir(exist_ok=True)
     cached = dest.exists()
@@ -318,6 +356,10 @@ def connection_info(address, state):
     return {"ip": ip, "hubUrl": url, "localOnly": local}
 
 
+class Downgrade(Exception):
+    pass
+
+
 def action(data):
     cmd = data["action"]
     if cmd in POWER_ACTIONS:
@@ -331,7 +373,7 @@ def action(data):
         return {"requested": cmd}
     root = folder()
     if cmd == "install":
-        install(data["release"], data["config"])
+        install(data["release"], data["config"], data.get("confirm"))
         root = folder()
     elif cmd != "status":
         if not root:
@@ -407,6 +449,9 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("action") == "managerCheck":
                 cmd = "managerCheck"
                 return self.reply(200, {"latest": updates.latest()[0]})
+            if data.get("action") == "hubCheck":
+                cmd = "hubCheck"
+                return self.reply(200, {"releases": hub_releases()})
             if data.get("action") in ("linuxReboot", "linuxPoweroff", "install", "status", "rollback", "save", "apply",
                                       "start", "stop", "restart", "enable", "disable"):
                 cmd = data["action"]
@@ -431,6 +476,8 @@ class Handler(BaseHTTPRequestHandler):
                     result.update(connection_info(self.connection.getsockname()[0], result))
             if cmd != "status":
                 LOG.info("%s OK %s", cmd, result.get("version", ""))
+        except Downgrade as exc:
+            return self.reply(409, {"error": "downgrade", "directory": exc.args[0], "version": exc.args[1]})
         except Problem as exc:
             LOG.warning("%s: %s", cmd, exc)
             return self.reply(400, {"error": str(exc), "journal": journal(self.server.token)})
