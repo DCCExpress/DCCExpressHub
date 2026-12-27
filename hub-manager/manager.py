@@ -1,6 +1,7 @@
 """DCCExpress Hub Manager. Runs as the Hub user, never as root."""
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -278,6 +279,41 @@ WantedBy=default.target
         raise
 
 
+def manager_ip(address):
+    # Use the actual interface reached by this client, even with multiple NICs.
+    if not ipaddress.ip_address(address).is_loopback:
+        return address
+    try:
+        candidates = subprocess.check_output(["hostname", "-I"], text=True, timeout=2).split()
+        for value in candidates:
+            ip = ipaddress.ip_address(value)
+            if ip.version == 4 and not ip.is_loopback and not ip.is_link_local:
+                return str(ip)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def connection_info(address, state):
+    ip = manager_ip(address)
+    config = state["config"]
+    port, local = config["http"], config["local"]
+    if state["running"]:
+        # A saved change only takes effect when the Hub restarts.
+        pid = ctl("show", "-p", "MainPID", "--value", UNIT, check=False)
+        if pid.isdecimal() and pid != "0":
+            try:
+                for entry in Path("/proc", pid, "environ").read_bytes().split(b"\0"):
+                    match = re.fullmatch(rb"DCCEXPRESS_HTTP_URL=http://(127\.0\.0\.1|0\.0\.0\.0):(\d+)", entry)
+                    if match:
+                        port, local = match[2].decode(), match[1] == b"127.0.0.1"
+                        break
+            except OSError:
+                pass
+    url = f"http://{ip}:{port}/" if ip and state["running"] and not local else None
+    return {"ip": ip, "hubUrl": url, "localOnly": local}
+
+
 def action(data):
     cmd = data["action"]
     if cmd in POWER_ACTIONS:
@@ -364,6 +400,8 @@ class Handler(BaseHTTPRequestHandler):
                 cmd = data["action"]
             with LOCK:
                 result = action(data)
+                if "config" in result:
+                    result.update(connection_info(self.connection.getsockname()[0], result))
             if cmd != "status":
                 LOG.info("%s OK %s", cmd, result.get("version", ""))
         except Problem as exc:

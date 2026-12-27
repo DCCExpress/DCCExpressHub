@@ -21,6 +21,7 @@ import "@mantine/core/styles.css";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
 import { version } from "../package.json";
+import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
   key: [
@@ -113,6 +114,27 @@ const messages = {
     "Hiányzó vagy hibás SHA-256",
   ],
   open: ["Open Hub", "Hub öffnen", "Hub megnyitása"],
+  hostIp: ["Server IP address", "IP-Adresse des Servers", "Szerver IP-címe"],
+  scan: [
+    "Scan with a phone on the same network to open the Hub.",
+    "Mit einem Smartphone im selben Netzwerk scannen, um den Hub zu öffnen.",
+    "Olvasd be a telefonoddal a Hub megnyitásához. A telefon legyen ugyanazon a hálózaton.",
+  ],
+  noAddress: [
+    "No LAN IPv4 address found.",
+    "Keine IPv4-Adresse im LAN gefunden.",
+    "Nem található helyi IPv4-cím.",
+  ],
+  onlyLocal: [
+    "The Hub only accepts local connections.",
+    "Der Hub akzeptiert nur lokale Verbindungen.",
+    "A Hub csak helyi kapcsolatokat fogad.",
+  ],
+  qr: [
+    "QR code for the Hub",
+    "QR-Code für den Hub",
+    "QR-kód a Hub megnyitásához",
+  ],
   system: ["Linux system", "Linux-System", "Linux rendszer"],
   stopHub: [
     "Stop the Hub first.",
@@ -189,6 +211,9 @@ type Config = {
   workspace: string;
 };
 type Status = {
+  ip: string | null;
+  hubUrl: string | null;
+  localOnly: boolean;
   config: Config;
   running: boolean;
   enabled: boolean;
@@ -432,19 +457,6 @@ function Manager() {
                         {button("stop", !state.running || !confirmed, "red")}
                         {button("restart", !confirmed, "orange")}
                         {button("status")}
-                        {state.running && !c.local && (
-                          <Button
-                            component="a"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            variant="light"
-                            href={
-                              "http://" + location.hostname + ":" + c.http + "/"
-                            }
-                          >
-                            {t("open")}
-                          </Button>
-                        )}
                       </Group>
                       <Switch
                         label={t("enabled")}
@@ -456,6 +468,54 @@ function Manager() {
                     </>
                   )}
                 </Stack>
+              </Card>
+              <Card withBorder>
+                <Group justify="space-between" gap="lg">
+                  <Stack gap="xs" style={{ flex: "1 1 240px", minWidth: 0 }}>
+                    <Text size="sm" c="dimmed">
+                      {t("hostIp")}
+                    </Text>
+                    <Text fw={700} size="xl">
+                      {state.ip || t("noAddress")}
+                    </Text>
+                    {state.hubUrl ? (
+                      <>
+                        <Text
+                          ff="monospace"
+                          size="sm"
+                          style={{ overflowWrap: "anywhere" }}
+                        >
+                          {state.hubUrl}
+                        </Text>
+                        <Text size="sm">{t("scan")}</Text>
+                        <Button
+                          component="a"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          variant="light"
+                          style={{ alignSelf: "flex-start" }}
+                          href={state.hubUrl}
+                        >
+                          {t("open")}
+                        </Button>
+                      </>
+                    ) : (
+                      state.running &&
+                      state.localOnly && <Text size="sm">{t("onlyLocal")}</Text>
+                    )}
+                  </Stack>
+                  {state.hubUrl && (
+                    <QRCodeSVG
+                      value={state.hubUrl}
+                      level="M"
+                      marginSize={4}
+                      size={185}
+                      role="img"
+                      aria-label={t("qr")}
+                      style={{ marginInline: "auto" }}
+                    />
+                  )}
+                </Group>
               </Card>
               <Card withBorder>
                 <Stack>

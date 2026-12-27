@@ -380,6 +380,8 @@ sudo bash install-manager.sh
 
 Open the address printed by the installer and enter the generated access key. Enter a published release tag such as `alpha15` or paste its DCCExpressHub GitHub release URL. The Alpha 16 Manager can install earlier Hub releases. A development branch alone has no downloadable Hub package.
 
+The Manager shows the server's IP address. When the Hub is running with network access enabled, scan the QR code from a phone on the same network or select **Open Hub**. Both use the Hub's IP address and HTTP port, so the phone does not need to resolve a `.local` name.
+
 The **Linux system** card controls the entire host. Stop the Hub first, then confirm **Restart Linux** or **Shut down Linux**. The installer grants the installing account passwordless sudo for these two specific systemctl commands. Keep the Manager access key private.
 
 Choose the command station settings, install and press **Start**. Stop trains and turn off track power before restarting or stopping the Hub. Stop the Hub before changing versions. Back up your workspace first. Restoring a previous installation switches the program and configuration back, leaving shared workspace data unchanged.

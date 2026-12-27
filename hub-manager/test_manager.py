@@ -127,6 +127,19 @@ class ManagerTest(unittest.TestCase):
                 run.assert_called_once_with(["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "--no-block", command],
                                             check=True, capture_output=True, text=True, timeout=10)
 
+    def test_hub_url(self):
+        state = dict(config=m.public({}), running=True)
+        ip = "192.168.10.8"
+        with patch.object(m, "ctl", return_value="42"), patch.object(m.Path, "read_bytes") as env:
+            env.return_value = b"X=x\0DCCEXPRESS_HTTP_URL=http://0.0.0.0:5188\0"
+            self.assertEqual(m.connection_info(ip, state)["hubUrl"], "http://192.168.10.8:5188/")
+            env.return_value = b"DCCEXPRESS_HTTP_URL=http://127.0.0.1:5188\0"
+            self.assertIsNone(m.connection_info(ip, state)["hubUrl"])
+        state["running"] = False
+        self.assertIsNone(m.connection_info(ip, state)["hubUrl"])
+        with patch.object(m.subprocess, "check_output", return_value="::1 192.168.10.8"):
+            self.assertEqual(m.manager_ip("127.0.0.1"), ip)
+
     def test_journal(self):
         result = m.subprocess.CompletedProcess([], 0, "old failure\nManager started\n", "")
         with patch.object(m.subprocess, "run", return_value=result) as run:
