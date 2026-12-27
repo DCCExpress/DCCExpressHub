@@ -29,7 +29,13 @@ umask 077
 base="$HOME/.local/share/dccexpress-manager"
 mkdir -p "$base" "$HOME/.config/systemd/user"
 cd "$base"
+build="$(mktemp -d "$base/manager-build.XXXXXXXX")"
+cd "$build"
 # EMBED
+cd "$base"
+mv -fT "$build/supervisor.py" supervisor.py
+printf '%s\n' "${build##*/}" > "$build.pointer"
+mv -fT "$build.pointer" manager-current
 if [[ ! -s token ]]; then
     python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > token
 fi
@@ -37,7 +43,7 @@ cat > "$HOME/.config/systemd/user/dccexpress-manager.service" <<'UNIT'
 [Unit]
 Description=DCCExpress Hub Manager
 [Service]
-ExecStart=/usr/bin/python3 -I %h/.local/share/dccexpress-manager/manager.py
+ExecStart=/usr/bin/python3 -I %h/.local/share/dccexpress-manager/supervisor.py
 Restart=on-failure
 RestartSec=5
 # sudo needs setuid for the two fixed systemctl commands above.

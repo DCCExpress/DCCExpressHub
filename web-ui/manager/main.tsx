@@ -20,10 +20,56 @@ import {
 import "@mantine/core/styles.css";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
-import { version } from "../package.json";
+import { version as hubVersion } from "../package.json";
+import { version } from "../../hub-manager/version.json";
 import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
+  managerCheck: [
+    "Check for updates",
+    "Nach Updates suchen",
+    "Frissítések keresése",
+  ],
+  managerUpdate: [
+    "Update Manager",
+    "Manager aktualisieren",
+    "Manager frissítése",
+  ],
+  current: [
+    "Manager is up to date.",
+    "Der Manager ist aktuell.",
+    "A Manager naprakész.",
+  ],
+  available: [
+    "Manager {{version}} available",
+    "Manager {{version}} verfügbar",
+    "Elérhető a Manager {{version}}",
+  ],
+  updateNote: [
+    "Save your edits first. The Manager will restart and reconnect. The Hub keeps running.",
+    "Änderungen zuerst speichern. Der Manager startet neu und verbindet sich wieder. Der Hub läuft weiter.",
+    "Előbb mentsd a módosításaidat. A Manager újraindul, az oldal újracsatlakozik. A Hub tovább fut.",
+  ],
+  updating: [
+    "Updating Manager…",
+    "Manager wird aktualisiert…",
+    "A Manager frissítése folyamatban…",
+  ],
+  reconnecting: [
+    "Waiting for the Manager to restart…",
+    "Warten auf den Neustart des Managers…",
+    "Várakozás a Manager újraindulására…",
+  ],
+  restored: [
+    "The new Manager failed to start. The previous version is running.",
+    "Der neue Manager konnte nicht starten. Die vorherige Version läuft.",
+    "Az új Manager nem indult el. Az előző verzió fut.",
+  ],
+  managerFailed: [
+    "Manager update failed. Check again.",
+    "Manager-Update fehlgeschlagen. Erneut prüfen.",
+    "A Manager frissítése sikertelen. Keress újra frissítést.",
+  ],
   key: [
     "Access key from installer",
     "Zugangsschlüssel vom Installer",
@@ -238,6 +284,7 @@ function Manager() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [latest, setLatest] = useState("");
   const [power, setPower] = useState<"linuxReboot" | "linuxPoweroff">();
   const [sent, setSent] = useState("");
   const [log, setLog] = useState<string>();
@@ -249,6 +296,32 @@ function Manager() {
       box.scrollIntoView({ block: "nearest" });
     }
   }, [log, error, busy]);
+  async function reconnect(target: string) {
+    setBusy("reconnecting");
+    for (let attempt = 0; attempt < 40; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      try {
+        const response = await fetch("/api", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + key.trim(),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ action: "managerInfo" }),
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!response.ok) continue;
+        const info = await response.json();
+        if (info.pending) continue;
+        if (info.version === target) location.reload();
+        else setError("restored");
+        return;
+      } catch {
+        /* The listener is unavailable briefly during a restart. */
+      }
+    }
+    setError("network");
+  }
   async function run(action: string) {
     if (busy) return;
     setPower(undefined);
@@ -267,6 +340,7 @@ function Manager() {
         },
         body: JSON.stringify({
           action,
+          target: action === "managerUpdate" ? latest : undefined,
           confirm: action === power ? power : undefined,
           release: release.trim(),
           config: state?.config,
@@ -284,6 +358,14 @@ function Manager() {
         return;
       }
       sessionStorage.setItem("managerKey", key.trim());
+      if (action === "managerCheck") {
+        setLatest(result.latest);
+        return;
+      }
+      if (action === "managerUpdate") {
+        await reconnect(result.target);
+        return;
+      }
       if (result.requested) {
         setSent(result.requested === "linuxReboot" ? "rebootSent" : "offSent");
         return;
@@ -329,6 +411,17 @@ function Manager() {
           <Group gap="xs">
             <Title order={2}>DCCExpress Hub Manager</Title>
             <Badge variant="light">{version}</Badge>
+            {state && !sent && (
+              <Button
+                variant="subtle"
+                size="xs"
+                disabled={!!busy}
+                loading={busy === "managerCheck"}
+                onClick={() => void run("managerCheck")}
+              >
+                {t("managerCheck")}
+              </Button>
+            )}
           </Group>
           <Group>
             <Select
@@ -363,6 +456,28 @@ function Manager() {
             )}
           </Group>
         </Group>
+        {state &&
+          !sent &&
+          (busy === "managerUpdate" || busy === "reconnecting" ? (
+            <Alert>
+              {t(busy === "managerUpdate" ? "updating" : "reconnecting")}
+            </Alert>
+          ) : (
+            latest &&
+            (latest === version ? (
+              <Alert color="teal">{t("current")}</Alert>
+            ) : (
+              <Card withBorder>
+                <Stack gap="xs">
+                  <Group justify="space-between">
+                    <Text fw={700}>{t("available", { version: latest })}</Text>
+                    {button("managerUpdate", false, "teal")}
+                  </Group>
+                  <Text size="sm">{t("updateNote")}</Text>
+                </Stack>
+              </Card>
+            ))
+          ))}
         {error && <Alert color="red">{t(error)}</Alert>}
         {log !== undefined && (
           <Card withBorder>
@@ -576,7 +691,7 @@ function Manager() {
                 <Stack>
                   <TextInput
                     label={t("release")}
-                    placeholder={version.replace(/^.*-alpha\./, "alpha")}
+                    placeholder={hubVersion.replace(/^.*-alpha\./, "alpha")}
                     value={release}
                     onChange={(e) => setRelease(e.currentTarget.value)}
                   />

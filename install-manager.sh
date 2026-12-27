@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# DCCExpress Hub Manager 0.1.0-alpha.16
+# DCCExpress Hub Manager 1.0.0
 bundled=1
 [[ ${bundled:-0} == 1 ]] || { echo 'Build install-manager.sh with npm run build:manager in web-ui.' >&2; exit 1; }
 umask 077
@@ -30,2821 +30,693 @@ umask 077
 base="$HOME/.local/share/dccexpress-manager"
 mkdir -p "$base" "$HOME/.config/systemd/user"
 cd "$base"
-cat > LICENSE <<'NOTICE'
-                    GNU GENERAL PUBLIC LICENSE
-                       Version 3, 29 June 2007
-
- Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
- Everyone is permitted to copy and distribute verbatim copies
- of this license document, but changing it is not allowed.
-
-                            Preamble
-
-  The GNU General Public License is a free, copyleft license for
-software and other kinds of works.
-
-  The licenses for most software and other practical works are designed
-to take away your freedom to share and change the works.  By contrast,
-the GNU General Public License is intended to guarantee your freedom to
-share and change all versions of a program--to make sure it remains free
-software for all its users.  We, the Free Software Foundation, use the
-GNU General Public License for most of our software; it applies also to
-any other work released this way by its authors.  You can apply it to
-your programs, too.
-
-  When we speak of free software, we are referring to freedom, not
-price.  Our General Public Licenses are designed to make sure that you
-have the freedom to distribute copies of free software (and charge for
-them if you wish), that you receive source code or can get it if you
-want it, that you can change the software or use pieces of it in new
-free programs, and that you know you can do these things.
-
-  To protect your rights, we need to prevent others from denying you
-these rights or asking you to surrender the rights.  Therefore, you have
-certain responsibilities if you distribute copies of the software, or if
-you modify it: responsibilities to respect the freedom of others.
-
-  For example, if you distribute copies of such a program, whether
-gratis or for a fee, you must pass on to the recipients the same
-freedoms that you received.  You must make sure that they, too, receive
-or can get the source code.  And you must show them these terms so they
-know their rights.
-
-  Developers that use the GNU GPL protect your rights with two steps:
-(1) assert copyright on the software, and (2) offer you this License
-giving you legal permission to copy, distribute and/or modify it.
-
-  For the developers' and authors' protection, the GPL clearly explains
-that there is no warranty for this free software.  For both users' and
-authors' sake, the GPL requires that modified versions be marked as
-changed, so that their problems will not be attributed erroneously to
-authors of previous versions.
-
-  Some devices are designed to deny users access to install or run
-modified versions of the software inside them, although the manufacturer
-can do so.  This is fundamentally incompatible with the aim of
-protecting users' freedom to change the software.  The systematic
-pattern of such abuse occurs in the area of products for individuals to
-use, which is precisely where it is most unacceptable.  Therefore, we
-have designed this version of the GPL to prohibit the practice for those
-products.  If such problems arise substantially in other domains, we
-stand ready to extend this provision to those domains in future versions
-of the GPL, as needed to protect the freedom of users.
-
-  Finally, every program is threatened constantly by software patents.
-States should not allow patents to restrict development and use of
-software on general-purpose computers, but in those that do, we wish to
-avoid the special danger that patents applied to a free program could
-make it effectively proprietary.  To prevent this, the GPL assures that
-patents cannot be used to render the program non-free.
-
-  The precise terms and conditions for copying, distribution and
-modification follow.
-
-                       TERMS AND CONDITIONS
-
-  0. Definitions.
-
-  "This License" refers to version 3 of the GNU General Public License.
-
-  "Copyright" also means copyright-like laws that apply to other kinds of
-works, such as semiconductor masks.
-
-  "The Program" refers to any copyrightable work licensed under this
-License.  Each licensee is addressed as "you".  "Licensees" and
-"recipients" may be individuals or organizations.
-
-  To "modify" a work means to copy from or adapt all or part of the work
-in a fashion requiring copyright permission, other than the making of an
-exact copy.  The resulting work is called a "modified version" of the
-earlier work or a work "based on" the earlier work.
-
-  A "covered work" means either the unmodified Program or a work based
-on the Program.
-
-  To "propagate" a work means to do anything with it that, without
-permission, would make you directly or secondarily liable for
-infringement under applicable copyright law, except executing it on a
-computer or modifying a private copy.  Propagation includes copying,
-distribution (with or without modification), making available to the
-public, and in some countries other activities as well.
-
-  To "convey" a work means any kind of propagation that enables other
-parties to make or receive copies.  Mere interaction with a user through
-a computer network, with no transfer of a copy, is not conveying.
-
-  An interactive user interface displays "Appropriate Legal Notices"
-to the extent that it includes a convenient and prominently visible
-feature that (1) displays an appropriate copyright notice, and (2)
-tells the user that there is no warranty for the work (except to the
-extent that warranties are provided), that licensees may convey the
-work under this License, and how to view a copy of this License.  If
-the interface presents a list of user commands or options, such as a
-menu, a prominent item in the list meets this criterion.
-
-  1. Source Code.
-
-  The "source code" for a work means the preferred form of the work
-for making modifications to it.  "Object code" means any non-source
-form of a work.
-
-  A "Standard Interface" means an interface that either is an official
-standard defined by a recognized standards body, or, in the case of
-interfaces specified for a particular programming language, one that
-is widely used among developers working in that language.
-
-  The "System Libraries" of an executable work include anything, other
-than the work as a whole, that (a) is included in the normal form of
-packaging a Major Component, but which is not part of that Major
-Component, and (b) serves only to enable use of the work with that
-Major Component, or to implement a Standard Interface for which an
-implementation is available to the public in source code form.  A
-"Major Component", in this context, means a major essential component
-(kernel, window system, and so on) of the specific operating system
-(if any) on which the executable work runs, or a compiler used to
-produce the work, or an object code interpreter used to run it.
-
-  The "Corresponding Source" for a work in object code form means all
-the source code needed to generate, install, and (for an executable
-work) run the object code and to modify the work, including scripts to
-control those activities.  However, it does not include the work's
-System Libraries, or general-purpose tools or generally available free
-programs which are used unmodified in performing those activities but
-which are not part of the work.  For example, Corresponding Source
-includes interface definition files associated with source files for
-the work, and the source code for shared libraries and dynamically
-linked subprograms that the work is specifically designed to require,
-such as by intimate data communication or control flow between those
-subprograms and other parts of the work.
-
-  The Corresponding Source need not include anything that users
-can regenerate automatically from other parts of the Corresponding
-Source.
-
-  The Corresponding Source for a work in source code form is that
-same work.
-
-  2. Basic Permissions.
-
-  All rights granted under this License are granted for the term of
-copyright on the Program, and are irrevocable provided the stated
-conditions are met.  This License explicitly affirms your unlimited
-permission to run the unmodified Program.  The output from running a
-covered work is covered by this License only if the output, given its
-content, constitutes a covered work.  This License acknowledges your
-rights of fair use or other equivalent, as provided by copyright law.
-
-  You may make, run and propagate covered works that you do not
-convey, without conditions so long as your license otherwise remains
-in force.  You may convey covered works to others for the sole purpose
-of having them make modifications exclusively for you, or provide you
-with facilities for running those works, provided that you comply with
-the terms of this License in conveying all material for which you do
-not control copyright.  Those thus making or running the covered works
-for you must do so exclusively on your behalf, under your direction
-and control, on terms that prohibit them from making any copies of
-your copyrighted material outside their relationship with you.
-
-  Conveying under any other circumstances is permitted solely under
-the conditions stated below.  Sublicensing is not allowed; section 10
-makes it unnecessary.
-
-  3. Protecting Users' Legal Rights From Anti-Circumvention Law.
-
-  No covered work shall be deemed part of an effective technological
-measure under any applicable law fulfilling obligations under article
-11 of the WIPO copyright treaty adopted on 20 December 1996, or
-similar laws prohibiting or restricting circumvention of such
-measures.
-
-  When you convey a covered work, you waive any legal power to forbid
-circumvention of technological measures to the extent such circumvention
-is effected by exercising rights under this License with respect to
-the covered work, and you disclaim any intention to limit operation or
-modification of the work as a means of enforcing, against the work's
-users, your or third parties' legal rights to forbid circumvention of
-technological measures.
-
-  4. Conveying Verbatim Copies.
-
-  You may convey verbatim copies of the Program's source code as you
-receive it, in any medium, provided that you conspicuously and
-appropriately publish on each copy an appropriate copyright notice;
-keep intact all notices stating that this License and any
-non-permissive terms added in accord with section 7 apply to the code;
-keep intact all notices of the absence of any warranty; and give all
-recipients a copy of this License along with the Program.
-
-  You may charge any price or no price for each copy that you convey,
-and you may offer support or warranty protection for a fee.
-
-  5. Conveying Modified Source Versions.
-
-  You may convey a work based on the Program, or the modifications to
-produce it from the Program, in the form of source code under the
-terms of section 4, provided that you also meet all of these conditions:
-
-    a) The work must carry prominent notices stating that you modified
-    it, and giving a relevant date.
-
-    b) The work must carry prominent notices stating that it is
-    released under this License and any conditions added under section
-    7.  This requirement modifies the requirement in section 4 to
-    "keep intact all notices".
-
-    c) You must license the entire work, as a whole, under this
-    License to anyone who comes into possession of a copy.  This
-    License will therefore apply, along with any applicable section 7
-    additional terms, to the whole of the work, and all its parts,
-    regardless of how they are packaged.  This License gives no
-    permission to license the work in any other way, but it does not
-    invalidate such permission if you have separately received it.
-
-    d) If the work has interactive user interfaces, each must display
-    Appropriate Legal Notices; however, if the Program has interactive
-    interfaces that do not display Appropriate Legal Notices, your
-    work need not make them do so.
-
-  A compilation of a covered work with other separate and independent
-works, which are not by their nature extensions of the covered work,
-and which are not combined with it such as to form a larger program,
-in or on a volume of a storage or distribution medium, is called an
-"aggregate" if the compilation and its resulting copyright are not
-used to limit the access or legal rights of the compilation's users
-beyond what the individual works permit.  Inclusion of a covered work
-in an aggregate does not cause this License to apply to the other
-parts of the aggregate.
-
-  6. Conveying Non-Source Forms.
-
-  You may convey a covered work in object code form under the terms
-of sections 4 and 5, provided that you also convey the
-machine-readable Corresponding Source under the terms of this License,
-in one of these ways:
-
-    a) Convey the object code in, or embodied in, a physical product
-    (including a physical distribution medium), accompanied by the
-    Corresponding Source fixed on a durable physical medium
-    customarily used for software interchange.
-
-    b) Convey the object code in, or embodied in, a physical product
-    (including a physical distribution medium), accompanied by a
-    written offer, valid for at least three years and valid for as
-    long as you offer spare parts or customer support for that product
-    model, to give anyone who possesses the object code either (1) a
-    copy of the Corresponding Source for all the software in the
-    product that is covered by this License, on a durable physical
-    medium customarily used for software interchange, for a price no
-    more than your reasonable cost of physically performing this
-    conveying of source, or (2) access to copy the
-    Corresponding Source from a network server at no charge.
-
-    c) Convey individual copies of the object code with a copy of the
-    written offer to provide the Corresponding Source.  This
-    alternative is allowed only occasionally and noncommercially, and
-    only if you received the object code with such an offer, in accord
-    with subsection 6b.
-
-    d) Convey the object code by offering access from a designated
-    place (gratis or for a charge), and offer equivalent access to the
-    Corresponding Source in the same way through the same place at no
-    further charge.  You need not require recipients to copy the
-    Corresponding Source along with the object code.  If the place to
-    copy the object code is a network server, the Corresponding Source
-    may be on a different server (operated by you or a third party)
-    that supports equivalent copying facilities, provided you maintain
-    clear directions next to the object code saying where to find the
-    Corresponding Source.  Regardless of what server hosts the
-    Corresponding Source, you remain obligated to ensure that it is
-    available for as long as needed to satisfy these requirements.
-
-    e) Convey the object code using peer-to-peer transmission, provided
-    you inform other peers where the object code and Corresponding
-    Source of the work are being offered to the general public at no
-    charge under subsection 6d.
-
-  A separable portion of the object code, whose source code is excluded
-from the Corresponding Source as a System Library, need not be
-included in conveying the object code work.
-
-  A "User Product" is either (1) a "consumer product", which means any
-tangible personal property which is normally used for personal, family,
-or household purposes, or (2) anything designed or sold for incorporation
-into a dwelling.  In determining whether a product is a consumer product,
-doubtful cases shall be resolved in favor of coverage.  For a particular
-product received by a particular user, "normally used" refers to a
-typical or common use of that class of product, regardless of the status
-of the particular user or of the way in which the particular user
-actually uses, or expects or is expected to use, the product.  A product
-is a consumer product regardless of whether the product has substantial
-commercial, industrial or non-consumer uses, unless such uses represent
-the only significant mode of use of the product.
-
-  "Installation Information" for a User Product means any methods,
-procedures, authorization keys, or other information required to install
-and execute modified versions of a covered work in that User Product from
-a modified version of its Corresponding Source.  The information must
-suffice to ensure that the continued functioning of the modified object
-code is in no case prevented or interfered with solely because
-modification has been made.
-
-  If you convey an object code work under this section in, or with, or
-specifically for use in, a User Product, and the conveying occurs as
-part of a transaction in which the right of possession and use of the
-User Product is transferred to the recipient in perpetuity or for a
-fixed term (regardless of how the transaction is characterized), the
-Corresponding Source conveyed under this section must be accompanied
-by the Installation Information.  But this requirement does not apply
-if neither you nor any third party retains the ability to install
-modified object code on the User Product (for example, the work has
-been installed in ROM).
-
-  The requirement to provide Installation Information does not include a
-requirement to continue to provide support service, warranty, or updates
-for a work that has been modified or installed by the recipient, or for
-the User Product in which it has been modified or installed.  Access to a
-network may be denied when the modification itself materially and
-adversely affects the operation of the network or violates the rules and
-protocols for communication across the network.
-
-  Corresponding Source conveyed, and Installation Information provided,
-in accord with this section must be in a format that is publicly
-documented (and with an implementation available to the public in
-source code form), and must require no special password or key for
-unpacking, reading or copying.
-
-  7. Additional Terms.
-
-  "Additional permissions" are terms that supplement the terms of this
-License by making exceptions from one or more of its conditions.
-Additional permissions that are applicable to the entire Program shall
-be treated as though they were included in this License, to the extent
-that they are valid under applicable law.  If additional permissions
-apply only to part of the Program, that part may be used separately
-under those permissions, but the entire Program remains governed by
-this License without regard to the additional permissions.
-
-  When you convey a copy of a covered work, you may at your option
-remove any additional permissions from that copy, or from any part of
-it.  (Additional permissions may be written to require their own
-removal in certain cases when you modify the work.)  You may place
-additional permissions on material, added by you to a covered work,
-for which you have or can give appropriate copyright permission.
-
-  Notwithstanding any other provision of this License, for material you
-add to a covered work, you may (if authorized by the copyright holders of
-that material) supplement the terms of this License with terms:
-
-    a) Disclaiming warranty or limiting liability differently from the
-    terms of sections 15 and 16 of this License; or
-
-    b) Requiring preservation of specified reasonable legal notices or
-    author attributions in that material or in the Appropriate Legal
-    Notices displayed by works containing it; or
-
-    c) Prohibiting misrepresentation of the origin of that material, or
-    requiring that modified versions of such material be marked in
-    reasonable ways as different from the original version; or
-
-    d) Limiting the use for publicity purposes of names of licensors or
-    authors of the material; or
-
-    e) Declining to grant rights under trademark law for use of some
-    trade names, trademarks, or service marks; or
-
-    f) Requiring indemnification of licensors and authors of that
-    material by anyone who conveys the material (or modified versions of
-    it) with contractual assumptions of liability to the recipient, for
-    any liability that these contractual assumptions directly impose on
-    those licensors and authors.
-
-  All other non-permissive additional terms are considered "further
-restrictions" within the meaning of section 10.  If the Program as you
-received it, or any part of it, contains a notice stating that it is
-governed by this License along with a term that is a further
-restriction, you may remove that term.  If a license document contains
-a further restriction but permits relicensing or conveying under this
-License, you may add to a covered work material governed by the terms
-of that license document, provided that the further restriction does
-not survive such relicensing or conveying.
-
-  If you add terms to a covered work in accord with this section, you
-must place, in the relevant source files, a statement of the
-additional terms that apply to those files, or a notice indicating
-where to find the applicable terms.
-
-  Additional terms, permissive or non-permissive, may be stated in the
-form of a separately written license, or stated as exceptions;
-the above requirements apply either way.
-
-  8. Termination.
-
-  You may not propagate or modify a covered work except as expressly
-provided under this License.  Any attempt otherwise to propagate or
-modify it is void, and will automatically terminate your rights under
-this License (including any patent licenses granted under the third
-paragraph of section 11).
-
-  However, if you cease all violation of this License, then your
-license from a particular copyright holder is reinstated (a)
-provisionally, unless and until the copyright holder explicitly and
-finally terminates your license, and (b) permanently, if the copyright
-holder fails to notify you of the violation by some reasonable means
-prior to 60 days after the cessation.
-
-  Moreover, your license from a particular copyright holder is
-reinstated permanently if the copyright holder notifies you of the
-violation by some reasonable means, this is the first time you have
-received notice of violation of this License (for any work) from that
-copyright holder, and you cure the violation prior to 30 days after
-your receipt of the notice.
-
-  Termination of your rights under this section does not terminate the
-licenses of parties who have received copies or rights from you under
-this License.  If your rights have been terminated and not permanently
-reinstated, you do not qualify to receive new licenses for the same
-material under section 10.
-
-  9. Acceptance Not Required for Having Copies.
-
-  You are not required to accept this License in order to receive or
-run a copy of the Program.  Ancillary propagation of a covered work
-occurring solely as a consequence of using peer-to-peer transmission
-to receive a copy likewise does not require acceptance.  However,
-nothing other than this License grants you permission to propagate or
-modify any covered work.  These actions infringe copyright if you do
-not accept this License.  Therefore, by modifying or propagating a
-covered work, you indicate your acceptance of this License to do so.
-
-  10. Automatic Licensing of Downstream Recipients.
-
-  Each time you convey a covered work, the recipient automatically
-receives a license from the original licensors, to run, modify and
-propagate that work, subject to this License.  You are not responsible
-for enforcing compliance by third parties with this License.
-
-  An "entity transaction" is a transaction transferring control of an
-organization, or substantially all assets of one, or subdividing an
-organization, or merging organizations.  If propagation of a covered
-work results from an entity transaction, each party to that
-transaction who receives a copy of the work also receives whatever
-licenses to the work the party's predecessor in interest had or could
-give under the previous paragraph, plus a right to possession of the
-Corresponding Source of the work from the predecessor in interest, if
-the predecessor has it or can get it with reasonable efforts.
-
-  You may not impose any further restrictions on the exercise of the
-rights granted or affirmed under this License.  For example, you may
-not impose a license fee, royalty, or other charge for exercise of
-rights granted under this License, and you may not initiate litigation
-(including a cross-claim or counterclaim in a lawsuit) alleging that
-any patent claim is infringed by making, using, selling, offering for
-sale, or importing the Program or any portion of it.
-
-  11. Patents.
-
-  A "contributor" is a copyright holder who authorizes use under this
-License of the Program or a work on which the Program is based.  The
-work thus licensed is called the contributor's "contributor version".
-
-  A contributor's "essential patent claims" are all patent claims
-owned or controlled by the contributor, whether already acquired or
-hereafter acquired, that would be infringed by some manner, permitted
-by this License, of making, using, or selling its contributor version,
-but do not include claims that would be infringed only as a
-consequence of further modification of the contributor version.  For
-purposes of this definition, "control" includes the right to grant
-patent sublicenses in a manner consistent with the requirements of
-this License.
-
-  Each contributor grants you a non-exclusive, worldwide, royalty-free
-patent license under the contributor's essential patent claims, to
-make, use, sell, offer for sale, import and otherwise run, modify and
-propagate the contents of its contributor version.
-
-  In the following three paragraphs, a "patent license" is any express
-agreement or commitment, however denominated, not to enforce a patent
-(such as an express permission to practice a patent or covenant not to
-sue for patent infringement).  To "grant" such a patent license to a
-party means to make such an agreement or commitment not to enforce a
-patent against the party.
-
-  If you convey a covered work, knowingly relying on a patent license,
-and the Corresponding Source of the work is not available for anyone
-to copy, free of charge and under the terms of this License, through a
-publicly available network server or other readily accessible means,
-then you must either (1) cause the Corresponding Source to be so
-available, or (2) arrange to deprive yourself of the benefit of the
-patent license for this particular work, or (3) arrange, in a manner
-consistent with the requirements of this License, to extend the patent
-license to downstream recipients.  "Knowingly relying" means you have
-actual knowledge that, but for the patent license, your conveying the
-covered work in a country, or your recipient's use of the covered work
-in a country, would infringe one or more identifiable patents in that
-country that you have reason to believe are valid.
-
-  If, pursuant to or in connection with a single transaction or
-arrangement, you convey, or propagate by procuring conveyance of, a
-covered work, and grant a patent license to some of the parties
-receiving the covered work authorizing them to use, propagate, modify
-or convey a specific copy of the covered work, then the patent license
-you grant is automatically extended to all recipients of the covered
-work and works based on it.
-
-  A patent license is "discriminatory" if it does not include within
-the scope of its coverage, prohibits the exercise of, or is
-conditioned on the non-exercise of one or more of the rights that are
-specifically granted under this License.  You may not convey a covered
-work if you are a party to an arrangement with a third party that is
-in the business of distributing software, under which you make payment
-to the third party based on the extent of your activity of conveying
-the work, and under which the third party grants, to any of the
-parties who would receive the covered work from you, a discriminatory
-patent license (a) in connection with copies of the covered work
-conveyed by you (or copies made from those copies), or (b) primarily
-for and in connection with specific products or compilations that
-contain the covered work, unless you entered into that arrangement,
-or that patent license was granted, prior to 28 March 2007.
-
-  Nothing in this License shall be construed as excluding or limiting
-any implied license or other defenses to infringement that may
-otherwise be available to you under applicable patent law.
-
-  12. No Surrender of Others' Freedom.
-
-  If conditions are imposed on you (whether by court order, agreement or
-otherwise) that contradict the conditions of this License, they do not
-excuse you from the conditions of this License.  If you cannot convey a
-covered work so as to satisfy simultaneously your obligations under this
-License and any other pertinent obligations, then as a consequence you may
-not convey it at all.  For example, if you agree to terms that obligate you
-to collect a royalty for further conveying from those to whom you convey
-the Program, the only way you could satisfy both those terms and this
-License would be to refrain entirely from conveying the Program.
-
-  13. Use with the GNU Affero General Public License.
-
-  Notwithstanding any other provision of this License, you have
-permission to link or combine any covered work with a work licensed
-under version 3 of the GNU Affero General Public License into a single
-combined work, and to convey the resulting work.  The terms of this
-License will continue to apply to the part which is the covered work,
-but the special requirements of the GNU Affero General Public License,
-section 13, concerning interaction through a network will apply to the
-combination as such.
-
-  14. Revised Versions of this License.
-
-  The Free Software Foundation may publish revised and/or new versions of
-the GNU General Public License from time to time.  Such new versions will
-be similar in spirit to the present version, but may differ in detail to
-address new problems or concerns.
-
-  Each version is given a distinguishing version number.  If the
-Program specifies that a certain numbered version of the GNU General
-Public License "or any later version" applies to it, you have the
-option of following the terms and conditions either of that numbered
-version or of any later version published by the Free Software
-Foundation.  If the Program does not specify a version number of the
-GNU General Public License, you may choose any version ever published
-by the Free Software Foundation.
-
-  If the Program specifies that a proxy can decide which future
-versions of the GNU General Public License can be used, that proxy's
-public statement of acceptance of a version permanently authorizes you
-to choose that version for the Program.
-
-  Later license versions may give you additional or different
-permissions.  However, no additional obligations are imposed on any
-author or copyright holder as a result of your choosing to follow a
-later version.
-
-  15. Disclaimer of Warranty.
-
-  THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY
-APPLICABLE LAW.  EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT
-HOLDERS AND/OR OTHER PARTIES PROVIDE THE PROGRAM "AS IS" WITHOUT WARRANTY
-OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO,
-THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
-PURPOSE.  THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE PROGRAM
-IS WITH YOU.  SHOULD THE PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF
-ALL NECESSARY SERVICING, REPAIR OR CORRECTION.
-
-  16. Limitation of Liability.
-
-  IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING
-WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MODIFIES AND/OR CONVEYS
-THE PROGRAM AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES, INCLUDING ANY
-GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE
-USE OR INABILITY TO USE THE PROGRAM (INCLUDING BUT NOT LIMITED TO LOSS OF
-DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD
-PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS),
-EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF
-SUCH DAMAGES.
-
-  17. Interpretation of Sections 15 and 16.
-
-  If the disclaimer of warranty and limitation of liability provided
-above cannot be given local legal effect according to their terms,
-reviewing courts shall apply local law that most closely approximates
-an absolute waiver of all civil liability in connection with the
-Program, unless a warranty or assumption of liability accompanies a
-copy of the Program in return for a fee.
-
-                     END OF TERMS AND CONDITIONS
-
-            How to Apply These Terms to Your New Programs
-
-  If you develop a new program, and you want it to be of the greatest
-possible use to the public, the best way to achieve this is to make it
-free software which everyone can redistribute and change under these terms.
-
-  To do so, attach the following notices to the program.  It is safest
-to attach them to the start of each source file to most effectively
-state the exclusion of warranty; and each file should have at least
-the "copyright" line and a pointer to where the full notice is found.
-
-    <one line to give the program's name and a brief idea of what it does.>
-    Copyright (C) <year>  <name of author>
-
-    This program is free software: you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation, either version 3 of the License, or
-    (at your option) any later version.
-
-    This program is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
-
-    You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-Also add information on how to contact you by electronic and paper mail.
-
-  If the program does terminal interaction, make it output a short
-notice like this when it starts in an interactive mode:
-
-    <program>  Copyright (C) <year>  <name of author>
-    This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
-    This is free software, and you are welcome to redistribute it
-    under certain conditions; type `show c' for details.
-
-The hypothetical commands `show w' and `show c' should show the appropriate
-parts of the General Public License.  Of course, your program's commands
-might be different; for a GUI interface, you would use an "about box".
-
-  You should also get your employer (if you work as a programmer) or school,
-if any, to sign a "copyright disclaimer" for the program, if necessary.
-For more information on this, and how to apply and follow the GNU GPL, see
-<https://www.gnu.org/licenses/>.
-
-  The GNU General Public License does not permit incorporating your program
-into proprietary programs.  If your program is a subroutine library, you
-may consider it more useful to permit linking proprietary applications with
-the library.  If this is what you want to do, use the GNU Lesser General
-Public License instead of this License.  But first, please read
-<https://www.gnu.org/licenses/why-not-lgpl.html>.
-
-NOTICE
-cat > THIRD_PARTY_NOTICES.md <<'NOTICE'
-# Third-party notices
-
-DCCExpressHub uses [GPL v3.0](LICENSE). Third-party works retain their own terms. See [Credits](CREDITS.md) for railway documentation, design influences and artwork provenance.
-
-## Web interface
-
-This inventory covers non-development entries in the web UI lockfile, including transitive dependencies and type packages. Actual bundles vary by platform. Identical texts are grouped. For MIT packages without bundled license files, attribution follows the upstream [uiw](https://github.com/uiwjs/react-codemirror/blob/master/LICENSE) and [react-remove-scroll-bar](https://github.com/theKashey/react-remove-scroll-bar/blob/master/LICENSE) notices.
-
-### qrcode.react@4.2.0 · ISC
-
-~~~~text
-ISC License
-
-Copyright (c) 2015, Paul O’Shannessy
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
-LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
-OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
-PERFORMANCE OF THIS SOFTWARE.
-
-This product bundles QR Code Generator, which is available under a
-"MIT" license. For details, see src/third-party/qrcodegen.
-~~~~
-
-### QR Code generator library (TypeScript) · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) Project Nayuki.
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### @babel/runtime@7.29.7 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2014-present Sebastian McKenzie and other contributors
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### @codemirror/autocomplete@6.20.3, @codemirror/commands@6.11.0, @codemirror/lang-javascript@6.2.5, @codemirror/language@6.12.4, @codemirror/lint@6.9.7, @codemirror/search@6.7.2, @codemirror/state@6.7.4, @codemirror/theme-one-dark@6.1.3, @codemirror/view@6.43.11, codemirror@6.0.2 · MIT
-
-~~~~text
-MIT License
-
-Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### @floating-ui/core@1.8.0, @floating-ui/dom@1.8.0, @floating-ui/react@0.27.20, @floating-ui/react-dom@2.1.9, @floating-ui/utils@0.2.12 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2021-present Floating UI contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### @lezer/common@1.5.2, @lezer/highlight@1.2.3, @lezer/javascript@1.5.4, @lezer/lr@1.4.10 · MIT
-
-~~~~text
-MIT License
-
-Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### @mantine/core@9.6.0, @mantine/hooks@9.6.0, @mantine/notifications@9.6.0, @mantine/store@9.6.0 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2021 Vitaly Rtishchev
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### @marijn/find-cluster-break@1.0.4 · MIT
-
-~~~~text
-MIT License
-
-Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### @tabler/icons@3.46.0, @tabler/icons-react@3.46.0 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2020-2026 Paweł Kuna
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### @types/d3-color@3.1.3, @types/d3-drag@3.0.7, @types/d3-interpolate@3.0.4, @types/d3-selection@3.0.11, @types/d3-transition@3.0.9, @types/d3-zoom@3.0.8, @types/react@19.2.18, @types/react-dom@19.2.7 · MIT
-
-~~~~text
-MIT License
-
-    Copyright (c) Microsoft Corporation.
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE
-~~~~
-
-### @uiw/codemirror-extensions-basic-setup@4.25.11, @uiw/react-codemirror@4.25.11 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2021 uiw
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### @xyflow/react@12.11.2, @xyflow/system@0.0.79 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2019-2025 webkid GmbH
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### classcat@5.0.5 · MIT
-
-~~~~text
-Copyright © Jorge Bucaran <<https://jorgebucaran.com>>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### clsx@2.1.1 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### crelt@1.0.7 · MIT
-
-~~~~text
-Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### csstype@3.2.3 · MIT
-
-~~~~text
-Copyright (c) 2017-2018 Fredrik Nicol
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### d3-color@3.1.0 · ISC
-
-~~~~text
-Copyright 2010-2022 Mike Bostock
-
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
-OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-~~~~
-
-### d3-dispatch@3.0.1, d3-drag@3.0.0, d3-interpolate@3.0.1, d3-selection@3.0.0, d3-timer@3.0.1, d3-transition@3.0.1, d3-zoom@3.0.0 · ISC
-
-~~~~text
-Copyright 2010-2021 Mike Bostock
-
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
-OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-~~~~
-
-### d3-ease@3.0.1 · BSD-3-Clause
-
-~~~~text
-Copyright 2010-2021 Mike Bostock
-Copyright 2001 Robert Penner
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-* Neither the name of the author nor the names of contributors may be used to
-  endorse or promote products derived from this software without specific prior
-  written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
-ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-~~~~
-
-### detect-node-es@1.1.0 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2017 Ilya Kantor
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### dom-helpers@5.2.1 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2015 Jason Quense
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### get-nonce@1.0.1 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2020 Anton Korzunov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### html-parse-stringify@4.0.1 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2025 Henrik Joreteg <henrik@joreteg.com>
-Copyright (c) 2026-present i18next (https://github.com/i18next)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### i18next@26.4.2 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2011-present i18next
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### js-tokens@4.0.0 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2014, 2015, 2016, 2017, 2018 Simon Lydell
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### loose-envify@1.4.0 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2015 Andres Suarez <zertosh@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### modern-screenshot@4.7.0 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2021-present wxm
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### object-assign@4.1.1 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### prettier@3.9.6 · MIT
-
-~~~~text
-Copyright © James Long and contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### prop-types@15.8.1 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2013-present, Facebook, Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react@19.2.8, react-dom@19.2.8, scheduler@0.27.0, use-sync-external-store@1.6.0 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) Meta Platforms, Inc. and affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react-i18next@17.0.13 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2015-present i18next
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react-is@16.13.1 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) Facebook, Inc. and its affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react-number-format@5.4.5 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2020-present Sudhanshu Yadav
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react-remove-scroll@2.7.2, react-style-singleton@2.2.3, use-callback-ref@1.3.3, use-sidecar@1.1.3 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2017 Anton Korzunov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react-remove-scroll-bar@2.3.8 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### react-transition-group@4.4.5 · BSD-3-Clause
-
-~~~~text
-BSD 3-Clause License
-
-Copyright (c) 2018, React Community
-Forked from React (https://github.com/facebook/react) Copyright 2013-present, Facebook, Inc.
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-* Neither the name of the copyright holder nor the names of its
-  contributors may be used to endorse or promote products derived from
-  this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-~~~~
-
-### style-mod@4.1.3 · MIT
-
-~~~~text
-Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### tabbable@6.5.0 · MIT
-
-~~~~text
-The MIT License (MIT)
-
-Copyright (c) 2015 David Clark
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-### tagged-tag@1.0.0 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### tslib@2.8.1 · 0BSD
-
-~~~~text
-Copyright (c) Microsoft Corporation.
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
-AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
-LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
-OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
-PERFORMANCE OF THIS SOFTWARE.
-~~~~
-
-### type-fest@5.9.0 · (MIT OR CC0-1.0)
-
-~~~~text
-MIT License
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-Creative Commons Legal Code
-
-CC0 1.0 Universal
-
-    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
-    LEGAL SERVICES. DISTRIBUTION OF THIS DOCUMENT DOES NOT CREATE AN
-    ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS
-    INFORMATION ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES
-    REGARDING THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS
-    PROVIDED HEREUNDER, AND DISCLAIMS LIABILITY FOR DAMAGES RESULTING FROM
-    THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS PROVIDED
-    HEREUNDER.
-
-Statement of Purpose
-
-The laws of most jurisdictions throughout the world automatically confer
-exclusive Copyright and Related Rights (defined below) upon the creator
-and subsequent owner(s) (each and all, an "owner") of an original work of
-authorship and/or a database (each, a "Work").
-
-Certain owners wish to permanently relinquish those rights to a Work for
-the purpose of contributing to a commons of creative, cultural and
-scientific works ("Commons") that the public can reliably and without fear
-of later claims of infringement build upon, modify, incorporate in other
-works, reuse and redistribute as freely as possible in any form whatsoever
-and for any purposes, including without limitation commercial purposes.
-These owners may contribute to the Commons to promote the ideal of a free
-culture and the further production of creative, cultural and scientific
-works, or to gain reputation or greater distribution for their Work in
-part through the use and efforts of others.
-
-For these and/or other purposes and motivations, and without any
-expectation of additional consideration or compensation, the person
-associating CC0 with a Work (the "Affirmer"), to the extent that he or she
-is an owner of Copyright and Related Rights in the Work, voluntarily
-elects to apply CC0 to the Work and publicly distribute the Work under its
-terms, with knowledge of his or her Copyright and Related Rights in the
-Work and the meaning and intended legal effect of CC0 on those rights.
-
-1. Copyright and Related Rights. A Work made available under CC0 may be
-protected by copyright and related or neighboring rights ("Copyright and
-Related Rights"). Copyright and Related Rights include, but are not
-limited to, the following:
-
-  i. the right to reproduce, adapt, distribute, perform, display,
-     communicate, and translate a Work;
- ii. moral rights retained by the original author(s) and/or performer(s);
-iii. publicity and privacy rights pertaining to a person's image or
-     likeness depicted in a Work;
- iv. rights protecting against unfair competition in regards to a Work,
-     subject to the limitations in paragraph 4(a), below;
-  v. rights protecting the extraction, dissemination, use and reuse of data
-     in a Work;
- vi. database rights (such as those arising under Directive 96/9/EC of the
-     European Parliament and of the Council of 11 March 1996 on the legal
-     protection of databases, and under any national implementation
-     thereof, including any amended or successor version of such
-     directive); and
-vii. other similar, equivalent or corresponding rights throughout the
-     world based on applicable law or treaty, and any national
-     implementations thereof.
-
-2. Waiver. To the greatest extent permitted by, but not in contravention
-of, applicable law, Affirmer hereby overtly, fully, permanently,
-irrevocably and unconditionally waives, abandons, and surrenders all of
-Affirmer's Copyright and Related Rights and associated claims and causes
-of action, whether now known or unknown (including existing as well as
-future claims and causes of action), in the Work (i) in all territories
-worldwide, (ii) for the maximum duration provided by applicable law or
-treaty (including future time extensions), (iii) in any current or future
-medium and for any number of copies, and (iv) for any purpose whatsoever,
-including without limitation commercial, advertising or promotional
-purposes (the "Waiver"). Affirmer makes the Waiver for the benefit of each
-member of the public at large and to the detriment of Affirmer's heirs and
-successors, fully intending that such Waiver shall not be subject to
-revocation, rescission, cancellation, termination, or any other legal or
-equitable action to disrupt the quiet enjoyment of the Work by the public
-as contemplated by Affirmer's express Statement of Purpose.
-
-3. Public License Fallback. Should any part of the Waiver for any reason
-be judged legally invalid or ineffective under applicable law, then the
-Waiver shall be preserved to the maximum extent permitted taking into
-account Affirmer's express Statement of Purpose. In addition, to the
-extent the Waiver is so judged Affirmer hereby grants to each affected
-person a royalty-free, non transferable, non sublicensable, non exclusive,
-irrevocable and unconditional license to exercise Affirmer's Copyright and
-Related Rights in the Work (i) in all territories worldwide, (ii) for the
-maximum duration provided by applicable law or treaty (including future
-time extensions), (iii) in any current or future medium and for any number
-of copies, and (iv) for any purpose whatsoever, including without
-limitation commercial, advertising or promotional purposes (the
-"License"). The License shall be deemed effective as of the date CC0 was
-applied by Affirmer to the Work. Should any part of the License for any
-reason be judged legally invalid or ineffective under applicable law, such
-partial invalidity or ineffectiveness shall not invalidate the remainder
-of the License, and in such case Affirmer hereby affirms that he or she
-will not (i) exercise any of his or her remaining Copyright and Related
-Rights in the Work or (ii) assert any associated claims and causes of
-action with respect to the Work, in either case contrary to Affirmer's
-express Statement of Purpose.
-
-4. Limitations and Disclaimers.
-
- a. No trademark or patent rights held by Affirmer are waived, abandoned,
-    surrendered, licensed or otherwise affected by this document.
- b. Affirmer offers the Work as-is and makes no representations or
-    warranties of any kind concerning the Work, express, implied,
-    statutory or otherwise, including without limitation warranties of
-    title, merchantability, fitness for a particular purpose, non
-    infringement, or the absence of latent or other defects, accuracy, or
-    the present or absence of errors, whether or not discoverable, all to
-    the greatest extent permissible under applicable law.
- c. Affirmer disclaims responsibility for clearing rights of other persons
-    that may apply to the Work or any use thereof, including without
-    limitation any person's Copyright and Related Rights in the Work.
-    Further, Affirmer disclaims responsibility for obtaining any necessary
-    consents, permissions or other rights required for any use of the
-    Work.
- d. Affirmer understands and acknowledges that Creative Commons is not a
-    party to this document and has no duty or obligation with respect to
-    this CC0 or use of the Work.
-~~~~
-
-### typescript@6.0.3 · Apache-2.0
-
-~~~~text
-Apache License
-
-Version 2.0, January 2004
-
-http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
-
-"License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.
-
-"Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.
-
-"Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity.
-
-"You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License.
-
-"Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files.
-
-"Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types.
-
-"Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below).
-
-"Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof.
-
-"Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution."
-
-"Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:
-
-You must give any other recipients of the Work or Derivative Works a copy of this License; and
-
-You must cause any modified files to carry prominent notices stating that You changed the files; and
-
-You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and
-
-If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License. You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
-~~~~
-
-### w3c-keyname@2.2.8 · MIT
-
-~~~~text
-Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-~~~~
-
-### zustand@4.5.7 · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) 2019 Paul Henschel
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-## .NET, Windows and Android
-
-Versions come from the restored desktop, runtime, server and Android projects. Target-specific dependencies can differ between releases. The linked NuGet pages provide the terms for each package. Platform runtime distributions and SDKs carry additional notices.
-
-Package | License | Notice
----|---|---
-[Acornima/1.7.0](https://www.nuget.org/packages/Acornima/1.7.0) | BSD-3-Clause | Adam Simon
-[GoogleGson/2.13.1.1](https://www.nuget.org/packages/GoogleGson/2.13.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[IpMatcher/1.0.6](https://www.nuget.org/packages/IpMatcher/1.0.6) | LICENSE.md | (c)2025 Joel Christner
-[Jint/4.16.4](https://www.nuget.org/packages/Jint/4.16.4) | BSD-2-Clause | Sebastien Ros
-[Microsoft.Extensions.Configuration.Abstractions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.Abstractions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration.Binder/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.Binder/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration.CommandLine/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.CommandLine/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration.EnvironmentVariables/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.EnvironmentVariables/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration.FileExtensions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.FileExtensions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration.Json/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.Json/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration.UserSecrets/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration.UserSecrets/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Configuration/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Configuration/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.DependencyInjection.Abstractions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.DependencyInjection.Abstractions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.DependencyInjection/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.DependencyInjection/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Diagnostics.Abstractions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Diagnostics.Abstractions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Diagnostics/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Diagnostics/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.FileProviders.Abstractions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.FileProviders.Abstractions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.FileProviders.Physical/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.FileProviders.Physical/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.FileSystemGlobbing/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.FileSystemGlobbing/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Hosting.Abstractions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Hosting.Abstractions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Hosting/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Hosting/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging.Abstractions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Abstractions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging.Configuration/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Configuration/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging.Console/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Console/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging.Debug/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging.Debug/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging.EventLog/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging.EventLog/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging.EventSource/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging.EventSource/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Logging/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Logging/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Options.ConfigurationExtensions/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Options.ConfigurationExtensions/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Options/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Options/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Extensions.Primitives/10.0.12](https://www.nuget.org/packages/Microsoft.Extensions.Primitives/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Controls.Build.Tasks/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Controls.Build.Tasks/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Controls.Core/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Controls.Core/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Controls.Xaml/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Controls.Xaml/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Controls/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Controls/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Core/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Core/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Essentials/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Essentials/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Graphics/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Graphics/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Maui.Resizetizer/10.0.20](https://www.nuget.org/packages/Microsoft.Maui.Resizetizer/10.0.20) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.NET.ILLink.Tasks/10.0.12](https://www.nuget.org/packages/Microsoft.NET.ILLink.Tasks/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[Microsoft.Web.WebView2/1.0.3537.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) | LICENSE.txt | © Microsoft Corporation. All rights reserved.
-[RegexMatcher/1.0.9](https://www.nuget.org/packages/RegexMatcher/1.0.9) | LICENSE.md | (c)2025 Joel Christner
-[System.Diagnostics.EventLog/10.0.12](https://www.nuget.org/packages/System.Diagnostics.EventLog/10.0.12) | MIT | © Microsoft Corporation. All rights reserved.
-[System.IO.Ports/10.0.0](https://www.nuget.org/packages/System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[System.Management/10.0.0](https://www.nuget.org/packages/System.Management/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[Timestamps/1.0.12](https://www.nuget.org/packages/Timestamps/1.0.12) | LICENSE.md | (c)2026 Joel Christner
-[UrlMatcher/3.1.0](https://www.nuget.org/packages/UrlMatcher/3.1.0) | LICENSE.md | (c)2025 Joel Christner
-[Watson/7.2.1](https://www.nuget.org/packages/Watson/7.2.1) | LICENSE.md | (c)2026 Joel Christner
-[Xamarin.Android.Glide.Annotations/4.16.0.14](https://www.nuget.org/packages/Xamarin.Android.Glide.Annotations/4.16.0.14) | MIT AND BSD-2-Clause AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Android.Glide.DiskLruCache/4.16.0.14](https://www.nuget.org/packages/Xamarin.Android.Glide.DiskLruCache/4.16.0.14) | MIT AND BSD-2-Clause AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Android.Glide.GifDecoder/4.16.0.14](https://www.nuget.org/packages/Xamarin.Android.Glide.GifDecoder/4.16.0.14) | MIT AND BSD-2-Clause AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Android.Glide/4.16.0.14](https://www.nuget.org/packages/Xamarin.Android.Glide/4.16.0.14) | MIT AND BSD-2-Clause AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Activity.Ktx/1.10.1.3](https://www.nuget.org/packages/Xamarin.AndroidX.Activity.Ktx/1.10.1.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Activity/1.10.1.3](https://www.nuget.org/packages/Xamarin.AndroidX.Activity/1.10.1.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Annotation.Experimental/1.5.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.Annotation.Experimental/1.5.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Annotation.Jvm/1.9.1.5](https://www.nuget.org/packages/Xamarin.AndroidX.Annotation.Jvm/1.9.1.5) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Annotation/1.9.1.5](https://www.nuget.org/packages/Xamarin.AndroidX.Annotation/1.9.1.5) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.AppCompat.AppCompatResources/1.7.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.AppCompat.AppCompatResources/1.7.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.AppCompat/1.7.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.AppCompat/1.7.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Arch.Core.Common/2.2.0.18](https://www.nuget.org/packages/Xamarin.AndroidX.Arch.Core.Common/2.2.0.18) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Arch.Core.Runtime/2.2.0.18](https://www.nuget.org/packages/Xamarin.AndroidX.Arch.Core.Runtime/2.2.0.18) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Browser/1.8.0.11](https://www.nuget.org/packages/Xamarin.AndroidX.Browser/1.8.0.11) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.CardView/1.0.0.36](https://www.nuget.org/packages/Xamarin.AndroidX.CardView/1.0.0.36) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Collection.Jvm/1.5.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.Collection.Jvm/1.5.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Collection.Ktx/1.5.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.Collection.Ktx/1.5.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Collection/1.5.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.Collection/1.5.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Concurrent.Futures/1.3.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Concurrent.Futures/1.3.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ConstraintLayout.Core/1.1.1.3](https://www.nuget.org/packages/Xamarin.AndroidX.ConstraintLayout.Core/1.1.1.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ConstraintLayout/2.2.1.3](https://www.nuget.org/packages/Xamarin.AndroidX.ConstraintLayout/2.2.1.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.CoordinatorLayout/1.3.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.CoordinatorLayout/1.3.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Core.Core.Ktx/1.16.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.Core.Core.Ktx/1.16.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Core.ViewTree/1.0.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.Core.ViewTree/1.0.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Core/1.16.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.Core/1.16.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.CursorAdapter/1.0.0.34](https://www.nuget.org/packages/Xamarin.AndroidX.CursorAdapter/1.0.0.34) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.CustomView.PoolingContainer/1.1.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.CustomView.PoolingContainer/1.1.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.CustomView/1.2.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.CustomView/1.2.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.DrawerLayout/1.2.0.18](https://www.nuget.org/packages/Xamarin.AndroidX.DrawerLayout/1.2.0.18) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.DynamicAnimation/1.1.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.DynamicAnimation/1.1.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Emoji2.ViewsHelper/1.5.0.6](https://www.nuget.org/packages/Xamarin.AndroidX.Emoji2.ViewsHelper/1.5.0.6) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Emoji2/1.5.0.6](https://www.nuget.org/packages/Xamarin.AndroidX.Emoji2/1.5.0.6) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ExifInterface/1.4.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.ExifInterface/1.4.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Fragment.Ktx/1.8.8.1](https://www.nuget.org/packages/Xamarin.AndroidX.Fragment.Ktx/1.8.8.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Fragment/1.8.8.1](https://www.nuget.org/packages/Xamarin.AndroidX.Fragment/1.8.8.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Interpolator/1.0.0.34](https://www.nuget.org/packages/Xamarin.AndroidX.Interpolator/1.0.0.34) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Common.Jvm/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Common.Jvm/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Common/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Common/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.LiveData.Core/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.LiveData.Core/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.LiveData/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.LiveData/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Process/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Process/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Runtime.Android/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Runtime.Android/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Runtime.Ktx/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Runtime.Ktx/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.Runtime/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.Runtime/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.ViewModel.Android/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.ViewModel.Android/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.ViewModel.Ktx/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.ViewModel.Ktx/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.ViewModel/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.ViewModel/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Lifecycle.ViewModelSavedState/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Lifecycle.ViewModelSavedState/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Loader/1.1.0.34](https://www.nuget.org/packages/Xamarin.AndroidX.Loader/1.1.0.34) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Navigation.Common.Android/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Navigation.Common.Android/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Navigation.Common/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Navigation.Common/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Navigation.Fragment/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Navigation.Fragment/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Navigation.Runtime.Android/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Navigation.Runtime.Android/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Navigation.Runtime/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Navigation.Runtime/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Navigation.UI/2.9.2.1](https://www.nuget.org/packages/Xamarin.AndroidX.Navigation.UI/2.9.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ProfileInstaller.ProfileInstaller/1.4.1.5](https://www.nuget.org/packages/Xamarin.AndroidX.ProfileInstaller.ProfileInstaller/1.4.1.5) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.RecyclerView/1.4.0.3](https://www.nuget.org/packages/Xamarin.AndroidX.RecyclerView/1.4.0.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ResourceInspection.Annotation/1.0.1.22](https://www.nuget.org/packages/Xamarin.AndroidX.ResourceInspection.Annotation/1.0.1.22) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.SavedState.SavedState.Android/1.3.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.SavedState.SavedState.Android/1.3.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.SavedState.SavedState.Ktx/1.3.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.SavedState.SavedState.Ktx/1.3.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.SavedState/1.3.1.1](https://www.nuget.org/packages/Xamarin.AndroidX.SavedState/1.3.1.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Security.SecurityCrypto/1.1.0.4-alpha07](https://www.nuget.org/packages/Xamarin.AndroidX.Security.SecurityCrypto/1.1.0.4-alpha07) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.SlidingPaneLayout/1.2.0.22](https://www.nuget.org/packages/Xamarin.AndroidX.SlidingPaneLayout/1.2.0.22) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Startup.StartupRuntime/1.2.0.5](https://www.nuget.org/packages/Xamarin.AndroidX.Startup.StartupRuntime/1.2.0.5) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.SwipeRefreshLayout/1.1.0.29](https://www.nuget.org/packages/Xamarin.AndroidX.SwipeRefreshLayout/1.1.0.29) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Tracing.Tracing.Android/1.3.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Tracing.Tracing.Android/1.3.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Tracing.Tracing/1.3.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Tracing.Tracing/1.3.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Transition/1.6.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Transition/1.6.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.VectorDrawable.Animated/1.2.0.8](https://www.nuget.org/packages/Xamarin.AndroidX.VectorDrawable.Animated/1.2.0.8) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.VectorDrawable/1.2.0.8](https://www.nuget.org/packages/Xamarin.AndroidX.VectorDrawable/1.2.0.8) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.VersionedParcelable/1.2.1.3](https://www.nuget.org/packages/Xamarin.AndroidX.VersionedParcelable/1.2.1.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ViewPager/1.1.0.4](https://www.nuget.org/packages/Xamarin.AndroidX.ViewPager/1.1.0.4) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.ViewPager2/1.1.0.8](https://www.nuget.org/packages/Xamarin.AndroidX.ViewPager2/1.1.0.8) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Window.WindowCore.Jvm/1.4.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Window.WindowCore.Jvm/1.4.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Window.WindowCore/1.4.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Window.WindowCore/1.4.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.AndroidX.Window/1.4.0.1](https://www.nuget.org/packages/Xamarin.AndroidX.Window/1.4.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Google.Android.Material/1.12.0.5](https://www.nuget.org/packages/Xamarin.Google.Android.Material/1.12.0.5) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Google.Code.FindBugs.JSR305/3.0.2.21](https://www.nuget.org/packages/Xamarin.Google.Code.FindBugs.JSR305/3.0.2.21) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Google.Crypto.Tink.Android/1.18.0.1](https://www.nuget.org/packages/Xamarin.Google.Crypto.Tink.Android/1.18.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Google.ErrorProne.Annotations/2.41.0.1](https://www.nuget.org/packages/Xamarin.Google.ErrorProne.Annotations/2.41.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Google.Guava.ListenableFuture/1.0.0.29](https://www.nuget.org/packages/Xamarin.Google.Guava.ListenableFuture/1.0.0.29) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.JSpecify/1.0.0.4](https://www.nuget.org/packages/Xamarin.JSpecify/1.0.0.4) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Jetbrains.Annotations/26.0.2.3](https://www.nuget.org/packages/Xamarin.Jetbrains.Annotations/26.0.2.3) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.Kotlin.StdLib/2.2.0.1](https://www.nuget.org/packages/Xamarin.Kotlin.StdLib/2.2.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.KotlinX.Coroutines.Android/1.10.2.1](https://www.nuget.org/packages/Xamarin.KotlinX.Coroutines.Android/1.10.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.KotlinX.Coroutines.Core.Jvm/1.10.2.1](https://www.nuget.org/packages/Xamarin.KotlinX.Coroutines.Core.Jvm/1.10.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.KotlinX.Coroutines.Core/1.10.2.1](https://www.nuget.org/packages/Xamarin.KotlinX.Coroutines.Core/1.10.2.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.KotlinX.Serialization.Core.Jvm/1.9.0.1](https://www.nuget.org/packages/Xamarin.KotlinX.Serialization.Core.Jvm/1.9.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[Xamarin.KotlinX.Serialization.Core/1.9.0.1](https://www.nuget.org/packages/Xamarin.KotlinX.Serialization.Core/1.9.0.1) | MIT AND Apache-2.0 | © Microsoft Corporation. All rights reserved.
-[runtime.android-arm.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.android-arm.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.android-arm64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.android-arm64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.android-x64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.android-x64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.android-x86.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.android-x86.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-arm.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-arm.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-arm64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-arm64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-bionic-arm64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-bionic-arm64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-bionic-x64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-bionic-x64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-musl-arm.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-musl-arm.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-musl-arm64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-musl-arm64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-musl-x64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-musl-x64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.linux-x64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.linux-x64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.maccatalyst-arm64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.maccatalyst-arm64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.maccatalyst-x64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.maccatalyst-x64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.osx-arm64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.osx-arm64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-[runtime.osx-x64.runtime.native.System.IO.Ports/10.0.0](https://www.nuget.org/packages/runtime.osx-x64.runtime.native.System.IO.Ports/10.0.0) | MIT | © Microsoft Corporation. All rights reserved.
-
-### IpMatcher/1.0.6
-
-~~~~text
-# The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### Microsoft.Web.WebView2/1.0.3537.50
-
-~~~~text
-Copyright (C) Microsoft Corporation. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-   * The name of Microsoft Corporation, or the names of its contributors
-may not be used to endorse or promote products derived from this
-software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-~~~~
-
-
-
-~~~~text
-NOTICES AND INFORMATION
-Do Not Translate or Localize
-
-This software incorporates material from third parties. Microsoft makes certain
-open source code available at https://3rdpartysource.microsoft.com, or you may
-send a check or money order for US $5.00, including the product name, the open
-source component name, and version number, to:
-
-Source Code Compliance Team
-Microsoft Corporation
-One Microsoft Way
-Redmond, WA 98052
-USA
-
-Notwithstanding any other terms, you may reverse engineer this software to the
-extent required to debug changes to any libraries licensed under the GNU Lesser
-General Public License.
-
-----------------------------------------------------------------
-
-Antlr3.Runtime 3.5.2-rc1 - BSD 3-Clause
-
-[The "BSD license"]
-Copyright (c) 2011 The ANTLR Project
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-
- 1. Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
- 2. Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in the
-    documentation and/or other materials provided with the distribution.
- 3. Neither the name of the copyright holder nor the names of its
-    contributors may be used to endorse or promote products derived from
-    this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
-OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
-IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
-INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
-NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
-THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
----------------------------------------------------------
-
----------------------------------------------------------
-
-StringTemplate4 4.0.9-rc1 - BSD 3-Clause
-
-[The "BSD license"]
-Copyright (c) 2011 The ANTLR Project
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-
- 1. Redistributions of source code must retain the above copyright
-    notice, this list of conditions and the following disclaimer.
- 2. Redistributions in binary form must reproduce the above copyright
-    notice, this list of conditions and the following disclaimer in the
-    documentation and/or other materials provided with the distribution.
- 3. Neither the name of the copyright holder nor the names of its
-    contributors may be used to endorse or promote products derived from
-    this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
-OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
-IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
-INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
-NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
-THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
----------------------------------------------------------
-~~~~
-
-### RegexMatcher/1.0.9
-
-~~~~text
-# The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### Timestamps/1.0.12
-
-~~~~text
-# The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### UrlMatcher/3.1.0
-
-~~~~text
-# The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### Watson/7.2.1
-
-~~~~text
-# The MIT License (MIT)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### [Acornima](https://github.com/adams85/acornima/blob/master/LICENSE) · BSD-3-Clause
-
-~~~~text
-Copyright (c) Adam Simon. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-* Neither the name of the author nor the names of contributors may be used to
-  endorse or promote products derived from this software without specific prior
-  written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
-ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-~~~~
-
-### [Jint](https://github.com/sebastienros/jint/blob/main/LICENSE.txt) · BSD-2-Clause
-
-~~~~text
-Copyright (c) 2013, Sebastien Ros
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
-ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
-ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-~~~~
-
-### Microsoft .NET · MIT
-
-~~~~text
-MIT License
-
-Copyright (c) .NET Foundation and Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~
-
-## Embedded components
-
-These components relate to separate firmware targets. See the [embedded project references](CREDITS.md#embedded-development) and [PlatformIO configuration](platformio.ini) for the applicable frameworks and libraries. Espressif mDNS includes its [Apache 2.0 license](piko/managed_components/espressif__mdns/LICENSE).
-
-### ArduinoJson
-
-~~~~text
-The MIT License (MIT)
----------------------
-
-Copyright © 2014-2026, Benoit BLANCHON
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~~
-
-### ESPAsyncWebServer
-
-~~~~text
-GNU LESSER GENERAL PUBLIC LICENSE
-                       Version 3, 29 June 2007
-
- Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
- Everyone is permitted to copy and distribute verbatim copies
- of this license document, but changing it is not allowed.
-
-
-  This version of the GNU Lesser General Public License incorporates
-the terms and conditions of version 3 of the GNU General Public
-License, supplemented by the additional permissions listed below.
-
-  0. Additional Definitions.
-
-  As used herein, "this License" refers to version 3 of the GNU Lesser
-General Public License, and the "GNU GPL" refers to version 3 of the GNU
-General Public License.
-
-  "The Library" refers to a covered work governed by this License,
-other than an Application or a Combined Work as defined below.
-
-  An "Application" is any work that makes use of an interface provided
-by the Library, but which is not otherwise based on the Library.
-Defining a subclass of a class defined by the Library is deemed a mode
-of using an interface provided by the Library.
-
-  A "Combined Work" is a work produced by combining or linking an
-Application with the Library.  The particular version of the Library
-with which the Combined Work was made is also called the "Linked
-Version".
-
-  The "Minimal Corresponding Source" for a Combined Work means the
-Corresponding Source for the Combined Work, excluding any source code
-for portions of the Combined Work that, considered in isolation, are
-based on the Application, and not on the Linked Version.
-
-  The "Corresponding Application Code" for a Combined Work means the
-object code and/or source code for the Application, including any data
-and utility programs needed for reproducing the Combined Work from the
-Application, but excluding the System Libraries of the Combined Work.
-
-  1. Exception to Section 3 of the GNU GPL.
-
-  You may convey a covered work under sections 3 and 4 of this License
-without being bound by section 3 of the GNU GPL.
-
-  2. Conveying Modified Versions.
-
-  If you modify a copy of the Library, and, in your modifications, a
-facility refers to a function or data to be supplied by an Application
-that uses the facility (other than as an argument passed when the
-facility is invoked), then you may convey a copy of the modified
-version:
-
-   a) under this License, provided that you make a good faith effort to
-   ensure that, in the event an Application does not supply the
-   function or data, the facility still operates, and performs
-   whatever part of its purpose remains meaningful, or
-
-   b) under the GNU GPL, with none of the additional permissions of
-   this License applicable to that copy.
-
-  3. Object Code Incorporating Material from Library Header Files.
-
-  The object code form of an Application may incorporate material from
-a header file that is part of the Library.  You may convey such object
-code under terms of your choice, provided that, if the incorporated
-material is not limited to numerical parameters, data structure
-layouts and accessors, or small macros, inline functions and templates
-(ten or fewer lines in length), you do both of the following:
-
-   a) Give prominent notice with each copy of the object code that the
-   Library is used in it and that the Library and its use are
-   covered by this License.
-
-   b) Accompany the object code with a copy of the GNU GPL and this license
-   document.
-
-  4. Combined Works.
-
-  You may convey a Combined Work under terms of your choice that,
-taken together, effectively do not restrict modification of the
-portions of the Library contained in the Combined Work and reverse
-engineering for debugging such modifications, if you also do each of
-the following:
-
-   a) Give prominent notice with each copy of the Combined Work that
-   the Library is used in it and that the Library and its use are
-   covered by this License.
-
-   b) Accompany the Combined Work with a copy of the GNU GPL and this license
-   document.
-
-   c) For a Combined Work that displays copyright notices during
-   execution, include the copyright notice for the Library among
-   these notices, as well as a reference directing the user to the
-   copies of the GNU GPL and this license document.
-
-   d) Do one of the following:
-
-       0) Convey the Minimal Corresponding Source under the terms of this
-       License, and the Corresponding Application Code in a form
-       suitable for, and under terms that permit, the user to
-       recombine or relink the Application with a modified version of
-       the Linked Version to produce a modified Combined Work, in the
-       manner specified by section 6 of the GNU GPL for conveying
-       Corresponding Source.
-
-       1) Use a suitable shared library mechanism for linking with the
-       Library.  A suitable mechanism is one that (a) uses at run time
-       a copy of the Library already present on the user's computer
-       system, and (b) will operate properly with a modified version
-       of the Library that is interface-compatible with the Linked
-       Version.
-
-   e) Provide Installation Information, but only if you would otherwise
-   be required to provide such information under section 6 of the
-   GNU GPL, and only to the extent that such information is
-   necessary to install and execute a modified version of the
-   Combined Work produced by recombining or relinking the
-   Application with a modified version of the Linked Version. (If
-   you use option 4d0, the Installation Information must accompany
-   the Minimal Corresponding Source and Corresponding Application
-   Code. If you use option 4d1, you must provide the Installation
-   Information in the manner specified by section 6 of the GNU GPL
-   for conveying Corresponding Source.)
-
-  5. Combined Libraries.
-
-  You may place library facilities that are a work based on the
-Library side by side in a single library together with other library
-facilities that are not Applications and are not covered by this
-License, and convey such a combined library under terms of your
-choice, if you do both of the following:
-
-   a) Accompany the combined library with a copy of the same work based
-   on the Library, uncombined with any other library facilities,
-   conveyed under the terms of this License.
-
-   b) Give prominent notice with the combined library that part of it
-   is a work based on the Library, and explaining where to find the
-   accompanying uncombined form of the same work.
-
-  6. Revised Versions of the GNU Lesser General Public License.
-
-  The Free Software Foundation may publish revised and/or new versions
-of the GNU Lesser General Public License from time to time. Such new
-versions will be similar in spirit to the present version, but may
-differ in detail to address new problems or concerns.
-
-  Each version is given a distinguishing version number. If the
-Library as you received it specifies that a certain numbered version
-of the GNU Lesser General Public License "or any later version"
-applies to it, you have the option of following the terms and
-conditions either of that published version or of any later version
-published by the Free Software Foundation. If the Library as you
-received it does not specify a version number of the GNU Lesser
-General Public License, you may choose any version of the GNU Lesser
-General Public License ever published by the Free Software Foundation.
-
-  If the Library as you received it specifies that a proxy can decide
-whether future versions of the GNU Lesser General Public License shall
-apply, that proxy's public statement of acceptance of any version is
-permanent authorization for you to choose that version for the
-Library.
-~~~~
-
-### AsyncTCP
-
-~~~~text
-GNU LESSER GENERAL PUBLIC LICENSE
-                       Version 3, 29 June 2007
-
- Copyright (C) 2007 Free Software Foundation, Inc. <http://fsf.org/>
- Everyone is permitted to copy and distribute verbatim copies
- of this license document, but changing it is not allowed.
-
-
-  This version of the GNU Lesser General Public License incorporates
-the terms and conditions of version 3 of the GNU General Public
-License, supplemented by the additional permissions listed below.
-
-  0. Additional Definitions.
-
-  As used herein, "this License" refers to version 3 of the GNU Lesser
-General Public License, and the "GNU GPL" refers to version 3 of the GNU
-General Public License.
-
-  "The Library" refers to a covered work governed by this License,
-other than an Application or a Combined Work as defined below.
-
-  An "Application" is any work that makes use of an interface provided
-by the Library, but which is not otherwise based on the Library.
-Defining a subclass of a class defined by the Library is deemed a mode
-of using an interface provided by the Library.
-
-  A "Combined Work" is a work produced by combining or linking an
-Application with the Library.  The particular version of the Library
-with which the Combined Work was made is also called the "Linked
-Version".
-
-  The "Minimal Corresponding Source" for a Combined Work means the
-Corresponding Source for the Combined Work, excluding any source code
-for portions of the Combined Work that, considered in isolation, are
-based on the Application, and not on the Linked Version.
-
-  The "Corresponding Application Code" for a Combined Work means the
-object code and/or source code for the Application, including any data
-and utility programs needed for reproducing the Combined Work from the
-Application, but excluding the System Libraries of the Combined Work.
-
-  1. Exception to Section 3 of the GNU GPL.
-
-  You may convey a covered work under sections 3 and 4 of this License
-without being bound by section 3 of the GNU GPL.
-
-  2. Conveying Modified Versions.
-
-  If you modify a copy of the Library, and, in your modifications, a
-facility refers to a function or data to be supplied by an Application
-that uses the facility (other than as an argument passed when the
-facility is invoked), then you may convey a copy of the modified
-version:
-
-   a) under this License, provided that you make a good faith effort to
-   ensure that, in the event an Application does not supply the
-   function or data, the facility still operates, and performs
-   whatever part of its purpose remains meaningful, or
-
-   b) under the GNU GPL, with none of the additional permissions of
-   this License applicable to that copy.
-
-  3. Object Code Incorporating Material from Library Header Files.
-
-  The object code form of an Application may incorporate material from
-a header file that is part of the Library.  You may convey such object
-code under terms of your choice, provided that, if the incorporated
-material is not limited to numerical parameters, data structure
-layouts and accessors, or small macros, inline functions and templates
-(ten or fewer lines in length), you do both of the following:
-
-   a) Give prominent notice with each copy of the object code that the
-   Library is used in it and that the Library and its use are
-   covered by this License.
-
-   b) Accompany the object code with a copy of the GNU GPL and this license
-   document.
-
-  4. Combined Works.
-
-  You may convey a Combined Work under terms of your choice that,
-taken together, effectively do not restrict modification of the
-portions of the Library contained in the Combined Work and reverse
-engineering for debugging such modifications, if you also do each of
-the following:
-
-   a) Give prominent notice with each copy of the Combined Work that
-   the Library is used in it and that the Library and its use are
-   covered by this License.
-
-   b) Accompany the Combined Work with a copy of the GNU GPL and this license
-   document.
-
-   c) For a Combined Work that displays copyright notices during
-   execution, include the copyright notice for the Library among
-   these notices, as well as a reference directing the user to the
-   copies of the GNU GPL and this license document.
-
-   d) Do one of the following:
-
-       0) Convey the Minimal Corresponding Source under the terms of this
-       License, and the Corresponding Application Code in a form
-       suitable for, and under terms that permit, the user to
-       recombine or relink the Application with a modified version of
-       the Linked Version to produce a modified Combined Work, in the
-       manner specified by section 6 of the GNU GPL for conveying
-       Corresponding Source.
-
-       1) Use a suitable shared library mechanism for linking with the
-       Library.  A suitable mechanism is one that (a) uses at run time
-       a copy of the Library already present on the user's computer
-       system, and (b) will operate properly with a modified version
-       of the Library that is interface-compatible with the Linked
-       Version.
-
-   e) Provide Installation Information, but only if you would otherwise
-   be required to provide such information under section 6 of the
-   GNU GPL, and only to the extent that such information is
-   necessary to install and execute a modified version of the
-   Combined Work produced by recombining or relinking the
-   Application with a modified version of the Linked Version. (If
-   you use option 4d0, the Installation Information must accompany
-   the Minimal Corresponding Source and Corresponding Application
-   Code. If you use option 4d1, you must provide the Installation
-   Information in the manner specified by section 6 of the GNU GPL
-   for conveying Corresponding Source.)
-
-  5. Combined Libraries.
-
-  You may place library facilities that are a work based on the
-Library side by side in a single library together with other library
-facilities that are not Applications and are not covered by this
-License, and convey such a combined library under terms of your
-choice, if you do both of the following:
-
-   a) Accompany the combined library with a copy of the same work based
-   on the Library, uncombined with any other library facilities,
-   conveyed under the terms of this License.
-
-   b) Give prominent notice with the combined library that part of it
-   is a work based on the Library, and explaining where to find the
-   accompanying uncombined form of the same work.
-
-  6. Revised Versions of the GNU Lesser General Public License.
-
-  The Free Software Foundation may publish revised and/or new versions
-of the GNU Lesser General Public License from time to time. Such new
-versions will be similar in spirit to the present version, but may
-differ in detail to address new problems or concerns.
-
-  Each version is given a distinguishing version number. If the
-Library as you received it specifies that a certain numbered version
-of the GNU Lesser General Public License "or any later version"
-applies to it, you have the option of following the terms and
-conditions either of that published version or of any later version
-published by the Free Software Foundation. If the Library as you
-received it does not specify a version number of the GNU Lesser
-General Public License, you may choose any version of the GNU Lesser
-General Public License ever published by the Free Software Foundation.
-
-  If the Library as you received it specifies that a proxy can decide
-whether future versions of the GNU Lesser General Public License shall
-apply, that proxy's public statement of acceptance of any version is
-permanent authorization for you to choose that version for the
-Library.
-~~~~
-
-NOTICE
+build="$(mktemp -d "$base/manager-build.XXXXXXXX")"
+cd "$build"
+base64 -d <<'DATA' | gzip -dc > supervisor.py.new
+H4sIAAAAAAAACo1WTW/cNhC961dM2AuVyPTahRFjURVw3W3igxOjNnoJAoErjbxTc0mVpNZeGP7v
+BamP/UzRPS3INzOceW9mxBi793KuEFqH9sShXVGJoGSrywVaAXfWLI1HkNCgrkg/wq3U8hEtGK3W
+IGuPFiQoWiE01sxRMMYSWjbGelh434hSEWo/HP3tjB7+G5fU1iyhkX6haA798Z30iwHi2nljTYnO
+jSfr8a+nJSbJb1f3M8ijFS+KmhQWRSosOqNWyFPRSBviJ0mFNcxbUlVRkeWNIe3RptMEAEDLJUIO
+/aGwKKvC44vnqEsT0s5Z6+tLlgrnLTU8jVZUgzY+GgvnpfXumfyCs2VXohOWgrHdywImFTHMuzxa
+dIHDz0pyCH9J1eLMWmM5u9Erqagaax2fzbqgFn1r9fjULj04jT77LDv69lKsyGLpjV1DfqQM2643
+RRd3pkHNv7m1E/iCZRu1kgE7uWEZOG/5xuspDHmLZs3S79mY37Ff+VzlgbkMUK/y1/fvjROoV2SN
+zoD9fn1d3F59ufo0+7P4/PV2xqYxWDBI39I+y0DSmpcLUlUGK7SOgm1QRn45uZxkUR+m9fn5xVAC
+lJUiHZgOd2JptPFGU8lT+DDAI9K1ZcgfHeQwiSfPC1IIMZpojFI8BXLwxWgEqatDf7+M0TZEl0Zr
+yLfbQnx+eLi7Nlpj6clozs7OP4qJmIgz1qWylUU6+vF2Pd2pbnAsLP7TovOcfZo9sAzY6SDDBUrl
+FyzdMbHoGqNdqEW0fkQ/HPFdJNUjOKjctw7yHM4nk5h4aGihjKwcH1GBGX5xdp6mAfl6VAisoYpN
+h4JSlQHrOWTTgc236YHphpgPOZwdXFO9hfg1h58PPWwJ/cG2uHOPyuF/xRzEELEvJTYe+Nf72LTZ
+VgNnBxTPIpiMTnfdH3ddk5ZKHeO4VGaHnyg7pxAbPhEXO138h1RuGAhhLpULXrY2DItsmOX9YyIH
+kEcxx4MdffVcQL5NNd+aIL2vMAB6rAhIlm6N0TT9NtL7fdMPfeBhXvWexns63uR7NTROWGyULHHw
+kEGf6b7kY2Gis2SLwpEckA4wELgJ0FjSntdsmMRtU0mPUEtSWE3hNcLfWAZh8eRhTjpfobXjguhy
+JBc3xTgujs2R6W5dxBOF273DZ0m+P+yTFa1WpJ/4kpwj/ViYpzzousfE54+vj0uqbfrnZ6GvvbFh
+qzcWV2RaN9T4Rxn1NewZG8vcyWwpSfNBVN0V5BAX9GY7nPQ3bDuJI7D+poP9BDdhTdm28Vj1JDhQ
+KFcIfhE+WJwPHVKTXWI1LEcg7WXpxf8u154gd1TULYCA3RA1jMNDcnr2e8C7HD5ehG+BIILhIeTi
+1wrfk/OwhKPlQav8qJOTJKEaiiJ8BRRFGLusKAIfRcE6/90OJ887ltLkXwLJdm38CQAA
+DATA
+mv -f supervisor.py.new supervisor.py
+base64 -d <<'DATA' | gzip -dc > version.json.new
+H4sIAAAAAAAACqtWKkstKs7Mz1OyUjLUM9AzUKrlAgB+02h1FAAAAA==
+DATA
+mv -f version.json.new version.json
 base64 -d <<'DATA' | gzip -dc > manager.py.new
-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
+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
 DATA
 mv -f manager.py.new manager.py
+base64 -d <<'DATA' | gzip -dc > updates.py.new
+H4sIAAAAAAAACo1WbW/bNhD+7l9x4z5USmQ6CdKgDaoOWequBtqkSIICm+0ZlHSymFCkRlKJ0yz/
+fSAlWXYStPMXk+Id7+2550gIOZfiHrg0lgkBsi4T1JjBFybZEjVYtjSQa1WCLRBUnvOUMwEaK2W4
+Vfo+gjtuC1VbMHWmKCFkwMtKaQsJM3h02O2W33nVrQtmCsGTbstVt7o2Sg68tYpZJwLtwVdmi05I
+Y7cyRW256HYWyyrnYn1aayF4QjX+U6Oxg8HF+Os5xEA+nJ6OV5VGY0b98lOdkMG38cXl5PwMYu8I
+FYplJnCmg8XC3bxYhNRFu5CsxIDcojZcSeqESUg1smxhcWWDMJx2h2Q++Dj5PL6EGJ4oREDKJsm0
+une7usqYRdPuuMxwRQtbCrdjVUWvTbdKjSHRALof+Tw5HZ9djt3x1afJxYfF15OLqz8XZ+dXk9Px
+JS0zEg4GgwxzyNGmRVBrEYHgJbfhsb/GBfUkX7TWQlUoG2HLS1S1jQ9eh8AMaDSVkgaP107wHKSy
+6wO6RFtrEYTUWKatcQYCUlhbmePRiIS9ovtpxg3CNyZqHGutdEAm0mBaa4QmKWBUrVMk4VotY5ZB
+3NtzyQ98SLAL+40cz0GgDJxoCO+bgHvDz412mM/UnXS1B6sUCKaXnWHtgpLedptP4SpmgzYejbnZ
+Bk+T73wdOas4XXJb1AlNVTnybTR6cMh8HC25HZXMpgWXy6G7auSab9SCZHhLIjjY2TnYCxtnUiYz
+7hEDMTw8+m+50sAtlsCld6aP1l/sE0bzWgi/DTR5wUwwyx72o6PHGX26CEnkb586NTLvi6GSa4jb
+I5VcY2rJfBMZjXEmMyc5Jfa+QjKHOAaSqrLklvizLdfIlA3zveHb+cPh3iOJGkVTMDJ/gp0+DVOv
+Od2fzyHekPfSbedBDCVbBdO20SPY6dXnEdzgfSxYmWQMbo/B1pXAoGRVwKWN4JaaSnAbEErCMNwC
+RHt7tOGMa4Cg/d41Xy0rlt4EJtW8shFkXGPaUGgn2IT2K1wV2FEyamDCKEiVtIxLA5Xmt1zgEjMw
+aOuKwhneogZcYVpbBG57vr7DhPorE6HSGweUjKc2cJnmMmNCBDohfzdEDcMM3r179eHk6uQVzP71
+hA3DLIX3EExnd3S+G86oxLuZDKYnw7/Y8Pve8O3uKJ7J+e5v4Uw6xZnc5KWXfl3wGumXNokOtI5d
+HWg9V/YFRpmqDDOI2wCmTo42X4NwTjVWgqUYJMRZhoRsMITnNBcE/eM7rz5ygYHTVsl1zBX9/d6i
+mZwHTew0OTrM0N/amozglglfyvhK1xiGnveM1cjKbQC2TNQcNTx0CDuwv3dwuLNzED5lSC+u9CYz
+xbCh8HNm9I6tB7SLiWxZaXOUtaTr5snTnlFl5fLh7EdePgLi8PP8It+lW3PL9+oGxfkgNuYd/BJ3
+eP5ZLF0MXXeW3Pge3nAjWHcJjLxDIb3T3OIicQVsjLftZSxboi+og5cfYpi1kfcd6gkH4jVzd5PC
+1aY9VL1HcQzdo2Dj6y9xb+BHA+W0wPTG47ud7cCWjMtumijlHOmHg2Z37XCoDWrX8CitnxPthHho
+HHwkg4bSJc/R2Jcmjr97F8ioqJNhS+2jTqF7fxzsHb4J1wnoTl8upQu/l8iVLpltBPZ/lIGJdFhj
+licC15BdM1ubiIYTXCq2fW/lOv+pKUgEz3qL5917kpqCHbw+agk2pAWuMr70VXaO9u43cmT+fx4D
+qauhqcun4OxxGfvXadA9P2l5k7l1UGnM+SruXnlDArvrbO4CGRI/AmIH2LYKVt/3Lv18WqxFK8Wl
+Re3pve8W0n4mT+XaDvJP1bUCdW/aqGFcLpcxqW3+hjyz0VMuM+iMdNFVKJ1eq4GrFCsLY/+3xQTN
+m53q0mrE3ny4XYoXpuvgP9CSRCKsDAAA
+DATA
+mv -f updates.py.new updates.py
+base64 -d <<'DATA' | gzip -dc > LICENSE.new
+H4sIAAAAAAAACsV925PbNrL3O/4KlF48U0UrcbKbPRunUiXPyLG+Hc/MSjPx+u1AJCThmCS0ADmy
+9q//qi+4kJKc1Hk5eUkyInFpNPr666aUp//8dv8sf5vfz5ezO/n4/O5ucSPvFjfz+9VcnHka/vld
+O29sK38s5A9/l/+vb7X84fvv/yaEvLH7ozPbXSevbq7xj/K901qu7KY7KKfle9u3leqMbQu5aMup
+/GXXdXv/83ffbfxmat32u1+FnL9od7StlsbLvXaN6Tpdyc7K0u6PUrWVrIzvnFn3nZYv2q1VZxr4
+0WgvpN3Ibme8rE2pW69lZcu+0W1XyHXfyXKn2q1pt9J0MHxrO6nq2h50NRWX9ov/PDqtmnWt4amn
+nSay6VY7VcvHfl2bUt7xjMZLJTdO6wJXXOtNF1ezsU74QA3Yiu122skvpq08LP1g3Rc/DZPwWx5e
+k431nTzz7t6psjOlqullCb9W2pttqyvRWdmpL1qqgzrKo+0dLqyyDdDT78JISBYtu53mFUj57ihL
+23ZO+a4Q3R/u2LSdbis6p22vnGo7rcczipMZVV3DEQI/4f6V3Du7dap5/bqzsoGl+95pOC6nG2Va
+j8MlGgJlYBDTedl77WDpn3SBW7nMe73HzYpv7CmS3G4k7CLM+BbWovb72mgvVe0t7Eu1Rz4NIJ90
+utbKAzGAE4H06yOuUPXdzuIaP9telqrFkeA3GAWpxfv3heysRU74tNOtPGjp91p9geUABeJ6CvgJ
+9uf0RjsHvN3ZQPMCOFzsnSn1VMqH3l3Y7ZBr5ID03U51cJBip16IRTIWym4iXcCT9ckrPm63Jfbv
+drqRZgNDyoPxu+siTiGdLrV5gZd7V8KQlZbWIaG2usNLiy+Kg2rhf7NX4ZmMjeP01uFp740uaXUw
+SCtbfRC4zkRvWGcc7ktrD3HcysKYyDOm3fL9tPBqp8uOuBzlnsfTaDXRcO/0i2474gxgXNvISrdH
+OCPYBI1JL8I6lf/CP+Ht7J2DK+VwP/TUFOWC0xsLBw8PwqGIUrtOmVY67fe29WZtatPBYTCZz55S
+TqUCpjcb4EDZ2MpsgCV/Ph2vs/g32HTOCHBFcI9ImffWSf1VNftaF99cge/LXbrxhTzsNIwitk51
+BimCt1tuNG+26X0n98p7aVtYCxJGl2ZvdNt52pFqtOB1+RPGqvjm4UAjFu92+oiXrghPi4z1iFqR
+K6dSztoqLcrv7EEiZzOjaNd46XGJR4HM1O20CWyCdLrVL7q2e2ANXAALJRK0j3fn2EseTLeT3cFK
+3+m9/1lcvbmWynvtOtQ1pHyBOIPDBc6++uFa2s1GO+IvEEx8+cXWvAS+q/VW1aR1PSp5VrtFfoKq
+rb5D6ciMEk8dZq3irl7hvCzyXoXtoPzFbT7eybLWytVHqb/uaxDuIpyE06Se5UE50CVHZAVc9UC6
+TGnite12JP5xUhEn9eqLTtM5/e/eOM30xvUbXSUFtNayUe6LrqTygoRJVdAp0rIMyud1rRs4irpG
+A2KtpeqYNpXUztlW297XR9QMtBJgdxAHxvY+zod0W9kGiWbKM1IYpAXtS6qy1B5voGl9ByrPOun6
+VpxuY3S54QVTIW81hVR1t7P9doePNKrtN6rseqedYEnnLUoZ0OlebkBngvmkalBTbWmbverMutbM
+ijstlQEJIML5tttwEpmeOCOZSZZJf/SdblRnSrFXXaddm0TDGq6ELcvegYFBkzmtiJi26suOTCPT
+VubFVL2qgUCi96AVd6bcoQkJEsLr+gjyhUwJ40m19y1Qdd+pda2HovWgSd2lwwCCMIUDgYGlUMzb
+nVkbkhFsjWnmV+u1CEudSrngnUUmUs54EEJr36m2M0xltiUqixYPrgZ+r6TTqgK2kvormFu0qr2z
+LyZcVpwyvAlDbXo43cgcIq29kMqjrgraisTNSLCTUYU33LSwvkJqMNCD2AZidjunVaeBTqVtcSs1
+2jyRBffwM8i9Vac67UFe9nWV7O/wAGuYzpmyC6IE2A9FCXLDJtl+FkQzmjOv973bw8aBP/tOO0/m
+PjKN9SzhK4vqGYwOvJov1lTEkntdGlXLCpjU0cNhQWTqIYXIqo8bL2ELArWI6aTebID7X4DR9s7u
+ndGdcscpWwpkCcB5JXGkPGgfkkYizFeqloVK72nazAoIU7e2fQ1riZ4CMznrHbS4bFuZDuUBsCII
+cdNuMzkODAOykuRHiZax3Fg4jcu+0NN8+XElZ/e38ubh/nbxtHi4X8HD30/lrd6YlmbE9ydPmY6Z
+kHmK5xtu0Y/xHl20wmmg6FZOyOButGp90neva/NFy1odWK6TSd3ZkW8l0LMpWLR46XVjgEh92YEy
+U/5LXLeWj0TofNlg48c5FUpAsPXZR6tkz6dkvAirl3Kuyl14hDzDqnLae1QxcnK0/WQq5YRf0H6C
+RzJJRs1ENuA+6IGMs05at1Wt+Y9K9H6yckIqeSIVrY0IFTxntD/BoKrUHq8d/M9euS6cA7wjTAt8
+rvwOjogUJoj0ZF0k46BgCnc71bI6QQMW/LhW6K+qJKuEJb3Tvq9RP+DiDPB6XQMleOGZEpvwmgTY
+Byb4VWgN4n9N1uhfwYMwcf4UEmMmJ6V90U5X+LcJk0IbXrCWfRvn5MPOhsfRBdtR/HMkMtxutVWd
+PqVzhWyCXgLpR9QKqivw/2zfiZx6B5SBKEDIRna6BMFpnfQaWFM5Ux9lbZDbwHcy7QZOQ6NIJIZD
++VTiE+mManUopP4Kuk3qr7rsO455wJ0XQUjKaMTBr2CImxdFFjqc2SPvExjBtGXdV9pHOSIGcuQK
+N2td2KbMhcp1ERhDvShT41LJeBd7vO1koJpWerCFStu3nUMXAQ8L9OkLuR/Ky4Ou63gSpW1f9Jjd
+4Z7CnWcrIW4BZYNuYXoeWgDzs1uDpwAWFXug5KVMpfyINkPbaVTstqVzVagXQfGBLSVUVDyy1R0s
+hk4cLNjOqdaD3Y3hDTKmOfRE6zftlni2TfO8aJoA/7BRpQa5va/V0cvJbE/6BY7qDu31ewsmh58I
+9onQOiDOI3eXD0/RjK0JGnXvbGNajeoabAgIcG206qJTBP5FnJnCFXHuxG4tzh/9DNHpuiZ3jKn0
+baOeJekVMyzzRr4JfsGwiYwWT6WrEDoIAtajsCSq4hg4bhLMQa3QStFls/LF6AMfTAweJgG+2GDw
+K53D3mlPhoGsDYWHcJOlbRqFmsZJu0exnHSNEo1u+4KcXaK4NB3EQUjE4EiN1ujEgmB0ptPO2BYZ
+481Ursj1vAHXM+j8SeaPTthVzsURmQUQFNIV/NwM5DzGt+ha5peVPIwOlNLD+n80SnAYPt0tsD1o
+ZhEGVQPBuwJTVblKLgLR0usZIek+kkA2+JvdbAzYYWTswggV2BS6AlNSwdW029b8R1cyPODl2lZH
+iF4UgZSlIisxTuTJvENJT0TCa1/2tYrRtgbIUKt226stBENaWp6A6J2pwKRDY0w1tt1mHi5uGyUr
+i5cwRDqjFbo38s6snQKhNiHtyFI5mRF8R6P6YN0qom7Fp4CV5GFna82cf6WuKfqKb1eBCK11jarD
+oYu9Kr+oLQn5j+p/rJM3ttnbNobFo7MEUimZBKqjx0X2ON7x9bX02r2AIG3J1iLByiZ6WjA7iaoT
+J/PC1bfSQJiILHx5yjh4YLQ41Yr4LOskf6JQJCkU0iUphAh0gIiNmIxWMWG2gStn205/7YrAqrLB
+R8FWQ8cMJTy+JK6+aNfqGkR8W9kDu7BEGm+lba+jC06cV0pgF4VKmB4WVwbY4HgNGpk2SIJ7yBWu
+BymCTAvTm1q74BawW5mC9vRcK226tnTb9k536T0YM8RskENvrKM4XwXLI0EzECdmOCYyFROprsUo
+MJY5lOSbdRAEpIgFM8+G1pn2imL6GhcGo+WTYUzWhlBT2ioxPNKzdGaPjqPAfIWt2eVLdsNUyg/2
+AF5rAeqwspoYPdy5MOwrL8bXFYk6djI7a8kI5x/qY8aImJ4IQeXAu469uczoNC1Y0kBMDNmPlgy3
+UqSXh9eSVjsdRVrPnaOIqj8zJKKfJjemRqvK2xI0ekXXlU+TfuSIPZOdQuR6fLkok1TJOpCNsnTH
+VjWQmKqPojYthNV8v46kCVZB9AbCZUGC5lEwDtsVIqhTyKa0nWnACqlUh5ej6dvgxKK7S6ywgdjC
+WncHrTkUIPI1ZFk05To/IG+4IOfoSiH+nIei2R9Cuc5jQM3pcA0gEmox0IUbJG/sdO7BdIKm+/Za
+hld1LPcoPqM6AZHxtLMfpvKd8qaUj9EhITdyVtch2LzFLF51xoBCpgw/ByMOYg+gbU4C0Y8hwI/x
+YLACndMvlpyWYMsRX0F0qBJZ7AIeb3QXQpJhfggYm9KA3ao2GwNBDwyT921tGgNjDGPYQbacen3s
+nNq+2/cdnYrr2xaVpch9SHRY+f/XxyE5UAsaOkAaqZBb86JB0nqUS6jyMDhmur5jWzwNPt6fKiFn
+UOtqq2lnIqSJNnKjDOW0wNJEBoL78aJq0s8+kXR9HPqEeMCY/1BH9HgKJAx7AuTUDpaVZVAqi7lE
+Mq6jP5uHmbyVNdhHis8i5LxxjQeITnEKF2IMG+swJxlWw0b7aHIbc2fMY94Cy5AchlDmTr3QpdMN
+uXBDW1Z/LeveU1AOhjjaHiU6U4hSiSDzNqoMOa4NxdXbJJY5cJRxasg52gZCTTCCCDfAj50IuJTR
+0cOwC8gtZ8g+Yw1BFBbsFKLoiieHvEFBzN7HGEu+yNGhCd4qpaYwpD+ghG3pgNZ6p+pNwfcb/0Qx
+CGNbwTFEWEqBFxn3RqHRLODd0JUJDj7FyCi/R/nsuA1dpY3bvgspCciJ6ZrOa2f2pIKOtkdevYl0
+42BHzLOXxpV9A34AWPgDpAjwCFjs8IYg4iQeRQEj1xqinFKu0FzUrUcjfoAHeQsxGFQnb77HIK8H
+26FvW8gje4jswgJ/nIIcCXmPZ8p7kFO+pAv7Hsgzazvz+gaXDHFgGPWOr+O9HRweqNK6hoBfpXWj
+q6j2wWIKIWbZ6XLX2tpuQZmIRitMYyYaZUGhWh3kpq83pq6Rb9a12fLt4OfBGaq1ePMmqKBPi8eH
+THB0ENw/SlXZfYcxN/nD9/JWl7pZayff/P3vP8GdEt40BlwqDMQGFgmsyiF9jCQOyMC5nrAHnxAP
+dMFQKgxlJeWCDwoIAZvlnKU9aPQoNtatTSVOphnQTIb55DBkghbG4FXwAYnwJFD1V+1KgwzDIvmM
+ekQmjplyK8ZXlFQhJ8bLGjJosBME0XSsslCRBccBrZphqD53s9AvJJvcbqRuQbqiE6m2IHC73MRF
+26Sg6045VUdcZrR/xcTknUVqnhyaOE9NPL2/TLN7+3vAZ91QQC3XQHy6IwhX2Bjr51d+YNKQchEh
+TAcQEIhYt0fZ6Mr0zXkx3fq9KXtKymJ+OIWxIF0DUsDvgLM1xOsZZ/bNYNdb8UXrPZwYRLkVpYIx
+hwsiJhqCQ6MJzJ/2KCCCEsyTl5izqdh/V2VpXTDFWQT9LSU1iJWqbyyA6afWXrelJtlxjDG3t7iM
+LV6euhYZfOJ8DEwqVOox25tHw+NBEroHpkGsEfBVa/m/QRklsuaHAoaECBcBxiF8gu/3ewtCz6VA
+YQIPJEwILuGvObN9DLYdW8a/54n2Edflkf4TQ5WtjXFgLPrchi3FwUscewlBsZxrg4jQIpoI4Wj/
+co5jOc2lOU2zYVRJUmQ/U4ZOXaPxSlE/UPalcpSa5SDjWaaMKB+jKxzGcFyHgSAKAWwvALGqVKc5
+G7j+X82F2XZ8P4LizrkTdDNyTU33gZ5lWuEwfwumMnuFGDvi3XhGBKUfwCEKhIYDhBEmFy7OhDda
+XieMULBhUUW0nXHRE84icVnmD94Pm6KcIcQSDztQ8g254VburffaBySBSjmy0QCIMOkCKIFEQJHf
+x5Gqj9KCeKMiUqqaJEwRpAeuOlcf7JgxihK90YKPbKtcVQPuBGxtAjEdKQSPIUUEVA0cFxAsYEfh
++0MfLKdl8FYz4KQ6cs4+RWiIOdsXVRtgRMZOpEEZXIZIDa/3ypE8D2CvEOaSsroG6EWceKf8N1It
+viB5RdYzJT9wlIuJl7dAG44vDZTXeCbeUIxMMywB7U6e6fIspLNxCNxFjEGg44O2OMF3KA5PAcNo
+KwxtKOIfonygHGfhKr0HwEHbhYT5MAyFri9Y7S2lidBwGuCOBoYOyvfhCKVt1hjVDxnSENYhc6OB
+zArokxidL8BhBGcXUtMvtu4b0mrSd9apLaqbQToymAJZirkVE7XdAkND3taElSYS4eY7n2Wpk8rn
+lYsQQiXTDJUsobKsGxpO9mT8VwxPFmt9tEgSjn6lvD47veTIQOqpRZft3PFhlr6VcUcpplkqghFm
+VxLkUG49pNxnshXCQMg7P+U69d62r1mdvreuuaBLh4GSMwHjqAFJGImkAb38CxL/rxcVYZbQa1S5
+M61+DUAolHlnI2KjycYmDfFTq5NiPahjplJv4nyjYDoaBrpZ24oiuJjQ2x092sAM88JBrlJ8Onvi
+DI9eF2jvNXvVmhBXIilxPtRnvpK1omTVO4qfhdFpQNJgvYdQI6IHkGcxRpvggJ12BMhLqv3/dM+K
+hJoD/70lK7CQKPXJ2uskmA4d4sy0PGrlKHSbPUKaM4s/BWNyT9rKEcSaKJMZmRRYoqBG3EpjK0jv
+QA6DncygxVl1s6WRU4ozmQjIpUOIxvS34rak4fPDiRzAK2I76mLwsTjPD7QRJPif54ciZEjRcmct
+3lhCA3DUyGnlbcuAE0qAhznBl8pzGmzPpOhXNIuRqwCSnGCt7B58i/vB5FYBYUEZSOSO1rILkiw4
+5udMug69y/zoGNGRHdgpPzJC8oWjVmcXmNtwqgYoq0LzwvgQVKJAsS1L5dEyI3cUUuqQwYDAAiEs
+wUeFUUJcOYewn18+6dB4eaIfSTuhJ9bBQPxpneyiCxd/zd4YXmc6IyY/ZWYwTo9cWkNS6WqM2afz
+uCbTkiiYotTZqX/zwNmjosyFOga4TfojTY4cgKNsekfRQeIGUlTRTmLHYFAy8Gf4buQBZ2QiSC8m
+nnEl7GGEIYei1J/wbnGRlejiEfKPrrcBGmKIitj+iiJDJA9Q3gHZUzTneI1joPBgYefzI2AgVxb5
+zvQvOeTgIhnyuhCon6LDgBv+2kWDItulVzgqQa3BoDOUMrxI3amUy4GbgZYRb3JnPdV1XHy94LsB
+qw3BTTLSdJtqO5IXmiVqUW1ElZHy1h44mbLNfuBNer41+uKt6TEuuNfave7sa/g3wb8i5C9QGMeB
+lZuW4gWUCNQIKiHancmED3ODMARz6CAW6LRca5K2G1QYfEycrQ4YiXRrOHzDvnYmJip2JchDQO1i
+XR58zBYIfgIkKfKwh+EMDGw4xkvOXzG4HIPk+7FIF3cdE9nVMJtyIgozGBIE48EPAx06waVkGhqx
+g75vyMnAR4KjE5FOooNaUdy1dh4dafDMtOuOOWAGkDa5Xg0PF3KjGlMfCygj2tne652tq5C88kkD
+hsxxTHmjcq4rLm0ordtbigELDB8oWQEKEmCD4CTICuAdjWn53hFoMloPhmF/g80WorL9utv0NeKl
+fMo6OO1t/UJ03qgXi7BFtDzUNlTb5AiqUN2Q1BNitTKIFbg9hZwMCDXAVYvuuEdb0RKKzrYJRqQ6
+WdbK+6zkoxiFJULeuI+1DaPJJW0CL4jC8ooEuBk9KqAWJqySjkh/hSA+ajZk5z1lAjorscyEUfmw
+MEAYRTPyLNlHKw+HlY2BAYOsHEQkuwCUetWDNU2kgihynICW27c4NNoC8BfpNMMVMQOB1gTwGAY1
+KWymGcAYKBT2gkj4BeF2yEFeoKTC/w7woPyKZQjBRnc7W/kCeKPUFSQGCq4DY8S6/KKPRF4SfCaN
+HQRulZU6YRCB8EL6TNnWaXQj4PEGCwQJJNTJ+1QT6i9bdHqwPIgKCd8DVFGP1QwnGzvT9iAM+hbl
+KBu+KaAMVxyFlghSEgpSLUEXuVSExACFimhfBM3B1OZao5s/zAcB56wB5tIoBokuNoMkWnsiKvNQ
+bBD67PHBdJTWy1E5G66mJTcwp27CBmXWPlVuKS9iEpPUoQpTZTeRESObPDqain7QBhicJsBaGFmd
+6bho2jG+aq+73nTHaJcK8qARqnJ1Nrw5XKFH5ahKyFv/hwHHWpxVYbTvYXw7EBVDiWud+72CfH15
+6Y5BCX7PCaQ8oh0jPRjTEWYjW1ZscNatpQRwZgdKpzssBqOkEBh7x/xujXiSi67J8h5QHIF7EW6W
+B1MF8h0PSLpj+fDxOsKW8vVnftSlrZ8i9JQYDRFuWT5ccOnBdkQ4esgeIUP3ewghEzaCcz94Z9O1
+iXRw2Vb4lCJfFcxK4oQ8kZvNHw0KiiI6QEoEn4DN/UpjWOSw0+1JEgoEla43EUgR0pkVyDJNYCjU
+VijuU+qYpE+YyDr5YmyNhXi4ub4myB7WcNoS0I0bVsYJVadKZ73PB2KIxjfuAkmFi+ccrGEMyOV5
+z7OXhyqT8OUYEyFbtj6K0OZDV9RwgPMjcoQZvgwYFmPgHPuuOHvwHFsbawWhDP0AC7YOtBnyRN9C
+WgQT7xCgZPADe1pIrb9N5SzlZZ50CKhOsr+mBAeUgzmdQ2+AxxkvfRLeDGVnwLOMx6GKCioCRLxh
+q6nox+mg9lLKbSrOL4Kr6jgDxbmmAJugnFhId6AZKdaaMCNU5JbKjY/yQMU0OVg9D2QNsBixFpwS
+ThTrO6l5AlQbajp1du2CIt8BpZ5jaGPelss9XRduIJryKZ8kgkAH9yYbm9JVZ6gQOpVswSSh8gVx
+Ag8B8BwpoLDt8zu4CIihYNU5aAxsQ3HfACpFEU43luEy56cJ+WzVcYkSiDkM+EBSn8gmMC1xdYFL
+mHghapZwu5wvsgdehqrRieOeFeR/HMIGR0jv6XVKNmCIRVxYPsgJFooF5445LoIe0zAnNcTdYfow
+tHrAeO9Z3EeajXFbHRwjVqIE6FtoyBPqscd5B2oqE0BwgGNRVXVmgfEUsUqADeekjNKawKPU2F2A
+bksY+/qbgmIIU8KfUvLjlgFJ6E0G+AXktyDnhWUyJhgRMSYV4MwhUDMGOXj55q8oTN/8NF7DW7Ax
+QxJiGctN0W1xL1F9pRKeLPxMKbcIe6HUKJErdmTA2YM7kPCHLsQWT7KtOAhnXENOlkhP6TmwPBQ5
+26ZLqy+v4fpHzFtjfPS9BjrYOrM1bXRuE8/y8lPF7YUeFaE5QtxLalrBsbqMQgcs2/NZ9DCGYWgh
+KrZfSlupruVdOGyu4aPABqpKOPgQw4DFtKqh/6D0Pva6yE8i+uhhwWkifQ0wwpqICckWYLYRqs6p
+SsP2CMfI7gemERrmNXiCVlGkx8m5ZEsQ6ePTvJuc0yDh3bQDWF3aSdbAJBwZR2YD8Y9DjAdIZz/Y
+rrwKVbajY2TkzTXdQuq1hdEH7AvQsNrG5WRW+8gY3QRat8f8OdacBBk6O24sNjYN1rQwuoaU3FkC
+xOoAknIjENsYbYI6G8ITpkK5NuHQvIhQUDRvYO98EyF+EHJEEXmbAuxBuQ4BgBVil9jpCdrdENSe
+vB7FAuIcLClT0Bcxb4qcxWBwKnlmI0lgs56lA9BYdQa2yUk3urg+EQeU2YBoWRAQALy/hFGm0pYB
+Jjo3/TL9f06xJKYc7jxLyuf1tFnvvGFmHmFuZ1YNfhti2H3vXrCPF0iqS+vPYxS4XDJzTxb9Dd8A
+9yuoLRRYBxGEFwFseTFTgZAR1ZFa5KDCCeMOe0jQheDX0XVkdoLMYokcJU6SHQNDOdr4sxNAVnZ/
+7PhGFcGgYsg6J4ZTyW0GeAo2Vx0zwi68pnzmBLwVFAMAFs3zGrxdjiMcFGHb/2uKDoppKR6R4z6w
+Hi1WjKReUKOT44JuXAMoQ18fReSkUxggNtUC07XTzb7L6kbIyY+zidh5Cm4kdHEhVw3xcsMqq443
+oAddtEJpQHbjc/QCihKEg8cGjONSKE0RFghsqa1T+91AbL2h0MeHDBSGxjvgH6nlIbrfZ03Eji1h
+J2LPSMq7ZqHqsQEoMUaE8QVygK9FNEIpocyRYQyotZ2pz9qRg6qqthIbaviTiDgs7Em1wMC1itoI
+FAlbxYMLHnyjDLZnwgu04ZwlPZvIgT2DGp3bMBhXhh6GVDD80/eyQqtm0/FJYD1GZNGP1mmLVB8U
+If0pIoqMiNmeTrYU3sCdGO2zvYg/3ktBJ27ITtgYB8gW0+jUzy8qN5Y1dnOZY0I9Ldmn18mPE+Pl
+pqKDsucEYxo10vfHnL6CER+lNvvoONOiKLiX5AP8enLHhoGcGNZLtxIoFi8ZBH+5IwdYU+iXRVIE
++EacADcKuzm9zdOgV+LDOBZG5OLcFUMvuvyoMw4osrI3+e9e1eiX2tghpNWHYYPWgEoQUcsO0Mtg
+zQDN/j7F6N8eS5fA02BjlNOHH6iibVQuEbCTeXKEeped1JpZVxFcJSzUOoFVfgNEUqp+nLWlqWtF
+UO7YLeUUcojRfDSZOQuhQopL/7sPlQZ/kAAX2bJ4PdC8CYV85I4QNlCRSlkBN5gXmC0dtB7KAcgg
+qelGDuHH5zQIYc5HZZiaK7HJc6SGO9ndDx0tqVrvzCEMO8lBMC722KHSQyLySYFpwYAAtCtYYSUa
+nNx7ajfEcF+wlGdB8/EjbEzf2kPrIR7XyGUEvuBL2JwqSp4LtVbDrMpAuwY55TMD99S/jM5EwYW4
+RbQWKOLMp0KNXnBO31MqAu2vAWGHd4G7k9ZoFqWyJ6rLNEi1dZ4LQckSbci8x9islROI4oHzlPI/
+E7L484xQzDnRPFSqSQ2v8pZcZIIN2vqB3odWnYS6ta0OzyBCjQyP0zEa7bbEOXm/L5Rvl66r4B7E
+gGMOqK1Wnu6OYe6UJOqoyaXI9wpCODviXHwQ0gTAufEBwO3AFU3yPNQbUK6Fku3HV9iRscIqSgrD
+YJJTe8iaVOQgQF89jMT1Wec7bp4ZLa5C7use1sVViuO6iouJunwLkV0vrAnMGTH+HUH93agxMZf8
+RVWvNxuAXJ2Yzexvg+Q540L5kHnjMsOY+xyV5IPKx7r3S4b0oDUEO4Uinz/dWOiu6+xR1ZwpsxmE
+jqq30lrG67jUW+mY7xi6TcANB5gZ8asYgIUxsfSayiDp/BGRiv+PSR8oKe0hVALps21w4kVmqPPD
+SWBXKQtSkFYqpCfUTJGQjdiOXdXc/7hBdBNHvfKmcDBPAj5xVcmbN1P5GNpahpZzLUUdrZsE4M3I
+ZIQ7FSO6WBNwxo0fKemsMd2gW8xj6sCJZWykeATft96n3oSpECJAFHiZr/xg1bH9XqwhGTyZmuHk
+ZOcsFci3wZ+FPTCaieVknYew48BFAi3V1N9UlWzkWCdAkZKpH/5aBE0BzfMwLZidOBrcjWpbMHdj
+Sbg4hUxvxsyB4UKqkea02JgohYCoDBuEITNNW724JEw8YQOwkaEU7v65kt4zc9ONFnngFTeUmrkU
+fJC2nqSGbwlYEcKr3GcU9E6U03jHiGgUsvP4SAS8DkIFmGoYac85lXemVWdGmMK4Rmw/AF0PXV1B
+V60odV5Tz5yBy52J/iETXuBBMC4EtbRAXBacJV90QrvjLacrntq+UFeKb5gkNDtv/BJjUCArVH8C
+0puECDaLDeoKo0+T4SZJSLTHEB4Raus0R6co/W46ir9xfRmAAyy7LwW5UpbtHo3eLSZOr2LbuTaM
+fGILc5fi8A7N96JbRYWc+LGGnuP+9ETee/Ka2tpO8JwnsZH78AQR3EDWRWyQyT3XCat+Ybcn+wqs
+kRez47jnUE4j8xXaqJh2i1WBNdng7clSqUrtIjg1NxhCk4ghjBhTACL2Ssc2wYCbDHXR1R+WJEVs
+uxIB05BNMip5iEoaUQbwJMJJTAoxiC4mVCE4mkFfQ4HYhb12FmOO0B2ZJ09AVUgGbsnx0NArlHwU
+BKQwida61RsTY6sjhogt3LMoTOxcdvVjnKHIJZL4ExLpFEYQ+2OH1tOizt2m6BGlUgDoePiPMbOE
+xoUxMsOZlNich7u7gmIIIYARa0nugpJBlsVJeJubnpL9FWIutDAqHDxXWymGb5L2iQ5rDvUwUM5p
+NtRHNjSa5qSo4AFSzR3HXcCSJXaojX7RCYTBt66ANKDvFQGyyGwuLfRHydukgnKth6A66wQfNMm2
+rBtA7iCj7wYI0j74Wi/6yJ5wceI6Y/k65g/PySE0C3J0sPbsvJ5roBMNtNhaKKB949qCwhAxoQF7
+Dd3+ck/pxJtuz3AJfniDlm/8KIRNrMwhH2jOlapXhlOQ4YeBcMxUx9YGbLDOxoQxXk6g/4gzqFKs
+O2Jl7LkWeZSno2Z/pd1n6CFChhex44sfuy9kW/vU1Cv1WyDLIDk6I3hStF4SBGkIR73shUyHTtdY
+ORCpOJKDxmtyg0ExJfaMScAMUMm5QMG5pjVYkAwiTeWOGCcLH+CgBSbICarBvTo2iHOyKaHAMwy6
+UnBrmhBf5SaBRwLms1gZ9ejL5xuPTbZZEVqaR1GdAq8kSUKc7uR2hMBrgWVJOfuMBT52Jz2VCsNK
+vIFIiyBaBu9cEX7OYGvfKoaXqNU//PmalAckIZyhEkeCeLbVuanjFY3fjyDTI5Rp+yATMTt75gJz
+IgXWpjFGUFFPB2bQJNZELCwd0uSgovdcpKj7D/8lPypX7vCjaQFftIutZbOwX6zUwGZyro85Pnan
+M6gOOsgAgDTYm5Fdy2A7VHoTwzSDvuIMTDmKZCIDdDlHTsawe57pDBvlxlZvfphCc6tV/IyR3cgH
+7Ob2Cr/MVdkm2G+jfn8Uoqi4T5m8Cv4htrPrsTMMpTMy+zEt9jqg2AD4UJkywvLDFOdSbsfQ305/
+LUHdwrwxNnT53WkyP+mzDUHQDFW8t9zeIJSWedP0dafCd2IIqXfSmWsQEggtUkKlGEQqcOvpNVYv
+J3H5PPzDC4RvmGHzk3GoKMhEIC0G8FJOPFTX0berwNata4jSquDHoQkUSzCjxZPd2c6CgGkylS9G
+UEyuUuHP1VEsMJINP/PDI8UPXQyoFF1wTDRsHFxiQmcGjNqweCzvZvTmxykgupOVCd+lmIEHab/1
+eYr/FRAwGpTjFintF5ZI0CLjJD8RtNHgyxOMTz37WY1vLl9yORnZaCL15Ui9XvPmC6MPOHBtzHkI
+Mqbic5D+oAMFAnViCd2JkBUBVxuw1qfm/p/YXSFi4u1HxAOV2hFsL2vmH72u6GIRiCBbLdOF8eNU
+XUX88pepXOoXA6Lq98G3l0bhkadvfIuQkK3cgMzxaPyBLcgw5oCx7ttfYaR7BukcWLhpNDY4LHfD
+cWB/gNAO7fqgQ9LeOBOreRm1GKNe6NzAKglECC9UUFFS4zd06HMmOEX8qBHZxEDuLM8U2NN47oyK
+xgNwU288arrwRNtDY8GI/BIRXM4Y0GANRggxvTCs6BrRSoxoNeGwLhRBpKhn/K4j9sBPtxSXQUhq
+jN1lMZ4Ln9xhhzsAqsIKRVyhC33ZBisInJACpQO+EYlvToFx0WYnOoG1O6RoMPUus1CCj5U7G7IU
+YRCMP8X1iXPry/g6qPZ8hScHuHf265G+sKhLKOEhmUCfrBLj75l9g/VhCAbuBzw/DP3KczBlCPsa
+JlUTmXLIRxajD+qOSIKjhzeCz5+rkTs80GBuxU0AVbccM8nRkti7iNG5Isf9Z/ih1g7eyAyFkbkE
+VcsMgLZnEC5oGZAUj+4Ebit8NRQZWyoxYEoSdn+dRmg4sdInBoeTiPswX87lYiXvH+Sn2XI5u3/6
+LN8/LOEH+bh8+G05+1jIpwf8//m/nub3T/Jxvvy4eHqa38p3n8Xs8fFucTN7dzeXd7NP8OWkf93M
+H5/kpw/ze/kAw39arOZy9TSDFxb38tNy8bS4/w0HvHl4/Lxc/PbhSXx4uLudL/ELVd89LOlF+Thb
+Pi3mK1jH74vbeb4mOZmt5GI1kZ8WTx8enp/i4sXDezm7/yz/sbi/LeR8gQPN//W4nK9W81v5sJSL
+j493i/ltIRf3N3fPt4v73wr57vlJ3j88ybvFxwWs8+mhEDAbPxtGh8U8vJcf58ubD7P7p9m7xd3i
+6TN+Vuv94ul+vloh7Wa08pvnu9lSPD4vHx9W86kkEt4/LZZzuVys/iFnq0DYfz7P4kCP8+X7h+XH
+2f3NHObK9iwWK9yu/PzwDCriw8Pz3e2AKECoubydv5/fPC1+nxfwpJytVs8f50zv1ZN8eC9md3fy
+fn4zX61my89yNV/+vrhBOiznj7PFEqh087BcwigP98RGP00JXB4THncBtUwS4x44aP478Mfz/R1Q
+Yjn/5/NiiVwih1wC489+W86R0BlPiE+Luzs8vcgYkhijwFfuP2eM8Vl++vAgPz7cLt7DsTDj3Dzc
+/z7/vBI5VWarjGVn7x6AMO/m8m6B63l6QCrBud3OPs5+m68yzoA5BX9lu5Crx/nNAv5jcX+zuJ3f
+P83uiFT3q/k/n+FoZ3dhEDlbLlYwAjAnnaN4Xs2RAe8D4zw9SPhbvtirNPcpU8q7hxVwoLidPc0k
+rvhpJt/N4enl/P52vsQ7Nru5eV7OnnAyeGO+kqvn1dNscU+nAfvFK75Y3opwyZBv388Wd8/LMePB
+zA+PcxwSGTA7CXpidV0IOHy5eC9Xzzcf+Njk4Cp/lh9mK/luPr+Xs9vfF3gdeZ6H1WrBNHl4L3AE
+piNx39+m9G0R+CRG5MDVSZFKrryqgdCLFTHwYD1g5AS/j00+CGmbvuhHhk9todkBFa9QZ2HGN7MU
+pnIpgggLMAn1gQKgPbRwIf+fDFQeSR1CsQh05awtVYJCYctX/EaCFxDTWntbQ/08Nk4m8wNsdPNi
+6mztZ2ImmQ2WgKSD2qBUWDAkRCp3pgzoCfxM4keLu96N27qe+Wd+T+d84QuE6Z8P9F2nGZKI4FxP
+AVr+GVTevT6EBfgsg8Tf9UFf4JC+ShzgDPzJac6Q8D62WOfoOwHYExO+gDOoLS04M+I76mEEwL0d
+RtQjDJTzYqYTw09nkzmEn9uE0Ch9T2L4Id7wZdWYX/I55PyJMWIFgKoVBwOT+RpKp6LlHzCBC4xD
+e7WBrcGK49tNeNh3XG2BIKIMZk/fa/GDL2IKtL84mpl1NRw2JcaRcAj+PCja3qH7G7o/kzJ9C7Im
+Dxm+H7i36NRRfCF0z9n0sbcrfsoWbFNmrl+AnPh+6PGW7f+Vx3IiHnrtjN5ABkXF5kQcIJ/+yl2J
+gpV1dXMtf4HudL9K+QsOYUP53q807xN/rzXANgbH/XP83vjgkE03/OAy1w2dzyh+00pWfuBfcMHP
+ZRu+CG7MSWgh4Sio/OhqWG56ferZTM8TIO0zfrtqB+mFUKSD3jhZ9pu+pq604I8Gcw00SDDZ3sa6
+WuiggWOF4GcSVlR2Nba8rLtoeMlkeK00eYIwwrf88JDCIDc5dI2CfETO1xHZPETWXR6Y+8plvcgS
+LckdbG0HyActf9l13d7//N13h8Nhum37qXXb7wLe47tfp0LMALsHVTd5bxPoIkLCEwPg9O1xbHoP
+gT5nW2gbBR8LUXuArihT55pynzuiDLOu82hLEcRc+NqKAoK4TvAlxe+44q6wHBg6w3bYuJG6neYd
+e6FzDdes/sLz/vqnr+IJI1JvZiTq7N3q4e75aX73OXdl3uKh8nnK7rjX8r/xk++HV9M03PhCJ92B
+wlzXMA9FJgf3G0eg6xyromMo4W0+XfkqX8hUCAgt7Y57iDdivjB9hjCsD9cQ32YGDJ+rz0udhx1h
+LwQ8pXzYoCUSM9tJaIapRYNHAK0sgmP7ltX7b8+L1P6Yv+OAC+ox2CAnag33d22/TiJwkpeMYFPA
+WuKsutnX9giQBg5Yp88ghE/6aXeNoC5wcOtC0PfWMO0FLZCoBVhgl2TkTVIeP/Z1hxYr8aMf72NS
+fXhx6NPO2XclyUSDP7BbHW83fHrbay3++JZS7PAbsiYGfQjrlrcLa7eDA6LeYdmXqcMPPquWyCSz
+AoiYs5DJ1PxhryOX21HjX6zshEuK1CABjdgiWgmEsqmSO83IyaKOA5H81RwePES06CIdAhrhwAAD
++Hh3QK4AQe4ACOYuxfcAJ6RVdSZfA011sOYG8MNYkAUgmj84i8Pu+Lq13et6u6+nu66pf52K/w8A
+PWeXTYkAAA==
+DATA
+mv -f LICENSE.new LICENSE
+base64 -d <<'DATA' | gzip -dc > THIRD_PARTY_NOTICES.md.new
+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
+7K2LvXWxty721sXeuti7VOz9f6r1ni7K9gEA
+DATA
+mv -f THIRD_PARTY_NOTICES.md.new THIRD_PARTY_NOTICES.md
 base64 -d <<'DATA' | gzip -dc > index.html.new
 H4sIAAAAAAAAClWQsVLEMAxE+3yFUE3I0FHIbg4YGjr4AJ8tEoFjZyzdHfl7JpdrqDTanbejFd2l
 Gm1dGCabs+9oG5BDGR1yQU8Th+RpZgsQp9CUzeHnx2v/hDe1hJkdnoUvS22GEGsxLubwIskml/gs
@@ -4950,332 +2822,346 @@ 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
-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
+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
 DATA
 mv -f app.js.new app.js
 base64 -d <<'DATA' | gzip -dc > app.css.new
@@ -5885,6 +3771,10 @@ S9f/vh2vw9ypiehecixsIk37571pZrY+yHuQwtfZS++7zm61JEDU/ChdQfKcSlv3H/8HIh7Y3QiR
 AwA=
 DATA
 mv -f app.css.new app.css
+cd "$base"
+mv -fT "$build/supervisor.py" supervisor.py
+printf '%s\n' "${build##*/}" > "$build.pointer"
+mv -fT "$build.pointer" manager-current
 if [[ ! -s token ]]; then
     python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > token
 fi
@@ -5892,7 +3782,7 @@ cat > "$HOME/.config/systemd/user/dccexpress-manager.service" <<'UNIT'
 [Unit]
 Description=DCCExpress Hub Manager
 [Service]
-ExecStart=/usr/bin/python3 -I %h/.local/share/dccexpress-manager/manager.py
+ExecStart=/usr/bin/python3 -I %h/.local/share/dccexpress-manager/supervisor.py
 Restart=on-failure
 RestartSec=5
 # sudo needs setuid for the two fixed systemctl commands above.

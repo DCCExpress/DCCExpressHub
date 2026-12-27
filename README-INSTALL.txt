@@ -19,6 +19,11 @@ Windows desktop:
 Linux:
 - Build the standalone Alpha 16 Manager installer from web-ui with npm ci and npm run build:manager.
   The generated install-manager.sh at the repository root includes the web UI and Python server.
+- Manager versions are independent of VERSION. Set hub-manager/version.json, build and commit
+  the generated install-manager.sh and hub-manager/manifest.json together with the sources.
+  Run python3 -B -m unittest discover -s hub-manager. After verification, publish a lightweight
+  manager-vX.Y.Z tag pointing directly to that commit. Do not reuse published version numbers.
+  Format 1 updates leave supervisor.py and the Linux service unchanged.
 - Raspberry Pi (64-bit) and Linux PC installation:
   https://github.com/DCCExpress/DCCExpressHub#raspberry-pi-64-bit
 - bash ./run-linux.sh --build (on Linux, with the alpha16 branch checked out)

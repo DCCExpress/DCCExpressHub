@@ -19,7 +19,11 @@ import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BASE = Path(__file__).resolve().parent
+APP = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP))  # isolated Python (-I) excludes the script directory
+import updates
+
+BASE = Path(os.environ.get("DCC_MANAGER_HOME", APP))
 UNIT = "dccexpresshub.service"
 UNIT_FILE = Path.home() / ".config/systemd/user" / UNIT
 BACKEND = Path("desktop/DCCExpressHub.Net")
@@ -373,13 +377,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_GET(self):
+        if self.path == "/manager-health" and self.client_address[0] == "127.0.0.1":
+            return self.reply(200, {"pid": os.getpid(), "version": updates.VERSION})
         files = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript"),
                  "/app.css": ("app.css", "text/css")}
         path = self.path.partition("?")[0]
         if path not in files:
             return self.reply(404, {})
         name, mime = files[path]
-        self.reply(200, (BASE / name).read_bytes(), mime)
+        self.reply(200, (APP / name).read_bytes(), mime)
 
     def do_POST(self):
         if self.path != "/api" or not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
@@ -395,10 +401,31 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem("invalid")
             if data.get("action") == "journal":
                 return self.reply(200, {"journal": journal(self.server.token)})
+            if data.get("action") == "managerInfo":
+                return self.reply(200, {"version": updates.VERSION,
+                                        "pending": (BASE / "manager-pending").exists()})
+            if data.get("action") == "managerCheck":
+                cmd = "managerCheck"
+                return self.reply(200, {"latest": updates.latest()[0]})
             if data.get("action") in ("linuxReboot", "linuxPoweroff", "install", "status", "rollback", "save", "apply",
                                       "start", "stop", "restart", "enable", "disable"):
                 cmd = data["action"]
             with LOCK:
+                if (BASE / "manager-pending").exists():
+                    raise Problem("updating")
+                if data.get("action") == "managerUpdate":
+                    cmd = "managerUpdate"
+                    if not (BASE / "manager-current").is_file():
+                        raise Problem("unsupported")
+                    version = updates.stage(BASE, data.get("target"))
+                    LOG.info("Manager update staged %s", version)
+                    self.server.updating = True
+                    try:
+                        self.reply(200, {"target": version})
+                        self.wfile.flush()
+                    finally:
+                        self.server.shutdown()
+                    return
                 result = action(data)
                 if "config" in result:
                     result.update(connection_info(self.connection.getsockname()[0], result))
@@ -409,6 +436,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": str(exc), "journal": journal(self.server.token)})
         except (ValueError, KeyError, TypeError):
             LOG.exception("%s: invalid", cmd)
+            if cmd.startswith("manager"):
+                return self.reply(400, {"error": "managerFailed", "journal": journal(self.server.token)})
             return self.reply(400, {"error": "invalid", "journal": journal(self.server.token)})
         except Exception as exc:
             detail = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else ""
@@ -426,5 +455,8 @@ if __name__ == "__main__":
     server.token = (BASE / "token").read_bytes().strip()
     if len(server.token) < 24:
         sys.exit("Missing access key")
-    LOG.info("Manager started")
+    LOG.info("Manager started %s", updates.VERSION)
     server.serve_forever()
+    server.server_close()
+    if getattr(server, "updating", False):
+        sys.exit(75)
