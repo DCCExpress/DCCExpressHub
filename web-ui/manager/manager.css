@@ -1,0 +1,141 @@
+:root {
+  --mgr-canvas: #f3f6fb;
+  --mgr-ink: #16263c;
+  --mgr-muted: #536580;
+  --mgr-nav: #e4ebf6;
+  --mgr-active: white;
+  --mgr-accent: #155ca7;
+  --mgr-panel: white;
+  --mgr-stroke: #dce4ef;
+}
+:root[data-mantine-color-scheme="dark"] {
+  --mgr-canvas: #0e141e;
+  --mgr-ink: #edf3fb;
+  --mgr-muted: #a0afc3;
+  --mgr-nav: #192332;
+  --mgr-active: #203e62;
+  --mgr-accent: #86c6ff;
+  --mgr-panel: #17202d;
+  --mgr-stroke: #29374a;
+}
+body {
+  background: var(--mgr-canvas);
+  color: var(--mgr-ink);
+  --mantine-color-dimmed: var(--mgr-muted);
+}
+.brand {
+  display: grid;
+  place-items: center;
+  width: 45px;
+  height: 45px;
+  background: linear-gradient(140deg, #278dfe, #1554c0);
+  color: white;
+  border-radius: 13px;
+}
+.sections {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 5px;
+  gap: 4px;
+  background: var(--mgr-nav);
+  border-radius: 14px;
+}
+.sections button {
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 12px 4px;
+  border-radius: 10px;
+}
+.sections button:hover {
+  background: #368eff19;
+}
+.sections button[aria-current] {
+  background: var(--mgr-active);
+  color: var(--mgr-accent);
+  box-shadow: 0 2px 6px #0001;
+}
+.services {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
+}
+body .mantine-Card-root {
+  background: var(--mgr-panel);
+  border-color: var(--mgr-stroke);
+  border-radius: 16px;
+  padding: 22px;
+  min-width: 0;
+  box-shadow: 0 4px 14px #00000008;
+}
+.mantine-Button-root {
+  border-radius: 9px;
+  white-space: normal;
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 6px;
+  max-width: 100%;
+}
+.mantine-Button-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mantine-Switch-label {
+  line-height: 1.45;
+}
+.services svg[role="img"] {
+  border-radius: 10px;
+}
+body .metric {
+  padding: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.reading {
+  font-weight: 650;
+  font-size: 30px;
+  letter-spacing: -0.7px;
+  margin: 8px 0 2px;
+}
+section {
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 54em) {
+  .services {
+    grid-template-columns: 1fr;
+  }
+  .sections {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .sections button {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .mantine-Card-root {
+    padding: 16px;
+  }
+  body .metric {
+    padding: 12px;
+  }
+  .metric p {
+    overflow-wrap: anywhere;
+  }
+  .reading {
+    font-size: 25px;
+  }
+  .mantine-Container-root {
+    padding-inline: 12px;
+  }
+  .brand {
+    width: 36px;
+    height: 36px;
+  }
+}

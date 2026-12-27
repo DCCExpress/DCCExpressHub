@@ -1,3 +1,13 @@
+import { Health } from "./Health";
+import {
+  IconTrain,
+  IconLayoutDashboard,
+  IconSettings,
+  IconCloudDownload,
+  IconServer,
+  IconLogout,
+  IconWorld,
+} from "@tabler/icons-react";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,6 +28,7 @@ import {
   Title,
 } from "@mantine/core";
 import "@mantine/core/styles.css";
+import "./manager.css";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
 import { version as hubVersion } from "../package.json";
@@ -25,6 +36,26 @@ import { version } from "../../hub-manager/version.json";
 import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
+  overview: ["Overview", "Übersicht", "Áttekintés"],
+  updates: ["Updates", "Updates", "Frissítések"],
+  access: ["Network access", "Netzwerkzugriff", "Hálózati elérés"],
+  health: ["System health", "Systemzustand", "Rendszerállapot"],
+  processor: ["CPU usage", "CPU-Auslastung", "CPU-terhelés"],
+  cores: ["{{count}} cores", "{{count}} Kerne", "{{count}} mag"],
+  memory: ["Memory", "Arbeitsspeicher", "Memória"],
+  storage: ["Storage", "Speicherplatz", "Tárhely"],
+  temperature: ["Temperature", "Temperatur", "Hőmérséklet"],
+  uptime: ["Uptime", "Laufzeit", "Üzemidő"],
+  offline: [
+    "Metrics unavailable",
+    "Messwerte nicht verfügbar",
+    "A mérési adatok nem érhetők el",
+  ],
+  load: [
+    "Load average (1, 5, 15 min)",
+    "Systemlast (1, 5, 15 Min.)",
+    "Átlagos terhelés (1, 5, 15 perc)",
+  ],
   hubUpdates: ["Hub updates", "Hub-Updates", "Hub frissítése"],
   hubCheck: [
     "Check for Hub updates",
@@ -400,6 +431,7 @@ function HubAddress({ url }: { url: string }) {
 }
 
 function Manager() {
+  const [page, setPage] = useState("overview");
   const { t } = useTranslation("manager");
   const [key, setKey] = useState(sessionStorage.getItem("managerKey") || "");
   const [state, setState] = useState<Status>();
@@ -558,25 +590,21 @@ function Manager() {
     </Button>
   );
   return (
-    <Container size={840} py="xl">
-      <Stack>
-        <Group justify="space-between">
+    <Container size={1100} py="xl">
+      <Stack gap="lg">
+        <Group justify="space-between" gap="sm">
           <Group gap="xs">
-            <Title order={2}>DCCExpress Hub Manager</Title>
-            <Badge variant="light">{version}</Badge>
-            {state && !sent && (
-              <Button
-                variant="subtle"
-                size="xs"
-                disabled={!!busy}
-                loading={busy === "managerCheck"}
-                onClick={() => void run("managerCheck")}
-              >
-                {t("managerCheck")}
-              </Button>
-            )}
+            <div className="brand">
+              <IconTrain size={26} />
+            </div>
+            <div>
+              <Title order={3}>DCCExpress</Title>
+              <Text c="dimmed" size="sm">
+                Hub Manager · {version}
+              </Text>
+            </div>
           </Group>
-          <Group>
+          <Group gap="xs">
             <Select
               w={110}
               aria-label="Language / Sprache / Nyelv"
@@ -594,43 +622,56 @@ function Manager() {
                 }
               }}
             />
-            {state && log === undefined && button("journal", false, "gray")}
             {state && (
               <Button
                 variant="subtle"
+                aria-label={t("logout")}
+                title={t("logout")}
+                px="xs"
                 disabled={!!busy}
                 onClick={() => {
                   sessionStorage.removeItem("managerKey");
                   location.reload();
                 }}
               >
-                {t("logout")}
+                <IconLogout size={21} />
               </Button>
             )}
           </Group>
         </Group>
-        {state &&
-          !sent &&
-          (busy === "managerUpdate" || busy === "reconnecting" ? (
-            <Alert>
-              {t(busy === "managerUpdate" ? "updating" : "reconnecting")}
-            </Alert>
-          ) : (
-            latest &&
-            (latest === version ? (
-              <Alert color="teal">{t("current")}</Alert>
-            ) : (
-              <Card withBorder>
-                <Stack gap="xs">
-                  <Group justify="space-between">
-                    <Text fw={700}>{t("available", { version: latest })}</Text>
-                    {button("managerUpdate", false, "teal")}
-                  </Group>
-                  <Text size="sm">{t("updateNote")}</Text>
-                </Stack>
-              </Card>
-            ))
-          ))}
+        {state && !sent && (
+          <nav className="sections">
+            {(
+              [
+                ["overview", IconLayoutDashboard],
+                ["config", IconSettings],
+                ["updates", IconCloudDownload],
+                ["system", IconServer],
+              ] as const
+            ).map(([id, Icon]) => (
+              <button
+                type="button"
+                key={id}
+                disabled={!!busy}
+                aria-current={page === id ? "page" : undefined}
+                onClick={() => {
+                  if (page !== id) {
+                    setPage(id);
+                    setLog(undefined);
+                    setError("");
+                    setDone(false);
+                    confirm(false);
+                    setPower(undefined);
+                    setDowngrade(undefined);
+                  }
+                }}
+              >
+                <Icon size={20} />
+                {t(id)}
+              </button>
+            ))}
+          </nav>
+        )}
         {error && <Alert color="red">{t(error)}</Alert>}
         {log !== undefined && (
           <Card withBorder>
@@ -695,332 +736,455 @@ function Manager() {
             style={{ padding: 0, border: 0, minWidth: 0, margin: 0 }}
           >
             <Stack>
-              <Card withBorder>
-                <Stack>
-                  <Group justify="space-between">
-                    <Text fw={700}>{state.version || t("missing")}</Text>
-                    <Badge color={state.running ? "teal" : "gray"}>
-                      {state.arch} · {t(state.running ? "running" : "stopped")}
-                    </Badge>
-                  </Group>
-                  <Text
-                    size="sm"
-                    c="dimmed"
-                    style={{ overflowWrap: "anywhere" }}
-                  >
-                    {c.workspace}
-                  </Text>
-                  <Text size="sm" c="orange">
-                    {t("stopFirst")}
-                  </Text>
-                  {state.version && (
-                    <>
-                      <Switch
-                        checked={confirmed}
-                        label={t("confirm")}
-                        onChange={(e) => confirm(e.currentTarget.checked)}
-                      />
-                      <Group>
-                        {button("start", state.running, "teal")}
-                        {button("stop", !state.running || !confirmed, "red")}
-                        {button("restart", !confirmed, "orange")}
-                        {button("status")}
+              {page === "overview" && (
+                <>
+                  <div className="services">
+                    <Card withBorder>
+                      <Stack>
+                        <Group justify="space-between">
+                          <Title order={4}>DCCExpress Hub</Title>
+                          <Badge color={state.running ? "teal" : "gray"}>
+                            {state.arch} ·{" "}
+                            {t(state.running ? "running" : "stopped")}
+                          </Badge>
+                        </Group>
+                        <Text fw={600} style={{ overflowWrap: "anywhere" }}>
+                          {state.version || t("missing")}
+                        </Text>
+                        <Text
+                          size="sm"
+                          c="dimmed"
+                          style={{ overflowWrap: "anywhere" }}
+                        >
+                          {c.workspace}
+                        </Text>
+                        <Text size="sm" c="orange">
+                          {t("stopFirst")}
+                        </Text>
+                        {state.version && (
+                          <>
+                            <Switch
+                              checked={confirmed}
+                              label={t("confirm")}
+                              onChange={(e) => confirm(e.currentTarget.checked)}
+                            />
+                            <Group>
+                              {button("start", state.running, "teal")}
+                              {button(
+                                "stop",
+                                !state.running || !confirmed,
+                                "red",
+                              )}
+                              {button("restart", !confirmed, "orange")}
+                              {button("status")}
+                            </Group>
+                            <Switch
+                              label={t("enabled")}
+                              checked={state.enabled}
+                              onChange={() =>
+                                void run(state.enabled ? "disable" : "enable")
+                              }
+                            />
+                          </>
+                        )}
+                      </Stack>
+                    </Card>
+                    <Card withBorder>
+                      <Group gap="xs" mb="md">
+                        <IconWorld
+                          size={21}
+                          color="var(--mantine-color-blue-5)"
+                        />
+                        <Title order={4}>{t("access")}</Title>
                       </Group>
+                      <Group justify="space-between" gap="lg">
+                        <Stack
+                          gap="xs"
+                          style={{ flex: "1 1 240px", minWidth: 0 }}
+                        >
+                          <Text size="sm" c="dimmed">
+                            {t("hostIp")}
+                          </Text>
+                          <Text fw={700} size="xl">
+                            {state.ip || t("noAddress")}
+                          </Text>
+                          {state.hubUrl ? (
+                            <HubAddress key={state.hubUrl} url={state.hubUrl} />
+                          ) : (
+                            state.running &&
+                            state.localOnly && (
+                              <Text size="sm">{t("onlyLocal")}</Text>
+                            )
+                          )}
+                        </Stack>
+                        {state.hubUrl && (
+                          <QRCodeSVG
+                            value={state.hubUrl}
+                            level="M"
+                            marginSize={4}
+                            size={142}
+                            role="img"
+                            aria-label={t("qr")}
+                            style={{ marginInline: "auto" }}
+                          />
+                        )}
+                      </Group>
+                    </Card>
+                  </div>
+                  <Health token={key} />
+                </>
+              )}
+              {page === "config" && (
+                <>
+                  <Card withBorder>
+                    <Stack>
+                      <Title order={4}>{t("config")}</Title>
+                      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                        <Select
+                          label={t("station")}
+                          data={protocols.map(([value, label]) => ({
+                            value,
+                            label,
+                          }))}
+                          value={c.protocol}
+                          allowDeselect={false}
+                          onChange={(value) => {
+                            const p = protocols.find((row) => row[0] === value);
+                            if (p)
+                              edit({
+                                protocol: p[0],
+                                port: p[2],
+                                host: p[2] ? "127.0.0.1" : "/dev/ttyACM0",
+                              });
+                          }}
+                        />
+                        <TextInput
+                          label={t(serial ? "serial" : "host")}
+                          value={c.host}
+                          onChange={(e) =>
+                            edit({ host: e.currentTarget.value })
+                          }
+                        />
+                        {!serial && (
+                          <TextInput
+                            type="number"
+                            label={t("port")}
+                            value={c.port}
+                            onChange={(e) =>
+                              edit({ port: e.currentTarget.value })
+                            }
+                          />
+                        )}
+                        <TextInput
+                          type="number"
+                          label={t("http")}
+                          value={c.http}
+                          onChange={(e) =>
+                            edit({ http: e.currentTarget.value })
+                          }
+                        />
+                      </SimpleGrid>
                       <Switch
-                        label={t("enabled")}
-                        checked={state.enabled}
-                        onChange={() =>
-                          void run(state.enabled ? "disable" : "enable")
+                        label={t("local")}
+                        checked={c.local}
+                        onChange={(e) =>
+                          edit({ local: e.currentTarget.checked })
                         }
                       />
-                    </>
-                  )}
-                </Stack>
-              </Card>
-              <Card withBorder>
-                <Group justify="space-between" gap="lg">
-                  <Stack gap="xs" style={{ flex: "1 1 240px", minWidth: 0 }}>
-                    <Text size="sm" c="dimmed">
-                      {t("hostIp")}
-                    </Text>
-                    <Text fw={700} size="xl">
-                      {state.ip || t("noAddress")}
-                    </Text>
-                    {state.hubUrl ? (
-                      <HubAddress key={state.hubUrl} url={state.hubUrl} />
-                    ) : (
-                      state.running &&
-                      state.localOnly && <Text size="sm">{t("onlyLocal")}</Text>
-                    )}
-                  </Stack>
-                  {state.hubUrl && (
-                    <QRCodeSVG
-                      value={state.hubUrl}
-                      level="M"
-                      marginSize={4}
-                      size={185}
-                      role="img"
-                      aria-label={t("qr")}
-                      style={{ marginInline: "auto" }}
-                    />
-                  )}
-                </Group>
-              </Card>
-              <Card withBorder>
-                <Stack>
-                  <Title order={4}>{t("config")}</Title>
-                  <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                    <Select
-                      label={t("station")}
-                      data={protocols.map(([value, label]) => ({
-                        value,
-                        label,
-                      }))}
-                      value={c.protocol}
-                      allowDeselect={false}
-                      onChange={(value) => {
-                        const p = protocols.find((row) => row[0] === value);
-                        if (p)
-                          edit({
-                            protocol: p[0],
-                            port: p[2],
-                            host: p[2] ? "127.0.0.1" : "/dev/ttyACM0",
-                          });
-                      }}
-                    />
-                    <TextInput
-                      label={t(serial ? "serial" : "host")}
-                      value={c.host}
-                      onChange={(e) => edit({ host: e.currentTarget.value })}
-                    />
-                    {!serial && (
-                      <TextInput
-                        type="number"
-                        label={t("port")}
-                        value={c.port}
-                        onChange={(e) => edit({ port: e.currentTarget.value })}
-                      />
-                    )}
-                    <TextInput
-                      type="number"
-                      label={t("http")}
-                      value={c.http}
-                      onChange={(e) => edit({ http: e.currentTarget.value })}
-                    />
-                  </SimpleGrid>
-                  <Switch
-                    label={t("local")}
-                    checked={c.local}
-                    onChange={(e) => edit({ local: e.currentTarget.checked })}
-                  />
-                  {state.version && (
-                    <Group>
-                      {button("save")}
-                      {button("apply", !confirmed, "orange")}
-                    </Group>
-                  )}
-                </Stack>
-              </Card>
-              <Card withBorder>
-                <Stack>
-                  <Group justify="space-between">
-                    <Title order={4}>{t("hubUpdates")}</Title>
-                    {button("hubCheck")}
-                  </Group>
-                  {releases && !newest && (
-                    <Alert color="orange">{t("hubEmpty")}</Alert>
-                  )}
-                  {newest && releases && (
-                    <>
-                      <Group justify="space-between">
-                        <Stack gap={2}>
-                          <Text size="sm" c="dimmed">
-                            {t("hubInstalled")}
-                          </Text>
-                          <Text fw={600}>
-                            {releases[installedIndex]?.version ||
-                              state.version ||
-                              t("missing")}
-                          </Text>
-                        </Stack>
-                        <Stack gap={2}>
-                          <Text size="sm" c="dimmed">
-                            {t("hubLatest")}
-                          </Text>
-                          <Group gap="xs">
-                            <Text fw={600}>{newest.version}</Text>
-                            {installedIndex === 0 && (
-                              <Badge color="teal">{t("hubCurrent")}</Badge>
-                            )}
-                          </Group>
-                        </Stack>
-                      </Group>
-                      <Select
-                        label={t("hubChoice")}
-                        allowDeselect={false}
-                        value={selectedTag}
-                        onChange={(value) => {
-                          setSelectedTag(value || "");
-                          setDowngrade(undefined);
-                          setDone(false);
-                        }}
-                        data={releases.map((item) => ({
-                          value: item.tag,
-                          label: item.version + " · " + item.tag,
-                        }))}
-                      />
-                      {selected && (
+                      {state.version && (
                         <>
-                          {older && !downgrade && (
-                            <Alert color="orange">{t("hubOlder")}</Alert>
-                          )}
+                          {" "}
+                          <Text size="sm" c="orange">
+                            {t("stopFirst")}
+                          </Text>
+                          <Switch
+                            checked={confirmed}
+                            label={t("confirm")}
+                            onChange={(e) => confirm(e.currentTarget.checked)}
+                          />
                           <Group>
-                            {selected.directory !== state.version &&
-                              !downgrade && (
-                                <Button
-                                  color={older ? "orange" : "teal"}
-                                  disabled={state.running || !!busy}
-                                  onClick={() =>
-                                    void run(
-                                      "install",
-                                      selected.tag,
-                                      older ? selected.directory : undefined,
-                                    )
-                                  }
-                                >
-                                  {t(
-                                    older
-                                      ? "confirmOlder"
-                                      : state.version
-                                        ? "hubUpgrade"
-                                        : "hubInstall",
-                                    { version: selected.version },
-                                  )}
-                                </Button>
-                              )}
-                            <Button
-                              variant="light"
-                              component="a"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              href={
-                                "https://github.com/DCCExpress/DCCExpressHub/releases/tag/" +
-                                encodeURIComponent(selected.tag)
-                              }
-                            >
-                              {t("hubNotes")}
-                            </Button>
+                            {button("save")}
+                            {button("apply", !confirmed, "orange")}
                           </Group>
-                          {state.running &&
-                            selected.directory !== state.version && (
-                              <Text size="sm" c="orange">
-                                {t("stopHub")}
-                              </Text>
-                            )}
                         </>
                       )}
-                    </>
-                  )}
-                  <details>
-                    <summary style={{ cursor: "pointer" }}>
-                      {t("advanced")}
-                    </summary>
-                    <Stack mt="sm">
-                      <TextInput
-                        label={t("release")}
-                        placeholder={hubVersion.replace(/^.*-alpha\./, "alpha")}
-                        value={release}
-                        onChange={(e) => {
-                          setRelease(e.currentTarget.value);
-                          setDowngrade(undefined);
-                        }}
-                      />
-                      {button(
-                        "install",
-                        state.running || !release.trim() || !!downgrade,
+                    </Stack>
+                  </Card>
+                </>
+              )}
+              {page === "updates" && (
+                <>
+                  <Card withBorder>
+                    <Stack>
+                      <Group justify="space-between">
+                        <Title order={4}>Hub Manager · {version}</Title>
+                        {state && !sent && (
+                          <Button
+                            variant="light"
+                            size="xs"
+                            disabled={!!busy}
+                            loading={busy === "managerCheck"}
+                            onClick={() => void run("managerCheck")}
+                          >
+                            {t("managerCheck")}
+                          </Button>
+                        )}
+                      </Group>
+                      {state &&
+                        !sent &&
+                        (busy === "managerUpdate" || busy === "reconnecting" ? (
+                          <Alert>
+                            {t(
+                              busy === "managerUpdate"
+                                ? "updating"
+                                : "reconnecting",
+                            )}
+                          </Alert>
+                        ) : (
+                          latest &&
+                          (latest === version ? (
+                            <Alert color="teal">{t("current")}</Alert>
+                          ) : (
+                            <Card withBorder>
+                              <Stack gap="xs">
+                                <Group justify="space-between">
+                                  <Text fw={700}>
+                                    {t("available", { version: latest })}
+                                  </Text>
+                                  {button("managerUpdate", false, "teal")}
+                                </Group>
+                                <Text size="sm">{t("updateNote")}</Text>
+                              </Stack>
+                            </Card>
+                          ))
+                        ))}
+                    </Stack>
+                  </Card>
+                  <Card withBorder>
+                    <Stack>
+                      <Group justify="space-between">
+                        <Title order={4}>{t("hubUpdates")}</Title>
+                        {button("hubCheck")}
+                      </Group>
+                      {releases && !newest && (
+                        <Alert color="orange">{t("hubEmpty")}</Alert>
+                      )}
+                      {newest && releases && (
+                        <>
+                          <Group justify="space-between">
+                            <Stack gap={2}>
+                              <Text size="sm" c="dimmed">
+                                {t("hubInstalled")}
+                              </Text>
+                              <Text fw={600}>
+                                {releases[installedIndex]?.version ||
+                                  state.version ||
+                                  t("missing")}
+                              </Text>
+                            </Stack>
+                            <Stack gap={2}>
+                              <Text size="sm" c="dimmed">
+                                {t("hubLatest")}
+                              </Text>
+                              <Group gap="xs">
+                                <Text fw={600}>{newest.version}</Text>
+                                {installedIndex === 0 && (
+                                  <Badge color="teal">{t("hubCurrent")}</Badge>
+                                )}
+                              </Group>
+                            </Stack>
+                          </Group>
+                          <Select
+                            label={t("hubChoice")}
+                            allowDeselect={false}
+                            value={selectedTag}
+                            onChange={(value) => {
+                              setSelectedTag(value || "");
+                              setDowngrade(undefined);
+                              setDone(false);
+                            }}
+                            data={releases.map((item) => ({
+                              value: item.tag,
+                              label: item.version + " · " + item.tag,
+                            }))}
+                          />
+                          {selected && (
+                            <>
+                              {older && !downgrade && (
+                                <Alert color="orange">{t("hubOlder")}</Alert>
+                              )}
+                              <Group>
+                                {selected.directory !== state.version &&
+                                  !downgrade && (
+                                    <Button
+                                      color={older ? "orange" : "teal"}
+                                      disabled={state.running || !!busy}
+                                      onClick={() =>
+                                        void run(
+                                          "install",
+                                          selected.tag,
+                                          older
+                                            ? selected.directory
+                                            : undefined,
+                                        )
+                                      }
+                                    >
+                                      {t(
+                                        older
+                                          ? "confirmOlder"
+                                          : state.version
+                                            ? "hubUpgrade"
+                                            : "hubInstall",
+                                        { version: selected.version },
+                                      )}
+                                    </Button>
+                                  )}
+                                <Button
+                                  variant="light"
+                                  component="a"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  href={
+                                    "https://github.com/DCCExpress/DCCExpressHub/releases/tag/" +
+                                    encodeURIComponent(selected.tag)
+                                  }
+                                >
+                                  {t("hubNotes")}
+                                </Button>
+                              </Group>
+                              {state.running &&
+                                selected.directory !== state.version && (
+                                  <Text size="sm" c="orange">
+                                    {t("stopHub")}
+                                  </Text>
+                                )}
+                            </>
+                          )}
+                        </>
+                      )}
+                      <details>
+                        <summary style={{ cursor: "pointer" }}>
+                          {t("advanced")}
+                        </summary>
+                        <Stack mt="sm">
+                          <TextInput
+                            label={t("release")}
+                            placeholder={hubVersion.replace(
+                              /^.*-alpha\./,
+                              "alpha",
+                            )}
+                            value={release}
+                            onChange={(e) => {
+                              setRelease(e.currentTarget.value);
+                              setDowngrade(undefined);
+                            }}
+                          />
+                          {button(
+                            "install",
+                            state.running || !release.trim() || !!downgrade,
+                          )}
+                        </Stack>
+                      </details>
+                      {downgrade && (
+                        <Alert color="orange">
+                          {t("hubOlder")}
+                          <Group mt="xs">
+                            <Button
+                              variant="default"
+                              onClick={() => setDowngrade(undefined)}
+                            >
+                              {t("cancel")}
+                            </Button>
+                            <Button
+                              color="orange"
+                              disabled={state.running || !!busy}
+                              onClick={() =>
+                                void run(
+                                  "install",
+                                  downgrade.ref,
+                                  downgrade.directory,
+                                )
+                              }
+                            >
+                              {t("confirmOlder", {
+                                version: downgrade.version,
+                              })}
+                            </Button>
+                          </Group>
+                        </Alert>
+                      )}
+                      {state.previous && (
+                        <Group>
+                          {button("rollback", state.running, "orange")}
+                        </Group>
                       )}
                     </Stack>
-                  </details>
-                  {downgrade && (
-                    <Alert color="orange">
-                      {t("hubOlder")}
-                      <Group mt="xs">
-                        <Button
-                          variant="default"
-                          onClick={() => setDowngrade(undefined)}
-                        >
-                          {t("cancel")}
-                        </Button>
-                        <Button
-                          color="orange"
-                          disabled={state.running || !!busy}
-                          onClick={() =>
-                            void run(
-                              "install",
-                              downgrade.ref,
-                              downgrade.directory,
-                            )
-                          }
-                        >
-                          {t("confirmOlder", { version: downgrade.version })}
-                        </Button>
-                      </Group>
-                    </Alert>
-                  )}
-                  {state.previous && (
-                    <Group>{button("rollback", state.running, "orange")}</Group>
-                  )}
-                </Stack>
-              </Card>
-              <Card withBorder>
-                <Stack>
-                  <Title order={4}>{t("system")}</Title>
-                  <Text size="sm" c={state.running ? "orange" : "dimmed"}>
-                    {t(state.running ? "stopHub" : "systemHint")}
-                  </Text>
-                  {power ? (
-                    <>
-                      <Alert color={power === "linuxReboot" ? "orange" : "red"}>
-                        {t(
-                          power === "linuxReboot" ? "rebootAsk" : "poweroffAsk",
-                        )}
-                      </Alert>
-                      <Group>
-                        <Button
-                          variant="default"
-                          onClick={() => setPower(undefined)}
-                        >
-                          {t("cancel")}
-                        </Button>
-                        {button(
-                          power,
-                          state.running,
-                          power === "linuxReboot" ? "orange" : "red",
-                        )}
-                      </Group>
-                    </>
-                  ) : (
-                    <Group>
-                      <Button
-                        disabled={state.running || !!busy}
-                        color="orange"
-                        variant="light"
-                        onClick={() => setPower("linuxReboot")}
-                      >
-                        {t("linuxReboot")}
-                      </Button>
-                      <Button
-                        disabled={state.running || !!busy}
-                        color="red"
-                        variant="light"
-                        onClick={() => setPower("linuxPoweroff")}
-                      >
-                        {t("linuxPoweroff")}
-                      </Button>
+                  </Card>
+                </>
+              )}
+              {page === "system" && (
+                <>
+                  <Card withBorder>
+                    <Group justify="space-between">
+                      <Title order={4}>{t("journal")}</Title>
+                      {log === undefined && button("journal", false, "gray")}
                     </Group>
-                  )}
-                </Stack>
-              </Card>
+                  </Card>
+                  <Card withBorder>
+                    <Stack>
+                      <Title order={4}>{t("system")}</Title>
+                      <Text size="sm" c={state.running ? "orange" : "dimmed"}>
+                        {t(state.running ? "stopHub" : "systemHint")}
+                      </Text>
+                      {power ? (
+                        <>
+                          <Alert
+                            color={power === "linuxReboot" ? "orange" : "red"}
+                          >
+                            {t(
+                              power === "linuxReboot"
+                                ? "rebootAsk"
+                                : "poweroffAsk",
+                            )}
+                          </Alert>
+                          <Group>
+                            <Button
+                              variant="default"
+                              onClick={() => setPower(undefined)}
+                            >
+                              {t("cancel")}
+                            </Button>
+                            {button(
+                              power,
+                              state.running,
+                              power === "linuxReboot" ? "orange" : "red",
+                            )}
+                          </Group>
+                        </>
+                      ) : (
+                        <Group>
+                          <Button
+                            disabled={state.running || !!busy}
+                            color="orange"
+                            variant="light"
+                            onClick={() => setPower("linuxReboot")}
+                          >
+                            {t("linuxReboot")}
+                          </Button>
+                          <Button
+                            disabled={state.running || !!busy}
+                            color="red"
+                            variant="light"
+                            onClick={() => setPower("linuxPoweroff")}
+                          >
+                            {t("linuxPoweroff")}
+                          </Button>
+                        </Group>
+                      )}
+                    </Stack>
+                  </Card>
+                </>
+              )}
             </Stack>
           </fieldset>
         )}

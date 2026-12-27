@@ -378,9 +378,11 @@ wget -O install-manager.sh https://raw.githubusercontent.com/DCCExpress/DCCExpre
 sudo bash install-manager.sh
 ```
 
-Open the address printed by the installer and enter the generated access key. Under **Hub updates**, select **Check for Hub updates** to list releases with a Linux package for your machine, including alpha and beta versions. The latest compatible version is selected automatically. Choose a version to read its release notes or switch to an earlier release. **Advanced settings** also accepts a release tag or a DCCExpressHub GitHub release URL.
+Open the address printed by the installer and enter the generated access key. **Overview** shows Hub controls, network access and system health. CPU usage appears after two samples. Memory, storage, CPU temperature (when available), uptime and load averages refresh every three seconds while this view is visible. Open **Hub settings** for the command station or **Linux system** for logs and power controls.
 
-**Updating the Manager** — Install Manager 1.0.0 or later with the two commands above once. Sign in and select **Check for updates** beside the Manager version. If a newer Manager is available, save your edits and select **Update Manager**. The browser reconnects automatically. The Hub keeps running. The Manager retains the previous installation and reverts to it if the new process fails its startup checks.
+Under **Updates → Hub updates**, select **Check for Hub updates** to list releases with a Linux package for your machine, including alpha and beta versions. The latest compatible version is selected automatically. Choose a version to read its release notes or switch to an earlier release. **Advanced settings** also accepts a release tag or a DCCExpressHub GitHub release URL.
+
+**Updating the Manager** — Install Manager 1.0.0 or later with the two commands above once. Sign in, open **Updates** (Manager 1.0.3 or later) and select **Check for updates** beside the Manager version. If a newer Manager is available, save your edits and select **Update Manager**. The browser reconnects automatically. The Hub keeps running. The Manager retains the previous installation and reverts to it if the new process fails its startup checks.
 
 Manager versions follow separate `manager-vX.Y.Z` tags. The updater checks the installer against the SHA-256 digest at the same GitHub commit and extracts only Manager application files. Changes to Linux permissions or the service launcher can still require the terminal installer.
 

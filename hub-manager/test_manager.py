@@ -52,6 +52,27 @@ class ManagerTest(unittest.TestCase):
              patch.object(m.urllib.request, "urlopen", return_value=io.BytesIO(data)):
             return m.action(dict(action="install", release=tag, config=m.public(m.read_config(m.folder()))))
 
+    def test_health(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)
+            self.assertNotIn("temperature", m.health(path, path))
+            (path / "stat").write_text("cpu 10 5 5 70 10 0 0 0 8 1\n")
+            (path / "meminfo").write_text("MemTotal: 100 kB\nMemAvailable: 45 kB\n")
+            (path / "loadavg").write_text("0.12 0.10 0.08 1/100 103")
+            (path / "uptime").write_text("123.45 88.33")
+            zone = path / "thermal_zone0"
+            zone.mkdir()
+            (zone / "type").write_text("cpu-thermal\n")
+            (zone / "temp").write_text("42500\n")
+            result = m.health(path, path)
+            self.assertEqual((result["total"], result["idle"]), (100, 80))
+            self.assertEqual(result["used"], 55 * 1024)
+            self.assertEqual(result["load"], [0.12, 0.1, 0.08])
+            self.assertEqual(result["uptime"], 123)
+            self.assertEqual(result["temperature"], 42.5)
+            (zone / "temp").write_text("error")
+            self.assertNotIn("temperature", m.health(path, path))
+
     def test_roundtrip(self):
         first = self.install("alpha15")
         self.assertTrue(first["enabled"])

@@ -55,6 +55,44 @@ def setup_log():
     LOG.addHandler(logging.StreamHandler())
 
 
+def health(proc=Path("/proc"), thermal=Path("/sys/class/thermal")):
+    def read(path):
+        try:
+            return path.read_text(errors="replace").strip("\0\n ")
+        except OSError:
+            return ""
+
+    info = {"model": read(proc / "device-tree/model") or platform.node(),
+            "cores": os.cpu_count()}
+    ticks = read(proc / "stat").split("\n", 1)[0].split()
+    if ticks[:1] == ["cpu"] and len(ticks) >= 5 and all(v.isdecimal() for v in ticks[1:9]):
+        values = list(map(int, ticks[1:9]))
+        info.update(total=sum(values), idle=sum(values[3:5]))
+    mem = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+) kB", read(proc / "meminfo"), re.M))
+    if len(mem) == 2:
+        size, available = int(mem["MemTotal"]), int(mem["MemAvailable"])
+        if size and available <= size:
+            info.update(memory=size * 1024, used=(size - available) * 1024)
+    try:
+        disk = shutil.disk_usage(BASE)
+        info.update(disk=disk.total, occupied=disk.used)
+    except OSError:
+        pass
+    uptime = read(proc / "uptime").partition(".")[0]
+    if uptime.isdecimal():
+        info["uptime"] = int(uptime)
+    load = read(proc / "loadavg").split()[:3]
+    if len(load) == 3 and all(re.fullmatch(r"\d+\.\d+", v) for v in load):
+        info["load"] = list(map(float, load))
+    for zone in sorted(thermal.glob("thermal_zone*")):
+        if read(zone / "type").lower() in ("cpu-thermal", "cpu_thermal", "soc-thermal", "x86_pkg_temp"):
+            raw = read(zone / "temp")
+            if re.fullmatch(r"-?\d+", raw) and -50000 <= int(raw) <= 150000:
+                info["temperature"] = int(raw) / 1000
+                break
+    return info
+
+
 def journal(token):
     # Even a broken Hub unit must not prevent reading the Manager's own log.
     lines = []
@@ -407,6 +445,10 @@ def action(data):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        if not (code == 200 and getattr(self, "sampling", False)):
+            super().log_request(code, size)
+
     def reply(self, status, payload, mime="application/json"):
         if not isinstance(payload, bytes):
             payload = json.dumps(payload).encode()
@@ -441,6 +483,9 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise Problem("invalid")
+            if data.get("action") == "health":
+                self.sampling = True
+                return self.reply(200, health())
             if data.get("action") == "journal":
                 return self.reply(200, {"journal": journal(self.server.token)})
             if data.get("action") == "managerInfo":
