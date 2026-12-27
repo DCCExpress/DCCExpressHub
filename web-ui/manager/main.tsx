@@ -65,9 +65,9 @@ const messages = {
     "Verziócímke vagy DCCExpressHub GitHub-link",
   ],
   install: [
-    "Install with these settings",
-    "Mit diesen Einstellungen installieren",
-    "Telepítés ezekkel a beállításokkal",
+    "Install or select with these settings",
+    "Mit diesen Einstellungen installieren oder auswählen",
+    "Telepítés vagy váltás ezekkel a beállításokkal",
   ],
   stopFirst: [
     "Stop all trains and switch track power off before stopping or restarting the Hub. Install only while stopped.",
@@ -94,11 +94,6 @@ const messages = {
     "Unsupported installation or package",
     "Installation oder Paket nicht unterstützt",
     "Nem támogatott telepítés vagy csomag",
-  ],
-  exists: [
-    "Version already downloaded",
-    "Version bereits heruntergeladen",
-    "A verzió már le van töltve",
   ],
   checksum: [
     "Missing or incorrect SHA-256",

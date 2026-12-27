@@ -45,7 +45,7 @@ def ctl(*args, check=True):
 
 def atomic(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8") as f:
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8", newline="") as f:
         f.write(text)
     os.replace(f.name, path)
 
@@ -175,29 +175,39 @@ def stopped():
 def install(ref, fields):
     stopped()
     name, url, digest = release(ref)
-    with tempfile.TemporaryDirectory(dir=BASE) as tmp, tempfile.TemporaryFile(dir=BASE) as stream:
-        with urllib.request.urlopen(url, timeout=60) as source:
-            while chunk := source.read(1024 * 1024):
-                if stream.tell() + len(chunk) > 512 * 1024**2:
-                    raise Problem("invalid")
-                stream.write(chunk)
-        stream.seek(0)
-        new = unpack(stream, Path(tmp), name, digest)
+    dest = BASE / "versions" / name[:-7]
+    dest.parent.mkdir(exist_ok=True)
+    cached = dest.exists()
+    if cached:
+        # Never adopt incomplete installations or follow a redirected version directory.
+        required = (ENV, BACKEND / "DCCExpressHub.Net", Path("web-ui/dist/index.html"))
+        if dest.is_symlink() or any(not (dest / f).is_file() or
+                                    not (dest / f).resolve().is_relative_to(dest.resolve()) for f in required):
+            raise Problem("unsupported")
+    else:
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp, tempfile.TemporaryFile(dir=BASE) as stream:
+            with urllib.request.urlopen(url, timeout=60) as source:
+                while chunk := source.read(1024 * 1024):
+                    if stream.tell() + len(chunk) > 512 * 1024**2:
+                        raise Problem("invalid")
+                    stream.write(chunk)
+            stream.seek(0)
+            new = unpack(stream, Path(tmp), name, digest)
+            stopped()
+            new.rename(dest)
+    original = (dest / ENV).read_bytes() if cached else None
+    try:
         stopped()
         old = folder()
         values = configure(read_config(old), fields)
-        dest = BASE / "versions" / new.name
-        dest.parent.mkdir(exist_ok=True)
-        if dest.exists():
-            raise Problem("exists")
-        new.rename(dest)
-        try:
-            write_config(dest, values)
-            previous = UNIT_FILE.read_text() if UNIT_FILE.exists() else None
-            pi = ""
-            if previous and re.search(r"^Environment=DCCEXPRESS_PI_SHUTDOWN=(1|true)$", previous, re.M):
-                pi = "Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"
-            atomic(UNIT_FILE, """[Unit]
+        write_config(dest, values)
+        if dest == old:
+            return
+        previous = UNIT_FILE.read_text() if UNIT_FILE.exists() else None
+        pi = ""
+        if previous and re.search(r"^Environment=DCCEXPRESS_PI_SHUTDOWN=(1|true)$", previous, re.M):
+            pi = "Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"
+        atomic(UNIT_FILE, """[Unit]
 Description=DCCExpressHub
 [Service]
 WorkingDirectory=%h/.local/share/dccexpress-manager/versions/""" + dest.name + """
@@ -207,25 +217,29 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 """)
-            try:
-                ctl("daemon-reload")
-                if not previous:
-                    ctl("enable", UNIT)
-                if folder() != dest:
-                    raise Problem("unsupported")
-                if previous:
-                    atomic(BASE / "previous.service", previous)
-            except Exception:
-                if previous:
-                    atomic(UNIT_FILE, previous)
-                else:
-                    ctl("disable", UNIT, check=False)
-                    UNIT_FILE.unlink()
-                ctl("daemon-reload")
-                raise
+        try:
+            ctl("daemon-reload")
+            if not previous:
+                ctl("enable", UNIT)
+            if folder() != dest:
+                raise Problem("unsupported")
+            if previous:
+                atomic(BASE / "previous.service", previous)
         except Exception:
-            shutil.rmtree(dest)
+            if previous:
+                atomic(UNIT_FILE, previous)
+            else:
+                ctl("disable", UNIT, check=False)
+                UNIT_FILE.unlink()
+            ctl("daemon-reload")
             raise
+    except Exception:
+        if cached:
+            if (dest / ENV).read_bytes() != original:
+                atomic(dest / ENV, original.decode("utf8"))
+        else:
+            shutil.rmtree(dest)
+        raise
 
 
 def action(data):

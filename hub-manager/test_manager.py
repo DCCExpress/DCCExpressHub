@@ -72,6 +72,28 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(m.action(dict(action="rollback"))["version"], first["version"])
         self.assertEqual(m.action(dict(action="rollback"))["version"], latest["version"])
 
+    def test_reselect_installed_release(self):
+        first = self.install("alpha14")
+        latest = self.install("alpha15")
+        target = m.folder()
+        self.install("alpha14")
+        settings = dict(first["config"], host="10.0.0.9")
+        with patch.object(m, "release", return_value=(latest["version"] + ".tar.gz", "mock", "")), \
+             patch.object(m.urllib.request, "urlopen", side_effect=AssertionError("downloaded twice")):
+            for _ in range(2):
+                result = m.action(dict(action="install", release="alpha15", config=settings))
+                self.assertEqual(m.folder(), target)
+                self.assertEqual(result["config"]["host"], settings["host"])
+                self.assertFalse(result["running"])
+        self.assertEqual(m.action(dict(action="rollback"))["version"], first["version"])
+        before = (target / m.ENV).read_bytes()
+        with patch.object(m, "ctl", side_effect=lambda cmd, *args, **kw:
+                          self.fail("reload failure") if cmd == "daemon-reload" else self.systemctl(cmd, *args, **kw)):
+            with self.assertRaisesRegex(AssertionError, "reload failure"):
+                self.install("alpha15")
+        self.assertEqual((target / m.ENV).read_bytes(), before)
+        self.assertEqual(m.action(dict(action="status"))["version"], first["version"])
+
     def test_invalid(self):
         for ref in ["https://example.com/payload", "../tmp", "a;echo"]:
             with self.assertRaises(m.Problem):
