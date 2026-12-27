@@ -112,6 +112,19 @@ class ManagerTest(unittest.TestCase):
             settings = dict(m.public({}), protocol=protocol, host="localhost" if port else "/dev/ttyUSB0", port=default)
             self.assertEqual(m.public(m.configure({}, settings))["protocol"], protocol)
 
+    def test_journal(self):
+        result = m.subprocess.CompletedProcess([], 0, "old failure\nManager started\n", "")
+        with patch.object(m.subprocess, "run", return_value=result) as run:
+            (m.BASE / "manager.log").write_text("start failed\nAuthorization: Bearer abc\nprivate-key")
+            text = m.journal(b"private-key")
+            self.assertIn("old failure", text)
+            self.assertIn("start failed", text)
+            self.assertNotIn("abc", text)
+            self.assertNotIn("private-key", text)
+            self.assertIn("dccexpress-manager.service", run.call_args.args[0])
+        with patch.object(m.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIn("start failed", m.journal(b"private-key"))
+
 
 if __name__ == "__main__":
     unittest.main()

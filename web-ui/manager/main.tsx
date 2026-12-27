@@ -86,9 +86,21 @@ const messages = {
     "Ellenőrizd a mezőket és a verziót.",
   ],
   failed: [
-    "Operation failed. Check the Manager journal.",
-    "Fehler. Manager-Protokoll prüfen.",
-    "Sikertelen művelet. Nézd meg a Manager naplóját.",
+    "Operation failed.",
+    "Vorgang fehlgeschlagen.",
+    "Sikertelen művelet.",
+  ],
+  journal: ["Manager log", "Manager-Protokoll", "Manager naplója"],
+  close: ["Close", "Schließen", "Bezárás"],
+  noLog: [
+    "No log entries available.",
+    "Keine Protokolleinträge verfügbar.",
+    "Nincs elérhető naplóbejegyzés.",
+  ],
+  network: [
+    "Cannot reach the Manager.",
+    "Manager nicht erreichbar.",
+    "A Manager nem érhető el.",
   ],
   unsupported: [
     "Unsupported installation or package",
@@ -163,11 +175,23 @@ function Manager() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [log, setLog] = useState<string>();
+  const logBox = React.useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const box = logBox.current;
+    if (box) {
+      box.scrollTop = box.scrollHeight;
+      box.scrollIntoView({ block: "nearest" });
+    }
+  }, [log, error, busy]);
   async function run(action: string) {
     if (busy) return;
     setBusy(action);
-    setError("");
-    setDone(false);
+    if (action !== "journal") {
+      setError("");
+      setDone(false);
+      setLog(undefined);
+    }
     try {
       const response = await fetch("/api", {
         method: "POST",
@@ -186,16 +210,22 @@ function Manager() {
         if (response.status === 401) {
           sessionStorage.removeItem("managerKey");
           setState(undefined);
+          setLog(undefined);
         }
+        if (typeof result.journal === "string") setLog(result.journal);
         setError(result.error === "login" ? "key" : result.error || "failed");
         return;
       }
       sessionStorage.setItem("managerKey", key.trim());
+      if (action === "journal") {
+        setLog(result.journal);
+        return;
+      }
       setState(result);
       confirm(false);
       setDone(action !== "status");
     } catch {
-      setError("failed");
+      setError("network");
     } finally {
       setBusy("");
     }
@@ -247,6 +277,7 @@ function Manager() {
                 }
               }}
             />
+            {state && log === undefined && button("journal", false, "gray")}
             {state && (
               <Button
                 variant="subtle"
@@ -262,6 +293,46 @@ function Manager() {
           </Group>
         </Group>
         {error && <Alert color="red">{t(error)}</Alert>}
+        {log !== undefined && (
+          <Card withBorder>
+            <Group justify="space-between">
+              <Title order={4}>{t("journal")}</Title>
+              <Group gap="xs">
+                <Button
+                  size="xs"
+                  variant="light"
+                  disabled={!!busy}
+                  onClick={() => void run("journal")}
+                >
+                  {t("refresh")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  disabled={!!busy}
+                  onClick={() => setLog(undefined)}
+                >
+                  {t("close")}
+                </Button>
+              </Group>
+            </Group>
+            <pre
+              ref={logBox}
+              aria-label={t("journal")}
+              tabIndex={0}
+              style={{
+                maxHeight: "36vh",
+                overflow: "auto",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                fontSize: 13,
+                marginBottom: 0,
+              }}
+            >
+              {log || t("noLog")}
+            </pre>
+          </Card>
+        )}
         {done && <Alert color="teal">{t("done")}</Alert>}
         {!state || !c ? (
           <Card withBorder>
@@ -316,6 +387,8 @@ function Manager() {
                         {state.running && !c.local && (
                           <Button
                             component="a"
+                            target="_blank"
+                            rel="noopener noreferrer"
                             variant="light"
                             href={
                               "http://" + location.hostname + ":" + c.http + "/"

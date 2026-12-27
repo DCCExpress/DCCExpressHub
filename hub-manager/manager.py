@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import platform
@@ -13,7 +15,6 @@ import sys
 import tarfile
 import tempfile
 import threading
-import traceback
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -25,6 +26,7 @@ ENV = BACKEND / ".env.linux"
 API = "https://api.github.com/repos/DCCExpress/DCCExpressHub/releases"
 ARCH = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine())
 LOCK = threading.Lock()
+LOG = logging.getLogger("manager")
 PROFILES = {
     "tcp": ("DccEx__Host", "DccEx__Port", 2560),
     "serial": ("DccEx__SerialPort", None, None),
@@ -36,6 +38,39 @@ PROFILES = {
 
 class Problem(Exception):
     pass
+
+
+def setup_log():
+    handler = RotatingFileHandler(BASE / "manager.log", maxBytes=256*1024,
+                                  backupCount=1, encoding="utf8", delay=True)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    LOG.setLevel(logging.INFO)
+    LOG.addHandler(handler)
+    LOG.addHandler(logging.StreamHandler())
+
+
+def journal(token):
+    # Even a broken Hub unit must not prevent reading the Manager's own log.
+    lines = []
+    try:
+        result = subprocess.run(["journalctl", "--user", "-u", "dccexpress-manager.service",
+                                 "--no-pager", "-o", "short-iso", "-n", "120"],
+                                capture_output=True, timeout=4, encoding="utf8", errors="replace")
+        if result.returncode == 0:
+            lines = [line for line in result.stdout.splitlines()
+                     if 'HTTP/1.' not in line and not line.startswith("-- ")]
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        local = (BASE / "manager.log").read_text(encoding="utf8", errors="replace").splitlines()[-100:]
+        if local:
+            # Retain earlier systemd diagnostics from before the local log existed.
+            start = next((i for i, line in enumerate(lines) if "Manager started" in line), 0)
+            lines = lines[:start][-40:] + local
+    except OSError:
+        pass
+    text = "\n".join(lines).replace(token.decode(), "[…]")
+    return re.sub(r"(?i)(authorization|password|token|secret|access key)\s*[:=].*", r"\1=[…]", text)[-48000:]
 
 
 def ctl(*args, check=True):
@@ -304,20 +339,33 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api" or not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
                                                           b"Bearer " + self.server.token):
             return self.reply(401, {"error": "login"})
+        cmd = "request"
         try:
             length = int(self.headers["Content-Length"])
             if not 0 < length < 8192:
                 raise Problem("invalid")
             data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise Problem("invalid")
+            if data.get("action") == "journal":
+                return self.reply(200, {"journal": journal(self.server.token)})
+            if data.get("action") in ("install", "status", "rollback", "save", "apply",
+                                      "start", "stop", "restart", "enable", "disable"):
+                cmd = data["action"]
             with LOCK:
                 result = action(data)
+            if cmd != "status":
+                LOG.info("%s OK %s", cmd, result["version"])
         except Problem as exc:
-            return self.reply(400, {"error": str(exc)})
+            LOG.warning("%s: %s", cmd, exc)
+            return self.reply(400, {"error": str(exc), "journal": journal(self.server.token)})
         except (ValueError, KeyError, TypeError):
-            return self.reply(400, {"error": "invalid"})
-        except Exception:
-            traceback.print_exc()
-            return self.reply(500, {"error": "failed"})
+            LOG.exception("%s: invalid", cmd)
+            return self.reply(400, {"error": "invalid", "journal": journal(self.server.token)})
+        except Exception as exc:
+            detail = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else ""
+            LOG.exception("%s failed %s", cmd, detail or "")
+            return self.reply(500, {"error": "failed", "journal": journal(self.server.token)})
         self.reply(200, result)
 
 
@@ -325,8 +373,10 @@ if __name__ == "__main__":
     if os.getuid() == 0:
         sys.exit("Run as the Hub user")
     os.umask(0o077)
+    setup_log()
     server = ThreadingHTTPServer(("0.0.0.0", 8080), Handler)
     server.token = (BASE / "token").read_bytes().strip()
     if len(server.token) < 24:
         sys.exit("Missing access key")
+    LOG.info("Manager started")
     server.serve_forever()
