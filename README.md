@@ -20,7 +20,7 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**[Alpha 15 · 0.1.0-alpha.15](https://github.com/DCCExpress/DCCExpressHub/releases/tag/alpha15)** · [Raspberry Pi installation](#raspberry-pi-64-bit)
+**[Alpha 15 · 0.1.0-alpha.15](https://github.com/DCCExpress/DCCExpressHub/releases/tag/alpha15)** · [Raspberry Pi installation](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
 
 **User guide · v0.1.0-alpha.15** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
 
@@ -368,6 +368,8 @@ DCCExpressHub runs on Linux as a server. Open its interface from a browser on th
 **Prebuilt server (experimental)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
 
 #### Raspberry Pi (64-bit)
+
+**Chapter 22 · Illustrated installation guide** · [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de#raspberry-pi) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu#raspberry-pi)
 
 On Debian or Raspberry Pi OS, check that `dpkg --print-architecture` prints `arm64`. Stop any previous Hub instance. The prebuilt server runs without a separate .NET SDK, Node.js, npm or Git installation.
 
