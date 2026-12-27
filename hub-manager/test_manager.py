@@ -52,6 +52,18 @@ class ManagerTest(unittest.TestCase):
              patch.object(m.urllib.request, "urlopen", return_value=io.BytesIO(data)):
             return m.action(dict(action="install", release=tag, config=m.public(m.read_config(m.folder()))))
 
+    def test_performance(self):
+        history = m.Performance()
+        for i in range(1201):
+            history.record(dict(total=i*100, idle=i*75, used=1, memory=4), i*3000)
+        rows = history.snapshot(None)["history"]
+        self.assertEqual(len(rows), 1200)
+        self.assertEqual(rows[0], (3000, 25, 25, None))
+        self.assertEqual(history.snapshot(3597000)["history"], rows[-1:])
+        self.assertEqual(history.snapshot(3600000)["history"], [])
+        history.record({}, 7200000)
+        self.assertEqual(history.snapshot(None)["history"], [(7200000, None, None, None)])
+
     def test_health(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root)

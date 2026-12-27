@@ -36,6 +36,16 @@ import { version } from "../../hub-manager/version.json";
 import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
+  minimum: ["Min", "Min.", "Min."],
+  maximum: ["Max", "Max.", "Max."],
+  performance: ["System performance", "Systemleistung", "Rendszerteljesítmény"],
+  mean: ["Avg", "Ø", "Átlag"],
+  noSamples: [
+    "No samples yet",
+    "Noch keine Messwerte",
+    "Még nincs mérési adat",
+  ],
+  range: ["Time range", "Zeitraum", "Időtartam"],
   overview: ["Overview", "Übersicht", "Áttekintés"],
   updates: ["Updates", "Updates", "Frissítések"],
   access: ["Network access", "Netzwerkzugriff", "Hálózati elérés"],

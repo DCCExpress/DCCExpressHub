@@ -9,12 +9,13 @@ import {
   IconActivityHeartbeat,
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
+import { Charts, type Point } from "./Charts";
 
 type Sample = {
   model: string;
   cores?: number;
-  total?: number;
-  idle?: number;
+  history: Point[];
+  reset: boolean;
   memory?: number;
   used?: number;
   disk?: number;
@@ -30,13 +31,12 @@ export function Health({ token }: { token: string }) {
   const [sample, update] = useState<Sample>();
   const [offline, setOffline] = useState(false);
   useEffect(() => {
-    let previous: Sample | undefined,
+    let rows: Point[] = [],
       timer: number,
       closed = false;
     const controller = new AbortController();
     async function poll() {
       if (document.hidden) {
-        previous = undefined;
         timer = window.setTimeout(poll, 3000);
         return;
       }
@@ -47,7 +47,7 @@ export function Health({ token }: { token: string }) {
             Authorization: "Bearer " + token.trim(),
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ action: "health" }),
+          body: JSON.stringify({ action: "health", since: rows.at(-1)?.[0] }),
           signal: AbortSignal.any([
             controller.signal,
             AbortSignal.timeout(6000),
@@ -56,16 +56,13 @@ export function Health({ token }: { token: string }) {
         if (!result.ok) throw Error();
         const current: Sample = await result.json();
         if (closed) return;
-        const interval = Number(current.total) - Number(previous?.total);
-        const idle = Number(current.idle) - Number(previous?.idle);
-        if (interval > 0 && idle >= 0 && idle <= interval)
-          current.cpu = 100 * (1 - idle / interval);
-        previous = current;
-        update(current);
+        rows = current.reset
+          ? current.history
+          : rows.concat(current.history).slice(-1200);
+        update({ ...current, history: rows });
         setOffline(false);
       } catch {
         if (closed) return;
-        previous = undefined;
         update(undefined);
         setOffline(true);
       }
@@ -196,6 +193,7 @@ export function Health({ token }: { token: string }) {
           {t("load")} · {sample?.load?.map(format).join(" / ") || "—"}
         </Text>
       </Group>
+      <Charts rows={sample?.history ?? []} />
     </section>
   );
 }

@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
+from collections import deque
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -91,6 +93,44 @@ def health(proc=Path("/proc"), thermal=Path("/sys/class/thermal")):
                 info["temperature"] = int(raw) / 1000
                 break
     return info
+
+
+class Performance:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.points = deque(maxlen=1200)
+        self.latest = {}
+
+    def record(self, sample, now):
+        with self.lock:
+            if self.points and now <= self.points[-1][0]:
+                self.points.clear()
+                self.latest = {}
+            while self.points and now - self.points[0][0] >= 3600000:
+                self.points.popleft()
+            if self.points and all(k in sample and k in self.latest for k in ("idle", "total")):
+                total = sample["total"] - self.latest["total"]
+                idle = sample["idle"] - self.latest["idle"]
+                if total > 0 and 0 <= idle <= total:
+                    sample["cpu"] = round(100 * (total - idle) / total, 2)
+            memory = round(100 * sample["used"] / sample["memory"], 2) if sample.get("memory") else None
+            self.points.append((now, sample.get("cpu"), memory, sample.get("temperature")))
+            self.latest = sample
+
+    def snapshot(self, since):
+        with self.lock:
+            rows = list(self.points)
+            if rows and isinstance(since, int) and rows[0][0] <= since <= rows[-1][0]:
+                return dict(self.latest, history=[row for row in rows if row[0] > since], reset=False)
+            return dict(self.latest, history=rows, reset=True)
+
+    def collect(self):
+        while True:
+            try:
+                self.record(health(), int(time.time() * 1000))
+            except (OSError, ValueError):
+                self.record({}, int(time.time() * 1000))
+            time.sleep(3)
 
 
 def journal(token):
@@ -485,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem("invalid")
             if data.get("action") == "health":
                 self.sampling = True
-                return self.reply(200, health())
+                return self.reply(200, self.server.performance.snapshot(data.get("since")))
             if data.get("action") == "journal":
                 return self.reply(200, {"journal": journal(self.server.token)})
             if data.get("action") == "managerInfo":
@@ -548,6 +588,8 @@ if __name__ == "__main__":
     if len(server.token) < 24:
         sys.exit("Missing access key")
     LOG.info("Manager started %s", updates.VERSION)
+    server.performance = Performance()
+    threading.Thread(target=server.performance.collect, daemon=True).start()
     server.serve_forever()
     server.server_close()
     if getattr(server, "updating", False):

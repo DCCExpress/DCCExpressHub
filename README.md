@@ -378,7 +378,7 @@ wget -O install-manager.sh https://raw.githubusercontent.com/DCCExpress/DCCExpre
 sudo bash install-manager.sh
 ```
 
-Open the address printed by the installer and enter the generated access key. **Overview** shows Hub controls, network access and system health. CPU usage appears after two samples. Memory, storage, CPU temperature (when available), uptime and load averages refresh every three seconds while this view is visible. Open **Hub settings** for the command station or **Linux system** for logs and power controls.
+Open the address printed by the installer and enter the generated access key. **Overview** shows Hub controls, network access and system health. CPU usage appears after two samples. Memory, storage, CPU temperature (when available), uptime and load averages refresh every three seconds while this view is visible. **System performance** plots CPU usage, memory and temperature over 5, 15 or 60 minutes. Hover over a curve for the time and value. The Manager samples every three seconds even with the browser closed. History stays in RAM and clears when the Manager restarts. Open **Hub settings** for the command station or **Linux system** for logs and power controls.
 
 Under **Updates → Hub updates**, select **Check for Hub updates** to list releases with a Linux package for your machine, including alpha and beta versions. The latest compatible version is selected automatically. Choose a version to read its release notes or switch to an earlier release. **Advanced settings** also accepts a release tag or a DCCExpressHub GitHub release URL.
 
