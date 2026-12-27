@@ -113,6 +113,44 @@ const messages = {
     "Hiányzó vagy hibás SHA-256",
   ],
   open: ["Open Hub", "Hub öffnen", "Hub megnyitása"],
+  system: ["Linux system", "Linux-System", "Linux rendszer"],
+  stopHub: [
+    "Stop the Hub first.",
+    "Zuerst den Hub stoppen.",
+    "Előbb állítsd le a Hubot.",
+  ],
+  linuxReboot: ["Restart Linux", "Linux neu starten", "Linux újraindítása"],
+  linuxPoweroff: [
+    "Shut down Linux",
+    "Linux herunterfahren",
+    "Linux leállítása",
+  ],
+  systemHint: [
+    "These actions affect the whole computer and all its services.",
+    "Diese Aktionen betreffen den gesamten Rechner und alle Dienste.",
+    "A művelet a teljes gépet és az összes szolgáltatást érinti.",
+  ],
+  rebootAsk: [
+    "Restart the computer and disconnect all users?",
+    "Rechner neu starten und alle Benutzer trennen?",
+    "Újraindítod a gépet? Minden kapcsolat megszakad.",
+  ],
+  poweroffAsk: [
+    "Shut down the computer? You will need to switch it on again locally.",
+    "Rechner herunterfahren? Du musst ihn vor Ort wieder einschalten.",
+    "Leállítod a gépet? Utána helyben kell visszakapcsolnod.",
+  ],
+  cancel: ["Cancel", "Abbrechen", "Mégse"],
+  rebootSent: [
+    "Restart requested. Reload this page when Linux is back online.",
+    "Neustart angefordert. Seite neu laden, sobald Linux wieder erreichbar ist.",
+    "Újraindítás kérve. Ha a gép újra elérhető, frissítsd az oldalt.",
+  ],
+  offSent: [
+    "Shutdown requested. Wait for the computer to shut down before removing power.",
+    "Herunterfahren angefordert. Erst nach vollständigem Herunterfahren vom Strom trennen.",
+    "Leállítás kérve. Várd meg a gép teljes leállását, mielőtt áramtalanítod.",
+  ],
   rollback: [
     "Restore previous installation",
     "Vorherige Installation wiederherstellen",
@@ -175,6 +213,8 @@ function Manager() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [power, setPower] = useState<"linuxReboot" | "linuxPoweroff">();
+  const [sent, setSent] = useState("");
   const [log, setLog] = useState<string>();
   const logBox = React.useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -186,6 +226,7 @@ function Manager() {
   }, [log, error, busy]);
   async function run(action: string) {
     if (busy) return;
+    setPower(undefined);
     setBusy(action);
     if (action !== "journal") {
       setError("");
@@ -201,6 +242,7 @@ function Manager() {
         },
         body: JSON.stringify({
           action,
+          confirm: action === power ? power : undefined,
           release: release.trim(),
           config: state?.config,
         }),
@@ -217,6 +259,10 @@ function Manager() {
         return;
       }
       sessionStorage.setItem("managerKey", key.trim());
+      if (result.requested) {
+        setSent(result.requested === "linuxReboot" ? "rebootSent" : "offSent");
+        return;
+      }
       if (action === "journal") {
         setLog(result.journal);
         return;
@@ -334,7 +380,9 @@ function Manager() {
           </Card>
         )}
         {done && <Alert color="teal">{t("done")}</Alert>}
-        {!state || !c ? (
+        {sent ? (
+          <Alert color="orange">{t(sent)}</Alert>
+        ) : !state || !c ? (
           <Card withBorder>
             <Stack>
               <PasswordInput
@@ -477,6 +525,55 @@ function Manager() {
                     {state.previous &&
                       button("rollback", state.running, "orange")}
                   </Group>
+                </Stack>
+              </Card>
+              <Card withBorder>
+                <Stack>
+                  <Title order={4}>{t("system")}</Title>
+                  <Text size="sm" c={state.running ? "orange" : "dimmed"}>
+                    {t(state.running ? "stopHub" : "systemHint")}
+                  </Text>
+                  {power ? (
+                    <>
+                      <Alert color={power === "linuxReboot" ? "orange" : "red"}>
+                        {t(
+                          power === "linuxReboot" ? "rebootAsk" : "poweroffAsk",
+                        )}
+                      </Alert>
+                      <Group>
+                        <Button
+                          variant="default"
+                          onClick={() => setPower(undefined)}
+                        >
+                          {t("cancel")}
+                        </Button>
+                        {button(
+                          power,
+                          state.running,
+                          power === "linuxReboot" ? "orange" : "red",
+                        )}
+                      </Group>
+                    </>
+                  ) : (
+                    <Group>
+                      <Button
+                        disabled={state.running || !!busy}
+                        color="orange"
+                        variant="light"
+                        onClick={() => setPower("linuxReboot")}
+                      >
+                        {t("linuxReboot")}
+                      </Button>
+                      <Button
+                        disabled={state.running || !!busy}
+                        color="red"
+                        variant="light"
+                        onClick={() => setPower("linuxPoweroff")}
+                      >
+                        {t("linuxPoweroff")}
+                      </Button>
+                    </Group>
+                  )}
                 </Stack>
               </Card>
             </Stack>

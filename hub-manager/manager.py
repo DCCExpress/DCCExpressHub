@@ -26,6 +26,7 @@ ENV = BACKEND / ".env.linux"
 API = "https://api.github.com/repos/DCCExpress/DCCExpressHub/releases"
 ARCH = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine())
 LOCK = threading.Lock()
+POWER_ACTIONS = {"linuxReboot": "reboot", "linuxPoweroff": "poweroff"}
 LOG = logging.getLogger("manager")
 PROFILES = {
     "tcp": ("DccEx__Host", "DccEx__Port", 2560),
@@ -279,6 +280,15 @@ WantedBy=default.target
 
 def action(data):
     cmd = data["action"]
+    if cmd in POWER_ACTIONS:
+        if data.get("confirm") != cmd:
+            raise Problem("invalid")
+        # Recheck at execution time in case another client started the Hub.
+        if ctl("is-active", UNIT, check=False) not in ("inactive", "failed"):
+            raise Problem("stopHub")
+        subprocess.run(["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "--no-block",
+                        POWER_ACTIONS[cmd]], check=True, capture_output=True, text=True, timeout=10)
+        return {"requested": cmd}
     root = folder()
     if cmd == "install":
         install(data["release"], data["config"])
@@ -349,13 +359,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem("invalid")
             if data.get("action") == "journal":
                 return self.reply(200, {"journal": journal(self.server.token)})
-            if data.get("action") in ("install", "status", "rollback", "save", "apply",
+            if data.get("action") in ("linuxReboot", "linuxPoweroff", "install", "status", "rollback", "save", "apply",
                                       "start", "stop", "restart", "enable", "disable"):
                 cmd = data["action"]
             with LOCK:
                 result = action(data)
             if cmd != "status":
-                LOG.info("%s OK %s", cmd, result["version"])
+                LOG.info("%s OK %s", cmd, result.get("version", ""))
         except Problem as exc:
             LOG.warning("%s: %s", cmd, exc)
             return self.reply(400, {"error": str(exc), "journal": journal(self.server.token)})

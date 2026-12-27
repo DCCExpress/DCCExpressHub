@@ -12,6 +12,15 @@ if ! python3 -c 'import sys,tarfile; assert sys.version_info >= (3,11) and hasat
     apt-get install -y python3 ca-certificates
 fi
 python3 -c 'import sys,tarfile; assert sys.version_info >= (3,11) and hasattr(tarfile,"data_filter")'
+[[ $SUDO_UID =~ ^[0-9]+$ && $SUDO_UID == "$(id -u "$SUDO_USER")" ]]
+rule="/etc/sudoers.d/dccexpress-manager-$SUDO_UID"
+tmp="$(mktemp /etc/sudoers.d/.dccexpress-manager.XXXXXX)"
+trap 'rm -f -- "$tmp"' EXIT
+printf '#%s ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block reboot, /usr/bin/systemctl --no-block poweroff\n' "$SUDO_UID" > "$tmp"
+chmod 0440 "$tmp"
+/usr/sbin/visudo -cf "$tmp"
+mv -fT "$tmp" "$rule"
+trap - EXIT
 loginctl enable-linger "$SUDO_USER"
 systemctl start "user@$SUDO_UID.service"
 sudo -H -u "$SUDO_USER" env XDG_RUNTIME_DIR="/run/user/$SUDO_UID" /bin/bash -se <<'SETUP'
@@ -31,7 +40,7 @@ Description=DCCExpress Hub Manager
 ExecStart=/usr/bin/python3 -I %h/.local/share/dccexpress-manager/manager.py
 Restart=on-failure
 RestartSec=5
-NoNewPrivileges=yes
+# sudo needs setuid for the two fixed systemctl commands above.
 UMask=0077
 [Install]
 WantedBy=default.target

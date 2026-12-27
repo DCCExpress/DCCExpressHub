@@ -112,6 +112,21 @@ class ManagerTest(unittest.TestCase):
             settings = dict(m.public({}), protocol=protocol, host="localhost" if port else "/dev/ttyUSB0", port=default)
             self.assertEqual(m.public(m.configure({}, settings))["protocol"], protocol)
 
+    def test_linux_power_is_confirmed_and_only_when_stopped(self):
+        with patch.object(m.subprocess, "run") as run:
+            for action, command in (("linuxReboot", "reboot"), ("linuxPoweroff", "poweroff")):
+                run.reset_mock()
+                with self.assertRaisesRegex(m.Problem, "invalid"):
+                    m.action(dict(action=action, confirm="start"))
+                self.active = True
+                with self.assertRaisesRegex(m.Problem, "stopHub"):
+                    m.action(dict(action=action, confirm=action))
+                run.assert_not_called()
+                self.active = False
+                self.assertEqual(m.action(dict(action=action, confirm=action)), {"requested": action})
+                run.assert_called_once_with(["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "--no-block", command],
+                                            check=True, capture_output=True, text=True, timeout=10)
+
     def test_journal(self):
         result = m.subprocess.CompletedProcess([], 0, "old failure\nManager started\n", "")
         with patch.object(m.subprocess, "run", return_value=result) as run:
