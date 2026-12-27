@@ -9,14 +9,35 @@ import {
 } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
-export type Point = [number, number | null, number | null, number | null];
+type Value = number | null;
+export type Point = [
+  time: number,
+  cpu: Value,
+  memory: Value,
+  temp: Value,
+  hubCpu: Value,
+  rss: Value,
+  newRun: number,
+];
+const hubSeries = [
+  ["hubCpu", "blue", 4],
+  ["hubMemory", "teal", 5],
+] as const;
 const series = [
   ["processor", "blue", 1],
   ["memory", "teal", 2],
   ["temperature", "orange", 3],
 ] as const;
 
-export function Charts({ rows }: { rows: Point[] }) {
+export function Charts({
+  rows,
+  hub = false,
+  children,
+}: {
+  rows: Point[];
+  hub?: boolean;
+  children?: React.ReactNode;
+}) {
   const { t, i18n } = useTranslation("manager");
   const [range, setRange] = useState("5");
   const end = rows.at(-1)?.[0] ?? Date.now();
@@ -28,9 +49,12 @@ export function Charts({ rows }: { rows: Point[] }) {
   return (
     <section style={{ marginTop: 28 }}>
       <Group justify="space-between" mb="sm">
-        <Title order={4}>{t("performance")}</Title>
+        <Title order={4}>{t(hub ? "hubPerformance" : "performance")}</Title>
         <SegmentedControl
-          aria-label={t("range")}
+          name={hub ? "hub-range" : "system-range"}
+          aria-label={
+            t(hub ? "hubPerformance" : "performance") + " · " + t("range")
+          }
           value={range}
           onChange={setRange}
           data={[5, 15, 60].map((minutes) => ({
@@ -46,8 +70,9 @@ export function Charts({ rows }: { rows: Point[] }) {
           }))}
         />
       </Group>
-      <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
-        {series.map(([label, color, index]) => (
+      {children}
+      <SimpleGrid cols={{ base: 1, md: hub ? 2 : 3 }} spacing="sm">
+        {(hub ? hubSeries : series).map(([label, color, index]) => (
           <Plot
             key={label + range}
             rows={visible}
@@ -74,13 +99,13 @@ function Plot({
   rows: Point[];
   start: number;
   end: number;
-  index: 1 | 2 | 3;
+  index: 1 | 2 | 3 | 4 | 5;
   label: string;
   color: string;
 }) {
   const { t, i18n } = useTranslation("manager");
   const [cursor, move] = useState<number>();
-  const unit = index === 3 ? " °C" : "%";
+  const unit = index === 5 ? " MiB" : index === 3 ? " °C" : "%";
   const format = (n: number) =>
     n.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) + unit;
   const clock = (n: number, precise = false) =>
@@ -99,7 +124,11 @@ function Plot({
     const low =
       index === 3 && values.length ? Math.floor((min - 2) / 5) * 5 : 0;
     const high =
-      index === 3 && values.length ? Math.ceil((max + 2) / 5) * 5 : 100;
+      index === 5 && values.length
+        ? Math.ceil((max + 1) / 10) * 10
+        : index === 3 && values.length
+          ? Math.ceil((max + 2) / 5) * 5
+          : 100;
     const points: { x: number; y: number; time: number; value: number }[] = [];
     const segments: string[] = [];
     let gap = true;
@@ -111,7 +140,12 @@ function Plot({
       }
       const x = (100 * (row[0] - start)) / (end - start),
         y = (100 * (high - value)) / (high - low);
-      if (gap || row[0] - (points.at(-1)?.time ?? 0) > 6000) segments.push("");
+      if (
+        gap ||
+        (index >= 4 && row[6]) ||
+        row[0] - (points.at(-1)?.time ?? 0) > 6000
+      )
+        segments.push("");
       segments[segments.length - 1] += x.toFixed(2) + "," + y.toFixed(2) + " ";
       points.push({ x, y, time: row[0], value });
       gap = false;
@@ -132,7 +166,8 @@ function Plot({
       : points.reduce((best, p) =>
           Math.abs(p.x - cursor) < Math.abs(best.x - cursor) ? p : best,
         );
-  const dot = active ?? points.at(-1);
+  const dot =
+    active ?? (rows.at(-1)?.[index] != null ? points.at(-1) : undefined);
   const id = "fill" + index;
   return (
     <Card withBorder className="metric">
@@ -212,7 +247,7 @@ function Plot({
             );
           })}
         </svg>
-        {!dot && (
+        {!points.length && (
           <Text size="xs" c="dimmed" pos="absolute" top="35%">
             {t("noSamples")}
           </Text>
@@ -278,7 +313,7 @@ function Plot({
               {name}
             </Text>
             <Text fw={600} size="sm">
-              {dot ? format(Number(n)) : "—"}
+              {points.length ? format(Number(n)) : "—"}
             </Text>
           </div>
         ))}

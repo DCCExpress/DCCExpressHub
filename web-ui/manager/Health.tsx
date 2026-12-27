@@ -22,6 +22,7 @@ type Sample = {
   occupied?: number;
   temperature?: number;
   uptime?: number;
+  hub?: { pid?: number; threads?: number; uptime?: number; stopped?: boolean };
   load?: number[];
   cpu?: number;
 };
@@ -77,8 +78,7 @@ export function Health({ token }: { token: string }) {
   }, [token]);
   const format = (v: number) =>
     v.toLocaleString(i18n.language, { maximumFractionDigits: 1 });
-  const duration = sample?.uptime;
-  const uptime =
+  const uptime = (duration?: number) =>
     duration === undefined
       ? "—"
       : [
@@ -186,7 +186,7 @@ export function Health({ token }: { token: string }) {
         <Group gap={6}>
           <IconClock size={16} />
           <Text size="sm">
-            {t("uptime")} · {uptime}
+            {t("uptime")} · {uptime(sample?.uptime)}
           </Text>
         </Group>
         <Text size="sm">
@@ -194,6 +194,28 @@ export function Health({ token }: { token: string }) {
         </Text>
       </Group>
       <Charts rows={sample?.history ?? []} />
+      <Charts rows={sample?.history ?? []} hub>
+        <Group gap="sm" mb="sm" justify="space-between">
+          {sample?.hub?.pid ? (
+            <Group gap="md">
+              <Text size="sm">PID · {sample.hub.pid}</Text>
+              <Text size="sm">
+                {t("threads")} · {sample.hub.threads}
+              </Text>
+              <Text size="sm">
+                {t("uptime")} · {uptime(sample.hub.uptime)}
+              </Text>
+            </Group>
+          ) : (
+            <Text size="sm" c="dimmed">
+              {t(sample?.hub?.stopped ? "stopped" : "offline")}
+            </Text>
+          )}
+          <Text size="xs" c="dimmed">
+            {t("hubScale")}
+          </Text>
+        </Group>
+      </Charts>
     </section>
   );
 }

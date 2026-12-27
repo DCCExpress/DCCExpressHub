@@ -95,6 +95,24 @@ def health(proc=Path("/proc"), thermal=Path("/sys/class/thermal")):
     return info
 
 
+def hub_process(proc=Path("/proc")):
+    try:
+        pid = ctl("show", "-p", "MainPID", "--value", UNIT, check=False, timeout=1)
+        if pid == "0":
+            return {"stopped": True}
+        if not pid.isdecimal():
+            return {}
+        # comm can contain spaces and parentheses. The remaining fields start at 3.
+        fields = (proc / pid / "stat").read_bytes().rsplit(b")", 1)[1].split()
+        start = int(fields[19])
+        elapsed = float((proc / "uptime").read_text().split()[0]) - start / os.sysconf("SC_CLK_TCK")
+        return dict(pid=int(pid), start=start, ticks=int(fields[11]) + int(fields[12]),
+                    threads=int(fields[17]), uptime=max(0, int(elapsed)),
+                    rss=round(int(fields[21]) * os.sysconf("SC_PAGE_SIZE") / 1048576, 2))
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return {}
+
+
 class Performance:
     def __init__(self):
         self.lock = threading.Lock()
@@ -113,8 +131,18 @@ class Performance:
                 idle = sample["idle"] - self.latest["idle"]
                 if total > 0 and 0 <= idle <= total:
                     sample["cpu"] = round(100 * (total - idle) / total, 2)
+            hub = sample.get("hub", {})
+            previous = self.latest.get("hub", {})
+            same = "pid" in hub and all(hub[k] == previous.get(k) for k in ("pid", "start"))
+            # /proc/stat counts ticks across all cores, so 100% is the whole machine.
+            if same and "total" in sample and "total" in self.latest:
+                total = sample["total"] - self.latest["total"]
+                ticks = hub["ticks"] - previous["ticks"]
+                if total > 0 and ticks >= 0:
+                    hub["cpu"] = min(100, round(100 * ticks / total, 2))
             memory = round(100 * sample["used"] / sample["memory"], 2) if sample.get("memory") else None
-            self.points.append((now, sample.get("cpu"), memory, sample.get("temperature")))
+            self.points.append((now, sample.get("cpu"), memory, sample.get("temperature"),
+                                hub.get("cpu"), hub.get("rss"), int(not same)))
             self.latest = sample
 
     def snapshot(self, since):
@@ -126,11 +154,13 @@ class Performance:
 
     def collect(self):
         while True:
+            started = time.monotonic()
             try:
-                self.record(health(), int(time.time() * 1000))
+                hub = hub_process()
+                self.record(dict(health(), hub=hub), int(time.time() * 1000))
             except (OSError, ValueError):
                 self.record({}, int(time.time() * 1000))
-            time.sleep(3)
+            time.sleep(max(0.1, 3 - (time.monotonic() - started)))
 
 
 def journal(token):
@@ -157,8 +187,8 @@ def journal(token):
     return re.sub(r"(?i)(authorization|password|token|secret|access key)\s*[:=].*", r"\1=[…]", text)[-48000:]
 
 
-def ctl(*args, check=True):
-    return subprocess.run(["systemctl", "--user", *args], check=check, timeout=100,
+def ctl(*args, check=True, timeout=100):
+    return subprocess.run(["systemctl", "--user", *args], check=check, timeout=timeout,
                           capture_output=True, text=True).stdout.strip()
 
 

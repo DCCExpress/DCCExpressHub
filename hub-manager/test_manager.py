@@ -58,11 +58,31 @@ class ManagerTest(unittest.TestCase):
             history.record(dict(total=i*100, idle=i*75, used=1, memory=4), i*3000)
         rows = history.snapshot(None)["history"]
         self.assertEqual(len(rows), 1200)
-        self.assertEqual(rows[0], (3000, 25, 25, None))
+        self.assertEqual(rows[0], (3000, 25, 25, None, None, None, 1))
         self.assertEqual(history.snapshot(3597000)["history"], rows[-1:])
         self.assertEqual(history.snapshot(3600000)["history"], [])
         history.record({}, 7200000)
-        self.assertEqual(history.snapshot(None)["history"], [(7200000, None, None, None)])
+        self.assertEqual(history.snapshot(None)["history"], [(7200000, None, None, None, None, None, 1)])
+
+    def test_hub_samples(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(m, "ctl", return_value="42") as command, \
+                patch.object(m.os, "sysconf", create=True, side_effect={"SC_CLK_TCK":100,"SC_PAGE_SIZE":4096}.get):
+            proc = Path(root)
+            (proc / "42").mkdir()
+            (proc / "uptime").write_text("110.1 12")
+            stat = proc / "42/stat"
+            stat.write_text("42 (Hub ) test) S " + "0 " * 10 + "70 30 0 0 0 0 19 0 1000 0 256")
+            hub = m.hub_process(proc)
+            self.assertEqual(hub, dict(pid=42, start=1000, ticks=100, threads=19, uptime=100, rss=1))
+            history = m.Performance()
+            for i, current in enumerate([hub, dict(hub, ticks=120), dict(hub, start=2000, ticks=150), {}]):
+                history.record(dict(total=i*400, hub=current), i*3000)
+            self.assertEqual([p[4:] for p in history.snapshot(None)["history"]],
+                             [(None, 1, 1), (5, 1, 0), (None, 1, 1), (None, None, 1)])
+            stat.unlink()
+            self.assertEqual(m.hub_process(proc), {})
+            command.return_value = "0"
+            self.assertTrue(m.hub_process(proc)["stopped"])
 
     def test_health(self):
         with tempfile.TemporaryDirectory() as root:

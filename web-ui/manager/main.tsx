@@ -36,6 +36,15 @@ import { version } from "../../hub-manager/version.json";
 import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
+  hubPerformance: ["Hub performance", "Hub-Leistung", "Hub teljesítménye"],
+  hubCpu: ["Hub CPU", "Hub-CPU", "Hub CPU-terhelése"],
+  hubMemory: ["Hub memory (RSS)", "Hub-Speicher (RSS)", "Hub memória (RSS)"],
+  hubScale: [
+    "100% CPU represents all cores combined.",
+    "100 % CPU entspricht der Leistung aller Kerne zusammen.",
+    "A 100% az összes processzormag együttes kapacitása.",
+  ],
+  threads: ["Threads", "Threads", "Szálak"],
   minimum: ["Min", "Min.", "Min."],
   maximum: ["Max", "Max.", "Max."],
   performance: ["System performance", "Systemleistung", "Rendszerteljesítmény"],
