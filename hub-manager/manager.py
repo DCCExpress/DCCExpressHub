@@ -1,0 +1,318 @@
+"""DCCExpress Hub Manager. Runs as the Hub user, never as root."""
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import traceback
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = Path(__file__).resolve().parent
+UNIT = "dccexpresshub.service"
+UNIT_FILE = Path.home() / ".config/systemd/user" / UNIT
+BACKEND = Path("desktop/DCCExpressHub.Net")
+ENV = BACKEND / ".env.linux"
+API = "https://api.github.com/repos/DCCExpress/DCCExpressHub/releases"
+ARCH = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine())
+LOCK = threading.Lock()
+PROFILES = {
+    "tcp": ("DccEx__Host", "DccEx__Port", 2560),
+    "serial": ("DccEx__SerialPort", None, None),
+    "z21": ("Z21__Host", "Z21__Port", 21105),
+    "loconet": ("LocoNet__Host", "LocoNet__LbServerPort", 1234),
+    "loconet-serial": ("LocoNet__SerialPort", None, None),
+}
+
+
+class Problem(Exception):
+    pass
+
+
+def ctl(*args, check=True):
+    return subprocess.run(["systemctl", "--user", *args], check=check, timeout=100,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def atomic(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8") as f:
+        f.write(text)
+    os.replace(f.name, path)
+
+
+def folder():
+    if not UNIT_FILE.exists():
+        if ctl("show", "-p", "FragmentPath", "--value", UNIT, check=False):
+            raise Problem("unsupported")
+        return None
+    path = ctl("show", "-p", "WorkingDirectory", "--value", UNIT, check=False)
+    if path and Path(path).is_absolute() and (Path(path) / ENV).is_file():
+        return Path(path)
+    raise Problem("unsupported")
+
+
+def read_config(root):
+    values = {}
+    if root:
+        for line in (root / ENV).read_text(encoding="utf8").splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            parts = shlex.split(line.removeprefix("export "), comments=True)
+            if len(parts) != 1 or "=" not in parts[0]:
+                raise Problem("unsupported")
+            key, value = parts[0].split("=", 1)
+            if not re.fullmatch(r"[a-zA-Z_]\w*", key):
+                raise Problem("unsupported")
+            values[key] = value
+    return values
+
+
+def public(values):
+    protocol = values.get("CommandCenter__Protocol", "dccex").lower()
+    if protocol in ("dccex", "dcc-ex"):
+        protocol = "serial" if values.get("DccEx__Transport") == "Serial" else "tcp"
+    if protocol not in PROFILES:
+        raise Problem("unsupported")
+    host, port, default = PROFILES[protocol]
+    url = values.get("DCCEXPRESS_HTTP_URL", "http://0.0.0.0:5174")
+    if not re.fullmatch(r"http://(127\.0\.0\.1|0\.0\.0\.0):\d+", url):
+        raise Problem("unsupported")
+    return dict(protocol=protocol, host=values.get(host, "127.0.0.1" if port else "/dev/ttyACM0"),
+                port=values.get(port, default), http=url.split(":")[-1], local="127.0.0.1" in url,
+                workspace=values.get("DCCEXPRESS_CONTENT_ROOT", str(Path.home() / "dccexpress-workspace")))
+
+
+def configure(values, fields):
+    protocol = fields["protocol"]
+    host, port, _ = PROFILES[protocol]
+    address = fields["host"]
+    http = int(fields["http"])
+    if not 1024 <= http <= 65535 or http == 8080:
+        raise Problem("invalid")
+    if port:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}", address) or not 1 <= int(fields["port"]) <= 65535:
+            raise Problem("invalid")
+        values[port] = str(int(fields["port"]))
+    elif not re.fullmatch(r"/dev/(tty[A-Za-z0-9_-]+|serial/by-id/[A-Za-z0-9_.:-]+)", address):
+        raise Problem("invalid")
+    values[host] = address
+    values["CommandCenter__Protocol"] = "dccex" if protocol in ("tcp", "serial") else protocol
+    if protocol in ("tcp", "serial"):
+        values["DccEx__Transport"] = "Serial" if protocol == "serial" else "Tcp"
+    if protocol == "loconet-serial":
+        values["LocoNet__SerialFeedback"] = "true"
+    bind = "127.0.0.1" if fields["local"] else "0.0.0.0"
+    values["DCCEXPRESS_HTTP_URL"] = f"http://{bind}:{http}"
+    return values
+
+
+def write_config(root, values):
+    values["DCCEXPRESS_WEB_ROOT"] = str(root / "web-ui/dist")
+    values.setdefault("DCCEXPRESS_CONTENT_ROOT", str(Path.home() / "dccexpress-workspace"))
+    workspace = Path(values["DCCEXPRESS_CONTENT_ROOT"])
+    if not workspace.is_absolute():
+        raise Problem("unsupported")
+    workspace.mkdir(exist_ok=True, parents=True)
+    atomic(root / ENV, "".join(f"export {k}={shlex.quote(v)}\n" for k, v in values.items()))
+
+
+def release(ref):
+    match = re.fullmatch(r"(?:https://github\.com/DCCExpress/DCCExpressHub/releases/(?:tag|download)/)?"
+                         r"([\w.-]{1,80})(?:/([\w.-]+\.tar\.gz))?", ref)
+    if not match or match[1] in (".", "..") or not ARCH:
+        raise Problem("invalid")
+    with urllib.request.urlopen(API + "/tags/" + match[1], timeout=20) as response:
+        assets = json.load(response)["assets"]
+    for asset in assets:
+        name = asset["name"]
+        if re.fullmatch(r"DCCExpressHub-[\w.-]+-linux-" + ARCH + r"\.tar\.gz", name):
+            digest = asset.get("digest") or ""
+            if match[2] and match[2] != name:
+                raise Problem("invalid")
+            if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+                raise Problem("checksum")
+            return name, asset["browser_download_url"], digest[7:]
+    raise Problem("unsupported")
+
+
+def unpack(stream, stage, name, digest):
+    if not hmac.compare_digest(hashlib.file_digest(stream, "sha256").hexdigest(), digest):
+        raise Problem("checksum")
+    stream.seek(0)
+    root = stage / name[:-7]
+    with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+        size = 0
+        for item in archive:
+            size += item.size
+            path = Path(item.name)
+            if (not path.parts or path.parts[0] != root.name or ".." in path.parts or
+                    not (item.isfile() or item.isdir()) or size > 1024**3):
+                raise Problem("invalid")
+            archive.extract(item, stage, filter="data")
+    binary = root / BACKEND / "DCCExpressHub.Net"
+    if not binary.is_file() or not (root / "web-ui/dist/index.html").is_file():
+        raise Problem("unsupported")
+    binary.chmod(0o755)
+    return root
+
+
+def stopped():
+    state = ctl("is-active", UNIT, check=False)
+    if state not in ("inactive", "failed", "unknown"):
+        raise Problem("stopFirst")
+
+
+def install(ref, fields):
+    stopped()
+    name, url, digest = release(ref)
+    with tempfile.TemporaryDirectory(dir=BASE) as tmp, tempfile.TemporaryFile(dir=BASE) as stream:
+        with urllib.request.urlopen(url, timeout=60) as source:
+            while chunk := source.read(1024 * 1024):
+                if stream.tell() + len(chunk) > 512 * 1024**2:
+                    raise Problem("invalid")
+                stream.write(chunk)
+        stream.seek(0)
+        new = unpack(stream, Path(tmp), name, digest)
+        stopped()
+        old = folder()
+        values = configure(read_config(old), fields)
+        dest = BASE / "versions" / new.name
+        dest.parent.mkdir(exist_ok=True)
+        if dest.exists():
+            raise Problem("exists")
+        new.rename(dest)
+        try:
+            write_config(dest, values)
+            previous = UNIT_FILE.read_text() if UNIT_FILE.exists() else None
+            pi = ""
+            if previous and re.search(r"^Environment=DCCEXPRESS_PI_SHUTDOWN=(1|true)$", previous, re.M):
+                pi = "Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"
+            atomic(UNIT_FILE, """[Unit]
+Description=DCCExpressHub
+[Service]
+WorkingDirectory=%h/.local/share/dccexpress-manager/versions/""" + dest.name + """
+""" + pi + """ExecStart=/bin/bash -ec 'source desktop/DCCExpressHub.Net/.env.linux; exec ./desktop/DCCExpressHub.Net/DCCExpressHub.Net'
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+""")
+            try:
+                ctl("daemon-reload")
+                if not previous:
+                    ctl("enable", UNIT)
+                if folder() != dest:
+                    raise Problem("unsupported")
+                if previous:
+                    atomic(BASE / "previous.service", previous)
+            except Exception:
+                if previous:
+                    atomic(UNIT_FILE, previous)
+                else:
+                    ctl("disable", UNIT, check=False)
+                    UNIT_FILE.unlink()
+                ctl("daemon-reload")
+                raise
+        except Exception:
+            shutil.rmtree(dest)
+            raise
+
+
+def action(data):
+    cmd = data["action"]
+    root = folder()
+    if cmd == "install":
+        install(data["release"], data["config"])
+        root = folder()
+    elif cmd != "status":
+        if not root:
+            raise Problem("unsupported")
+        if cmd == "rollback":
+            stopped()
+            backup = BASE / "previous.service"
+            current = UNIT_FILE.read_text()
+            atomic(UNIT_FILE, backup.read_text())
+            try:
+                ctl("daemon-reload")
+                root = folder()
+                public(read_config(root))
+                atomic(backup, current)
+            except Exception:
+                atomic(UNIT_FILE, current)
+                ctl("daemon-reload")
+                raise
+        elif cmd in ("save", "apply"):
+            write_config(root, configure(read_config(root), data["config"]))
+            if cmd == "apply":
+                ctl("restart", UNIT)
+        elif cmd in ("start", "stop", "restart", "enable", "disable"):
+            ctl(cmd, UNIT)
+        else:
+            raise Problem("invalid")
+    return dict(version=root.name if root else "", arch=ARCH, config=public(read_config(root)),
+                previous=bool(root and (BASE / "previous.service").exists()),
+                running=ctl("is-active", UNIT, check=False) == "active",
+                enabled=ctl("is-enabled", UNIT, check=False) == "enabled")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, status, payload, mime="application/json"):
+        if not isinstance(payload, bytes):
+            payload = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        files = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript"),
+                 "/app.css": ("app.css", "text/css")}
+        path = self.path.partition("?")[0]
+        if path not in files:
+            return self.reply(404, {})
+        name, mime = files[path]
+        self.reply(200, (BASE / name).read_bytes(), mime)
+
+    def do_POST(self):
+        if self.path != "/api" or not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
+                                                          b"Bearer " + self.server.token):
+            return self.reply(401, {"error": "login"})
+        try:
+            length = int(self.headers["Content-Length"])
+            if not 0 < length < 8192:
+                raise Problem("invalid")
+            data = json.loads(self.rfile.read(length))
+            with LOCK:
+                result = action(data)
+        except Problem as exc:
+            return self.reply(400, {"error": str(exc)})
+        except (ValueError, KeyError, TypeError):
+            return self.reply(400, {"error": "invalid"})
+        except Exception:
+            traceback.print_exc()
+            return self.reply(500, {"error": "failed"})
+        self.reply(200, result)
+
+
+if __name__ == "__main__":
+    if os.getuid() == 0:
+        sys.exit("Run as the Hub user")
+    os.umask(0o077)
+    server = ThreadingHTTPServer(("0.0.0.0", 8080), Handler)
+    server.token = (BASE / "token").read_bytes().strip()
+    if len(server.token) < 24:
+        sys.exit("Missing access key")
+    server.serve_forever()

@@ -1,0 +1,425 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Container,
+  Group,
+  MantineProvider,
+  PasswordInput,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import "@mantine/core/styles.css";
+import i18n from "i18next";
+import { initReactI18next, useTranslation } from "react-i18next";
+import { version } from "../package.json";
+
+const messages = {
+  key: [
+    "Access key from installer",
+    "Zugangsschlüssel vom Installer",
+    "Telepítéskor kapott kulcs",
+  ],
+  login: ["Sign in", "Anmelden", "Belépés"],
+  logout: ["Sign out", "Abmelden", "Kilépés"],
+  start: ["Start", "Starten", "Indítás"],
+  stop: ["Stop", "Stoppen", "Leállítás"],
+  restart: ["Restart", "Neustart", "Újraindítás"],
+  refresh: ["Refresh", "Aktualisieren", "Frissítés"],
+  enabled: ["Start at boot", "Beim Booten starten", "Indulás bekapcsoláskor"],
+  running: ["Running", "Läuft", "Fut"],
+  stopped: ["Stopped", "Gestoppt", "Áll"],
+  missing: [
+    "No Hub installed",
+    "Kein Hub installiert",
+    "Még nincs telepített Hub",
+  ],
+  config: ["Hub settings", "Hub-Einstellungen", "Hub beállításai"],
+  station: ["Command station", "Zentrale", "Parancsközpont"],
+  host: [
+    "Host or IP address",
+    "Hostname oder IP-Adresse",
+    "Gépnév vagy IP-cím",
+  ],
+  serial: ["Serial device", "Serielles Gerät", "Soros eszköz"],
+  port: ["Port", "Port", "Port"],
+  http: ["Hub HTTP port", "Hub HTTP-Port", "Hub HTTP-port"],
+  local: ["Local access only", "Nur lokaler Zugriff", "Csak helyi elérés"],
+  save: ["Save", "Speichern", "Mentés"],
+  apply: [
+    "Save and restart",
+    "Speichern und neu starten",
+    "Mentés és újraindítás",
+  ],
+  release: [
+    "Release tag or DCCExpressHub GitHub URL",
+    "Release-Tag oder DCCExpressHub-GitHub-URL",
+    "Verziócímke vagy DCCExpressHub GitHub-link",
+  ],
+  install: [
+    "Install with these settings",
+    "Mit diesen Einstellungen installieren",
+    "Telepítés ezekkel a beállításokkal",
+  ],
+  stopFirst: [
+    "Stop all trains and switch track power off before stopping or restarting the Hub. Install only while stopped.",
+    "Vor Stopp oder Neustart alle Züge anhalten und Gleisstrom abschalten. Installation nur bei gestopptem Hub.",
+    "Leállítás vagy újraindítás előtt állíts le minden vonatot és kapcsold le a sínáramot. Telepítéshez állítsd le a Hubot is.",
+  ],
+  confirm: [
+    "Trains stopped and track power off",
+    "Züge stehen und Gleisstrom ist aus",
+    "A vonatok állnak és a sínáram ki van kapcsolva",
+  ],
+  done: ["Done", "Fertig", "Kész"],
+  invalid: [
+    "Check the fields and release.",
+    "Eingaben und Release prüfen.",
+    "Ellenőrizd a mezőket és a verziót.",
+  ],
+  failed: [
+    "Operation failed. Check the Manager journal.",
+    "Fehler. Manager-Protokoll prüfen.",
+    "Sikertelen művelet. Nézd meg a Manager naplóját.",
+  ],
+  unsupported: [
+    "Unsupported installation or package",
+    "Installation oder Paket nicht unterstützt",
+    "Nem támogatott telepítés vagy csomag",
+  ],
+  exists: [
+    "Version already downloaded",
+    "Version bereits heruntergeladen",
+    "A verzió már le van töltve",
+  ],
+  checksum: [
+    "Missing or incorrect SHA-256",
+    "SHA-256 fehlt oder stimmt nicht",
+    "Hiányzó vagy hibás SHA-256",
+  ],
+  open: ["Open Hub", "Hub öffnen", "Hub megnyitása"],
+  rollback: [
+    "Restore previous installation",
+    "Vorherige Installation wiederherstellen",
+    "Előző telepítés visszaállítása",
+  ],
+};
+const languages = ["en", "de", "hu"];
+const preferred =
+  new URLSearchParams(location.search).get("lang") ||
+  localStorage.getItem("lang") ||
+  navigator.language.split("-")[0] ||
+  "en";
+void i18n.use(initReactI18next).init({
+  lng: languages.includes(preferred) ? preferred : "en",
+  fallbackLng: "en",
+  resources: {},
+  interpolation: { escapeValue: false },
+});
+document.documentElement.lang = i18n.language;
+i18n.on("languageChanged", (lang) => {
+  document.documentElement.lang = lang;
+});
+languages.forEach((lang, i) =>
+  i18n.addResourceBundle(
+    lang,
+    "manager",
+    Object.fromEntries(Object.entries(messages).map(([k, v]) => [k, v[i]])),
+  ),
+);
+type Config = {
+  protocol: string;
+  host: string;
+  port: string;
+  http: string;
+  local: boolean;
+  workspace: string;
+};
+type Status = {
+  config: Config;
+  running: boolean;
+  enabled: boolean;
+  version: string;
+  arch: string;
+  previous: boolean;
+};
+const protocols = [
+  ["tcp", "DCC-EX TCP", "2560"],
+  ["serial", "DCC-EX Serial", ""],
+  ["z21", "Z21", "21105"],
+  ["loconet", "LocoNet TCP", "1234"],
+  ["loconet-serial", "LocoNet Serial", ""],
+] as const;
+
+function Manager() {
+  const { t } = useTranslation("manager");
+  const [key, setKey] = useState(sessionStorage.getItem("managerKey") || "");
+  const [state, setState] = useState<Status>();
+  const [release, setRelease] = useState("");
+  const [confirmed, confirm] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  async function run(action: string) {
+    if (busy) return;
+    setBusy(action);
+    setError("");
+    setDone(false);
+    try {
+      const response = await fetch("/api", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + key.trim(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action,
+          release: release.trim(),
+          config: state?.config,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 401) {
+          sessionStorage.removeItem("managerKey");
+          setState(undefined);
+        }
+        setError(result.error === "login" ? "key" : result.error || "failed");
+        return;
+      }
+      sessionStorage.setItem("managerKey", key.trim());
+      setState(result);
+      confirm(false);
+      setDone(action !== "status");
+    } catch {
+      setError("failed");
+    } finally {
+      setBusy("");
+    }
+  }
+  useEffect(() => {
+    if (key) void run("status");
+  }, []);
+  const c = state?.config;
+  const edit = (change: Partial<Config>) => {
+    if (state) {
+      setDone(false);
+      setState({ ...state, config: { ...state.config, ...change } });
+    }
+  };
+  const serial = c?.protocol.endsWith("serial");
+  const button = (action: string, disabled = false, color = "blue") => (
+    <Button
+      color={color}
+      loading={busy === action}
+      disabled={disabled || !!busy}
+      onClick={() => void run(action)}
+    >
+      {t(action === "status" ? (state ? "refresh" : "login") : action)}
+    </Button>
+  );
+  return (
+    <Container size={840} py="xl">
+      <Stack>
+        <Group justify="space-between">
+          <Group gap="xs">
+            <Title order={2}>DCCExpress Hub Manager</Title>
+            <Badge variant="light">{version}</Badge>
+          </Group>
+          <Group>
+            <Select
+              w={110}
+              aria-label="Language / Sprache / Nyelv"
+              value={i18n.language}
+              allowDeselect={false}
+              data={[
+                { value: "hu", label: "Magyar" },
+                { value: "en", label: "English" },
+                { value: "de", label: "Deutsch" },
+              ]}
+              onChange={(lang) => {
+                if (lang) {
+                  localStorage.setItem("lang", lang);
+                  void i18n.changeLanguage(lang);
+                }
+              }}
+            />
+            {state && (
+              <Button
+                variant="subtle"
+                disabled={!!busy}
+                onClick={() => {
+                  sessionStorage.removeItem("managerKey");
+                  location.reload();
+                }}
+              >
+                {t("logout")}
+              </Button>
+            )}
+          </Group>
+        </Group>
+        {error && <Alert color="red">{t(error)}</Alert>}
+        {done && <Alert color="teal">{t("done")}</Alert>}
+        {!state || !c ? (
+          <Card withBorder>
+            <Stack>
+              <PasswordInput
+                label={t("key")}
+                value={key}
+                onChange={(e) => setKey(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void run("status");
+                }}
+              />
+              {button("status", !key)}
+            </Stack>
+          </Card>
+        ) : (
+          <fieldset
+            disabled={!!busy}
+            style={{ padding: 0, border: 0, minWidth: 0, margin: 0 }}
+          >
+            <Stack>
+              <Card withBorder>
+                <Stack>
+                  <Group justify="space-between">
+                    <Text fw={700}>{state.version || t("missing")}</Text>
+                    <Badge color={state.running ? "teal" : "gray"}>
+                      {state.arch} · {t(state.running ? "running" : "stopped")}
+                    </Badge>
+                  </Group>
+                  <Text
+                    size="sm"
+                    c="dimmed"
+                    style={{ overflowWrap: "anywhere" }}
+                  >
+                    {c.workspace}
+                  </Text>
+                  <Text size="sm" c="orange">
+                    {t("stopFirst")}
+                  </Text>
+                  {state.version && (
+                    <>
+                      <Switch
+                        checked={confirmed}
+                        label={t("confirm")}
+                        onChange={(e) => confirm(e.currentTarget.checked)}
+                      />
+                      <Group>
+                        {button("start", state.running, "teal")}
+                        {button("stop", !state.running || !confirmed, "red")}
+                        {button("restart", !confirmed, "orange")}
+                        {button("status")}
+                        {state.running && !c.local && (
+                          <Button
+                            component="a"
+                            variant="light"
+                            href={
+                              "http://" + location.hostname + ":" + c.http + "/"
+                            }
+                          >
+                            {t("open")}
+                          </Button>
+                        )}
+                      </Group>
+                      <Switch
+                        label={t("enabled")}
+                        checked={state.enabled}
+                        onChange={() =>
+                          void run(state.enabled ? "disable" : "enable")
+                        }
+                      />
+                    </>
+                  )}
+                </Stack>
+              </Card>
+              <Card withBorder>
+                <Stack>
+                  <Title order={4}>{t("config")}</Title>
+                  <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                    <Select
+                      label={t("station")}
+                      data={protocols.map(([value, label]) => ({
+                        value,
+                        label,
+                      }))}
+                      value={c.protocol}
+                      allowDeselect={false}
+                      onChange={(value) => {
+                        const p = protocols.find((row) => row[0] === value);
+                        if (p)
+                          edit({
+                            protocol: p[0],
+                            port: p[2],
+                            host: p[2] ? "127.0.0.1" : "/dev/ttyACM0",
+                          });
+                      }}
+                    />
+                    <TextInput
+                      label={t(serial ? "serial" : "host")}
+                      value={c.host}
+                      onChange={(e) => edit({ host: e.currentTarget.value })}
+                    />
+                    {!serial && (
+                      <TextInput
+                        type="number"
+                        label={t("port")}
+                        value={c.port}
+                        onChange={(e) => edit({ port: e.currentTarget.value })}
+                      />
+                    )}
+                    <TextInput
+                      type="number"
+                      label={t("http")}
+                      value={c.http}
+                      onChange={(e) => edit({ http: e.currentTarget.value })}
+                    />
+                  </SimpleGrid>
+                  <Switch
+                    label={t("local")}
+                    checked={c.local}
+                    onChange={(e) => edit({ local: e.currentTarget.checked })}
+                  />
+                  {state.version && (
+                    <Group>
+                      {button("save")}
+                      {button("apply", !confirmed, "orange")}
+                    </Group>
+                  )}
+                </Stack>
+              </Card>
+              <Card withBorder>
+                <Stack>
+                  <TextInput
+                    label={t("release")}
+                    placeholder={version.replace(/^.*-alpha\./, "alpha")}
+                    value={release}
+                    onChange={(e) => setRelease(e.currentTarget.value)}
+                  />
+                  <Group>
+                    {button("install", state.running || !release.trim())}
+                    {state.previous &&
+                      button("rollback", state.running, "orange")}
+                  </Group>
+                </Stack>
+              </Card>
+            </Stack>
+          </fieldset>
+        )}
+      </Stack>
+    </Container>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <MantineProvider defaultColorScheme="dark">
+    <Manager />
+  </MantineProvider>,
+);

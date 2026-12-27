@@ -1,0 +1,7 @@
+/tools/start-hub.sh text eol=lf
+/run-linux-config.sh text eol=lf
+/run-linux.sh text eol=lf
+/tools/tests/linux-service.sh text eol=lf
+/install-manager.sh text eol=lf
+/hub-manager/*.sh text eol=lf
+/hub-manager/*.py text eol=lf
