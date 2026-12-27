@@ -2148,6 +2148,13 @@ public sealed class TrainTrackingRuntime
             state.Confidence,
             state.UpdatedAt);
 
+    public bool IsCertainAt(int address, int blockId)
+    {
+        lock (_gate)
+            return _enabled && _ready && _tracking.TryGetValue(address, out var train) &&
+                train.Confidence == "certain" && train.CurrentBlockId == blockId;
+    }
+
     public TrainTrackingSnapshot Snapshot()
     {
         lock (_gate)

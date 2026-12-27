@@ -141,6 +141,7 @@ export type LocoPrecisionBrakingProfile = {
     actualDistanceMm: number;
     measuredAt: string;
     commandedRampSeconds?: number | null;
+    verifiedCoastMmS?: number | null;
   }>;
 };
 

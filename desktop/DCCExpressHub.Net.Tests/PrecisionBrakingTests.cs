@@ -5,6 +5,13 @@ static class PrecisionBrakingTests
 {
     public static void Run()
     {
+        TestDelayedStopCorrection();
+        if (TrialSpeed(720, 18) != 40 || TrialSpeed(720, 20) != 36 ||
+            TrialSpeed(720, null) != 0 || TrialSpeed(720, 0.05) != 0 ||
+            TrialSpeed(720, 600) != 0 || TrialSpeed(0, 18) != 0 ||
+            TrialSpeed(double.NaN, 18) != 0 ||
+            PlanHold([], 60, "reverse", TrialSpeed(720, null), 380) != new HoldPlan(0, "missing_input"))
+            throw new Exception("Each trial leg needs a fresh, valid sensor measurement");
         var samples = new List<Trial>();
         void Check(double seconds, string reason, string direction = "forward",
             double speed = 200, double target = 900, int step = 20)
@@ -84,13 +91,65 @@ static class PrecisionBrakingTests
         samples.Add(first with { ApproachMillimetersPerSecond = double.Epsilon });
         Check(0, "invalid_duration", speed: double.Epsilon);
 
-        CalibrationResultRow[] rows = [new(20, "outbound", 5000, 200),
-            new(20, "return", 5500, 180), new(30, "outbound", 4000, 250)];
-        if (ReadSpeeds("reverse", rows, 20) != new CalibratedSpeeds(180, 200) ||
-            ReadSpeeds("forward", rows, 20) != new CalibratedSpeeds(200, 180) ||
-            ReadSpeeds("forward", rows, 30) != null || ReadSpeeds(null, rows, 20) != null ||
-            ReadSpeeds("forward", [..rows, rows[0]], 20) != null)
-            throw new Exception("Speed calibration must resolve both directions at this step");
         Console.WriteLine("Precision braking prediction and verification: PASS");
+    }
+
+    static void TestDelayedStopCorrection()
+    {
+        const double speed = 39.81;
+        var samples = new List<Trial>();
+        Trial Stop(double front, double hold) => new(60, "reverse", speed, 380, front,
+            DateTimeOffset.UnixEpoch.AddMinutes(samples.Count), hold);
+        HoldPlan Next(bool supervised = true, double approach = speed) =>
+            PlanHold(samples, 60, "reverse", approach, 380, 400, 20, supervised);
+
+        var baseline = Stop(70, 0) with { ApproachMillimetersPerSecond = 38.02 };
+        samples.Add(baseline);
+        var initial = Next().Seconds;
+        if (Math.Abs(initial - 7.787) > .001) throw new Exception("Unexpected initial delay");
+        var observation = Stop(306, initial);
+        if (AssessMeasurement([], observation) != null ||
+            AssessMeasurement([baseline with { Direction = "forward" }], observation) != null ||
+            AssessMeasurement([baseline with { DccStep = 50 }], observation) != null ||
+            AssessMeasurement([baseline with { TargetDistanceMm = 390 }], observation) != null ||
+            AssessMeasurement([baseline with { ApproachMillimetersPerSecond = 32 }], observation) != null ||
+            AssessMeasurement(samples, Stop(74, initial)) != null ||
+            AssessMeasurement(samples, Stop(230, initial)) != null)
+            throw new Exception("Incompatible measurements must not allow a longer brake delay");
+        var checkedStop = AssessMeasurement(samples, observation)
+            ?? throw new Exception("Lost the measured progress after the delayed stop");
+        samples.Add(checkedStop);
+        samples.Add(Stop(370, 3.768) with { Direction = "forward" });
+        var hold = Next();
+        if (!NeedsVerification(samples) || Next(false).Reason != "inconsistent" ||
+            Next(approach: 43).Reason != "speed_changed" ||
+            PlanHold(samples, 60, "reverse", speed, 380, 399, 20, true).Reason != "invalid_geometry" ||
+            hold.Reason != "verifying" || Math.Abs(hold.Seconds - (initial + 74 / speed)) > 1e-8 ||
+            Learn(samples).Single(x => x.Direction == "reverse").NextHold != hold)
+            throw new Exception("Correction must be supervised, visible in the preview and direction-specific");
+        if (AssessMeasurement(samples, Stop(292, hold.Seconds)) != null ||
+            AssessMeasurement(samples, Stop(391, hold.Seconds)) != null)
+            throw new Exception("Do not trust inconsistent successive measurements");
+
+        // Simulate a constant local coasting rate different from the approach.
+        var local = (306 - 70) / initial;
+        for (var i = 0; i < 3 && NeedsVerification(samples); i++)
+        {
+            hold = Next();
+            if (hold.Seconds <= initial || hold.Reason != "verifying")
+                throw new Exception("Correction reverted to the immediate-stop baseline");
+            samples.Add(AssessMeasurement(samples, Stop(70 + hold.Seconds * local, hold.Seconds))
+                ?? throw new Exception("Consistent verification rejected"));
+        }
+        if (NeedsVerification(samples) || samples[^1].VerifiedCoastMmS is not double verified ||
+            Math.Abs(local - verified) > 1e-8 || Math.Abs(samples[^1].ActualDistanceMm - 380) > 10 ||
+            Math.Abs(Next(false).Seconds * verified + 70 - 380) > 1e-8)
+            throw new Exception("Verified stop did not converge");
+        var json = System.Text.Json.JsonSerializer.Serialize(samples);
+        var saved = System.Text.Json.JsonSerializer.Deserialize<Trial[]>(json)!;
+        if (saved.Any(t => t.VerificationPending) || saved[^1].CoastMmS != verified ||
+            PlanHold(saved, 60, "reverse", speed, 380) != Next(false) ||
+            PlanHold([baseline, observation], 60, "reverse", speed, 380).Reason != "inconsistent")
+            throw new Exception("Saved verification or legacy profile behavior changed");
     }
 }

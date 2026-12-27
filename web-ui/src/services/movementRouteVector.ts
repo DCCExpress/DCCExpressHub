@@ -75,6 +75,8 @@ export type MovementRouteVectorRouteEntry =
     "nodes"
   > &
   MovementRouteVectorInput & {
+    variantId?: string;
+    referenceOnly?: boolean;
     fromBlockId: number;
     toBlockId: number;
   };
@@ -573,6 +575,7 @@ export function resolveMovementRouteVectorEntry(
   const candidates =
     routeTable.filter(
       route =>
+        (routeRef.variantId ? route.variantId === routeRef.variantId : !route.referenceOnly) &&
         positiveInteger(
           route.fromBlockId
         ) ===

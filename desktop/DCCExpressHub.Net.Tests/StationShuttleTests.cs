@@ -1,0 +1,562 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Text.Json;
+using DCCExpressHub.Net.CommandCenter;
+using DCCExpressHub.Net.Web;
+using Microsoft.Extensions.Logging.Abstractions;
+using static DCCExpressHub.Net.Web.SequentialMovementRuntime;
+
+internal static class StationShuttleTests
+{
+    static void Check(bool success, string reason)
+    {
+        if (!success) throw new Exception("Station shuttle: " + reason);
+    }
+
+    sealed class PlatformDraw : Random
+    {
+        public readonly ConcurrentQueue<int> Counts = new();
+        public override int Next(int maxValue)
+        {
+            Counts.Enqueue(maxValue);
+            return maxValue - 1;
+        }
+    }
+
+    public static async Task Run()
+    {
+        foreach (var mode in new[] { "fifo", "viaQueue", "independent", "cancelFirst" })
+            await Scenario(mode);
+        Console.WriteLine("Station departures: oldest ready first, repeat, VIA, separate routes and cancellation PASS");
+        foreach (var mode in new[] { "sectionWait", "sectionFinish", "sectionStop", "viaRandom", "viaAuto", "viaBusy", "viaDivert", "randomPlatforms", "autoPlatforms", "randomBlocked", "dwell", "dwellStop", "dwellFinish", "dwellInvalid", "via", "reverseVia", "legacy", "once", "repeat", "last", "finish", "stop", "abort", "lost", "home", "movingLast", "movingStop" })
+            await Scenario(mode);
+        Console.WriteLine("Station shuttles: alternative platforms, occupancy, repeat, flags, stop, abort and tracking PASS");
+    }
+
+    static async Task Scenario(string mode)
+    {
+        using var temp = new TempLayout();
+        var env = new AppPaths(temp.Root);
+        var legacy = mode == "legacy";
+        var dwell = mode.StartsWith("dwell", StringComparison.Ordinal);
+        var platforms = mode is "randomPlatforms" or "autoPlatforms";
+        var sections = mode.StartsWith("section", StringComparison.Ordinal);
+        var viaTracks = sections || mode is "viaRandom" or "viaAuto" or "viaBusy" or "viaDivert";
+        var repeat = !viaTracks && !dwell && !legacy && !platforms && mode is not ("once" or "randomBlocked");
+        string[] names = viaTracks ? ["A1", "C1", "B1", "C2", "D1", "D2", "F1", "X1"] : ["A1", "A2", "B1", "B2"];
+        if (mode == "viaQueue") names[3] = "C1";
+        var elements = names.SelectMany((name, i) => new object[] {
+            new { id = i + 1, name, type = "trackblock", stationId = dwell && i == 1 ? "C" : name[..1], sensorAddress = 11 + i, length = 600 },
+            new { id = 11 + i, type = "tracksensor", address = 11 + i }
+        });
+        MovementPageModel Page(int from, int to) => new() {
+            ExpectedLocoAddress = 7, RouteRef = new() {
+                FromBlockId = from, ToBlockId = to, Direction = from <= 2 ? "forward" : "reverse",
+                VariantId = $"{from}-{to}"
+            }
+        };
+        var plan = new StationShuttle("route", "Express", "A", "B", 1,
+            [Page(1,3), Page(1,4), Page(2,3), Page(2,4)],
+            [Page(3,1), Page(3,2), Page(4,1), Page(4,2)], repeat,
+            new() { WaitMode = "fixed", WaitSeconds = mode == "home" ? 30 : 0 },
+            new() { WaitMode = "random", MinSeconds = 1, MaxSeconds = 1 }, "seven");
+        // Launch from either end. A→B requires block 2, B→A requires block 4. Both departure paths are held by occupied blocks.
+        var split = dwell || mode is "via" or "reverseVia";
+        var reversed = legacy || mode == "reverseVia";
+        if (split)
+        {
+            var outward = Page(1,3);
+            var inward = Page(3,1);
+            outward.RouteRef!.ViaBlockIds = [2];
+            inward.RouteRef!.ViaBlockIds = [4];
+            plan = plan with { Outbound = [outward], Inbound = [inward] };
+        }
+        if (platforms)
+        {
+            // B1 has two paths and B2 only one. A longer path is listed first.
+            var longer = Page(1,3);
+            longer.RouteRef!.VariantId = "1-2-3";
+            longer.RouteRef.ViaBlockIds = [2];
+            plan = plan with { Outbound = [longer, ..plan.Outbound] };
+        }
+        if (viaTracks)
+        {
+            // Fixed F1, then stations C and D. C1 cannot reach D2, and
+            // C2→D2 has two paths. The longer path comes first in the file.
+            int[][] paths = [[7,4,8,6], [7,2,5], [7,4,5], [7,4,6]];
+            MovementPageModel Via(int[] ids, bool back)
+            {
+                var page = back ? Page(3,1) : Page(1,3);
+                page.RouteRef!.ViaBlockIds = back ? ids.Reverse().ToArray() : ids;
+                page.RouteRef.VariantId += "-" + string.Join("-", page.RouteRef.ViaBlockIds);
+                return page;
+            }
+            plan = plan with {
+                Outbound = paths.Select(ids => Via(ids, false)).ToArray(),
+                Inbound = paths.Select(ids => Via(ids, true)).ToArray(),
+                AwayWait = new() { WaitMode = "fixed" }
+            };
+        }
+        if (mode == "viaQueue") plan.Outbound[0].RouteRef!.ViaBlockIds = [4];
+        var table = plan.Outbound.Concat(plan.Inbound).Select(p => {
+            var r = p.RouteRef!;
+            int[] ids = [r.FromBlockId, ..r.ViaBlockIds, r.ToBlockId];
+            var nodes = ids.Select(id => names[id - 1]).ToArray();
+            return new {
+                fromBlockId = r.FromBlockId, toBlockId = r.ToBlockId, variantId = r.VariantId,
+                locoDirection = r.Direction, arrivalDirection = r.Direction, nodes,
+                blockPath = ids.Select((id, nodeIndex) => new { id, nodeIndex, name = names[id - 1] }),
+                edgePath = nodes.Skip(1).Select((to,i) => new { from = nodes[i], to, locoDirection = r.Direction })
+            };
+        });
+        File.WriteAllText(Path.Combine(env.ConfigRootPath, "layout.json"), JsonSerializer.Serialize(new {
+            layers = new[] { new { elements } }, stationRoutes = new[] { new {
+                id = "route", fromStationId = reversed ? "B" : "A", toStationId = reversed ? "A" : "B",
+                via = split ? new[] { new { type = "block", targetId = reversed ? "4" : "2" } } : [],
+                returnVia = split ? new[] { new { type = "block", targetId = reversed ? "2" : "4" } } : [],
+                repeat, locoId = "seven"
+            } },
+            routeTopology = new { graph = new { ready = true, nodes = names.Select(name => new { name }) }, routeTable = table }
+        }));
+        if (viaTracks)
+        {
+            var file = Path.Combine(env.ConfigRootPath, "layout.json");
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            var route = root["stationRoutes"]![0]!.AsObject();
+            route["platformSelection"] = mode == "viaAuto" ? "auto" : "random";
+            route["via"] = JsonSerializer.SerializeToNode(new object[] {
+                new { type = "block", targetId = "7", wait = new { waitMode = "fixed", waitSeconds = mode is "viaDivert" or "sectionWait" ? 1 : 0 } },
+                new { type = "station", targetId = "C", wait = new { waitMode = "fixed", waitSeconds = 0 } },
+                new { type = "station", targetId = "D" }
+            });
+            route.Remove("returnVia"); // mirrored
+            File.WriteAllText(file, root.ToJsonString());
+        }
+        if (platforms || mode == "randomBlocked")
+        {
+            var file = Path.Combine(env.ConfigRootPath, "layout.json");
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            root["stationRoutes"]![0]!["platformSelection"] = mode == "autoPlatforms" ? "auto" : "random";
+            File.WriteAllText(file, root.ToJsonString());
+        }
+        if (dwell)
+        {
+            var file = Path.Combine(env.ConfigRootPath, "layout.json");
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            var route = root["stationRoutes"]![0]!;
+            var via = route["via"]![0]!;
+            via["type"] = "station";
+            via["targetId"] = "C";
+            via["wait"] = JsonSerializer.SerializeToNode(new { waitMode = "fixed", waitSeconds = mode == "dwell" ? 1 : 30 });
+            route["returnVia"]![0]!["wait"] = JsonSerializer.SerializeToNode(new {
+                waitMode = "random", minSeconds = 1, maxSeconds = mode == "dwellInvalid" ? 0 : 1
+            });
+            File.WriteAllText(file, root.ToJsonString());
+        }
+        if (legacy)
+        {
+            // An older one-way template allowed starts only at B. The tracked
+            // locomotive at A must now make a complete A→B→A trip.
+            var file = Path.Combine(env.ConfigRootPath, "layout.json");
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            var route = root["stationRoutes"]![0]!;
+            route["allowReverse"] = false;
+            route["shuttle"] = false;
+            File.WriteAllText(file, root.ToJsonString());
+        }
+        File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"), """[{"id":"seven","address":7,"cruisingSpeed":24,"maxSpeed":30}]""");
+        var state = new HubState { TrackPower = true };
+        var layout = new LayoutRuntime(env, state);
+        Check(layout.SaveDetectionMode("occupancy"), "occupancy");
+        var cc = DispatchProxy.Create<ICommandCenter,TestStation>();
+        var switches = new SwitchManManager();
+        var dispatcher = new DispatcherRuntime(layout, cc, switches, NullLogger<DispatcherRuntime>.Instance);
+        var events = new TrainEventRuntime(env, NullLogger<TrainEventRuntime>.Instance);
+        var movement = new MovementRuntime(layout, dispatcher, switches, new(env), events, cc, state,
+            env, new(), new(), NullLogger<MovementRuntime>.Instance);
+        var tracking = new TrainTrackingRuntime(env, layout, state, cc, movement, NullLogger<TrainTrackingRuntime>.Instance);
+        tracking.SetEnabled(true);
+        var draw = new PlatformDraw();
+        var runtime = new SequentialMovementRuntime(movement, layout, state, env,
+            NullLogger<SequentialMovementRuntime>.Instance, draw);
+        var driver = new TrainDriverRuntime(movement, runtime);
+        layout.SetBlock(1, "", 7);
+        if (mode is "fifo" or "viaQueue" or "independent" or "cancelFirst")
+        {
+            // #18 queues first for B1. #7 is listed first in the layout and
+            // requests service just after B1 opens, between #18's retries.
+            var file = Path.Combine(env.ConfigRootPath, "layout.json");
+            var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            var routes = root["stationRoutes"]!.AsArray();
+            var second = routes[0]!.DeepClone();
+            second["id"] = "older";
+            second["locoId"] = "eighteen";
+            routes.Add(second);
+            if (mode == "viaQueue")
+                routes[0]!["via"] = JsonSerializer.SerializeToNode(new[] {
+                    new { type = "block", targetId = "4", wait = new { waitMode = "fixed", waitSeconds = 0 } }
+                });
+            File.WriteAllText(file, root.ToJsonString());
+            File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"),
+                """[{"id":"seven","address":7,"cruisingSpeed":24},{"id":"eighteen","address":18,"cruisingSpeed":24}]""");
+            layout.SetBlock(2, "", 18);
+            layout.SetBlock(3, "", 9);
+            for (ushort sensor = 11; sensor <= 14; sensor++) layout.SetSensor(sensor, sensor <= 12);
+            var first = plan with { RouteId = "older", StartBlockId = 2, LocoId = "eighteen",
+                Outbound = [Page(2,3)], Inbound = [Page(3,2)], AwayWait = new() { WaitMode = "fixed" } };
+            foreach (var page in first.Outbound.Concat(first.Inbound)) page.ExpectedLocoAddress = 18;
+            var next = plan with { Outbound = mode == "independent" ? [Page(1,3), Page(1,4)] : [plan.Outbound[0]],
+                Inbound = mode == "independent" ? [Page(3,1), Page(4,1)] : [Page(3,1)],
+                AwayWait = new() { WaitMode = "fixed" } };
+            var departures = new ConcurrentQueue<int>();
+            var targets = new ConcurrentQueue<int>();
+            movement.MotionStarted += (id, _) => {
+                var child = movement.GetState(id);
+                var source = child.CurrentBlockId!.Value;
+                var to = child.TargetBlockId!.Value;
+                var via = mode == "viaQueue" && to == 4;
+                if (to >= 3 && !via)
+                {
+                    targets.Enqueue(to);
+                    departures.Enqueue(child.LocoAddress!.Value);
+                }
+                if (!via && (mode != "fifo" || departures.Count >= 4)) return;
+                layout.SetSensor((ushort)(10 + to), true);
+                layout.SetSensor((ushort)(10 + source), false);
+            };
+            var queued = runtime.StartStationShuttle("z", first, tracking.IsCertainAt);
+            Check(queued.Ok, mode + " first " + queued.Error);
+            await Task.Delay(150);
+            Check(departures.IsEmpty, "departed to an occupied track");
+            if (mode == "cancelFirst") Check(runtime.Stop("z", false), "cancel oldest");
+            if (mode is "fifo" or "cancelFirst") layout.SetBlock(3, "", 0);
+            var later = runtime.StartStationShuttle("a", next, tracking.IsCertainAt);
+            Check(later.Ok, mode + " second " + later.Error);
+            if (mode == "viaQueue")
+            {
+                // #7 can reach C1 while B1 is busy. Its faster VIA polling
+                // must not take B1 from #18 once both are able to leave.
+                bool AtVia() => runtime.Snapshot().Any(x => x.CurrentBlockId == 4 && x.Status == "waiting");
+                for (var i = 0; i < 300 && !AtVia(); i++) await Task.Delay(10);
+                Check(AtVia() && departures.IsEmpty, "missing wait at C1");
+                layout.SetBlock(3, "", 0);
+            }
+            int[] expectedOrder = mode == "fifo" ? [18, 7, 18, 7] : mode == "viaQueue" ? [18] : [7];
+            var timeout = Environment.TickCount64 + 12000;
+            while (departures.Count < expectedOrder.Length && Environment.TickCount64 < timeout)
+                await Task.Delay(20);
+            runtime.Stop("a", false);
+            runtime.Stop("z", false);
+            for (var i = 0; i < 300 && (movement.IsLocoManaged(7) || movement.IsLocoManaged(18)); i++)
+                await Task.Delay(10);
+            Check(departures.SequenceEqual(expectedOrder), mode + " order " + string.Join(",", departures) +
+                " " + string.Join(" / ", runtime.Snapshot().Select(s => s.Error ?? s.Info)));
+            Check(targets.All(id => id == (mode == "independent" ? 4 : 3)), mode + " wrong platform");
+            Check(!movement.IsLocoManaged(7) && !movement.IsLocoManaged(18), mode + " still managed");
+            return;
+        }
+        if (viaTracks)
+        {
+            layout.SetSensor(11, true);
+            if (mode == "viaBusy") layout.SetBlock(4, "", 8);
+            for (ushort sensor = 12; sensor <= 18; sensor++)
+                layout.SetSensor(sensor, mode == "viaBusy" && sensor == 14);
+            void Occupy(ushort id)
+            {
+                layout.SetBlock(id, "", (ushort)(10 + id));
+                layout.SetSensor((ushort)(10 + id), true);
+            }
+            async Task Release(ushort id)
+            {
+                layout.SetSensor((ushort)(10 + id), false);
+                for (var i = 0; i < 200 && layout.TryGetSensorState((ushort)(10 + id), out var on) && on; i++)
+                    await Task.Delay(10);
+                layout.SetBlock(id, "", 0);
+            }
+            if (sections)
+            {
+                // Both C tracks and B1 stay busy when the fixed stop F1 opens.
+                Occupy(2);
+                Occupy(4);
+                Occupy(3);
+                if (mode == "sectionWait") Occupy(7);
+            }
+            var waitsAt = new List<int>();
+            var homeBlocked = false;
+            var sawTimer = false;
+            var result = runtime.StartStationShuttle(mode, plan, tracking.IsCertainAt);
+            Check(result.Ok, mode + " " + result.Error);
+            var visits = new List<int>();
+            if (mode == "sectionWait")
+            {
+                await Task.Delay(250);
+                var queued = runtime.Snapshot().Single();
+                Check(queued is { Status: "waiting", CurrentBlockId: 1 } && queued.Info?.Contains("clear route") == true &&
+                    !movement.Snapshot().Any(x => x.Status == "running"), "departure before first stop is free");
+                await Release(7);
+            }
+            var diverted = false;
+            var until = Environment.TickCount64 + 12000;
+            while (movement.IsLocoManaged(7) && Environment.TickCount64 < until)
+            {
+                var child = movement.Snapshot().SingleOrDefault(x => x.Status == "running");
+                if (sections && child != null)
+                {
+                    var parent = runtime.Snapshot().Single();
+                    if (parent.Status == "waiting" && parent.Info?.Contains("waiting 1 s") == true)
+                        sawTimer = true;
+                    if (mode == "sectionWait" && !homeBlocked && visits.Contains(3) && parent.StepIndex == 2)
+                    {
+                        Occupy(1);
+                        homeBlocked = true;
+                    }
+                    // The parent can still show the departure wait at A1 just
+                    // after the child starts. Only count actual VIA stops.
+                    if (parent is { Status: "waiting", CurrentBlockId: int at } &&
+                        child.CurrentBlockId == at && child.Info == parent.Info &&
+                        parent.Info?.Contains("clear route") == true && waitsAt.LastOrDefault() != at)
+                    {
+                        Check(state.Locos[7].Speed == 0 && child.TargetBlockId == null &&
+                            dispatcher.Snapshot().All(lease => lease.LocoAddress != 7), "leased beyond VIA");
+                        Check(driver.IsLocoManaged(7), "lost station ownership during wait");
+                        waitsAt.Add(at);
+                        if (mode == "sectionFinish") Check(runtime.Finish(mode), "finish while blocked");
+                        else if (mode == "sectionStop") Check(driver.StopLocomotive(7), "stop while blocked");
+                        else if (waitsAt.Count == 1)
+                        {
+                            Check(sawTimer && visits.SequenceEqual([7]),
+                                $"skipped dwell at F1 (timer {sawTimer}, visits {string.Join(",", visits)})");
+                            await Release(2);
+                        }
+                        else if (waitsAt.Count == 2)
+                        {
+                            // D1 is free, but it is pass-through and B1 is occupied.
+                            Check(visits.SequenceEqual([7,2]), "left C1 for D1 before B1 became free");
+                            await Release(3);
+                        }
+                        else await Release(1);
+                    }
+                }
+                if (mode == "viaDivert" && !diverted && runtime.Snapshot().Single() is { CurrentBlockId: 7, Status: "waiting" })
+                {
+                    layout.SetBlock(4, "", 8);
+                    layout.SetSensor(14, true); // C2 blocked after departure, B1 still free
+                    diverted = true;
+                }
+                if (child?.TargetBlockId is int target && child.CurrentBlockId is int from &&
+                    state.Locos.TryGetValue(7, out var moving) && moving.Speed > 0 && visits.LastOrDefault() != target)
+                {
+                    visits.Add(target);
+                    layout.SetSensor((ushort)(10 + target), true);
+                    layout.SetSensor((ushort)(10 + from), false);
+                }
+                await Task.Delay(10);
+            }
+            var end = runtime.Snapshot().Single();
+            Check(!movement.IsLocoManaged(7) && end.Status == (mode == "sectionStop" ? "stopped" : "completed"),
+                mode + " " + end + " " + string.Join(",", visits) + " waits " + string.Join(",", waitsAt));
+            if (sections)
+            {
+                Check(waitsAt.SequenceEqual(mode == "sectionWait" ? [7,2,7] : [7]), "wrong blocked stops " + string.Join(",", waitsAt));
+                if (mode != "sectionWait")
+                {
+                    Check(visits.SequenceEqual([7]) && state.Locos[7].Speed == 0, "departed during stop or finish");
+                    return;
+                }
+            }
+            Check(mode != "viaDivert" || diverted, "missing stop at F1");
+            int[] expectedVisits = mode == "viaRandom" ? [7,4,6,3,6,4,7,1] : [7,2,5,3,5,2,7,1];
+            int[] expectedDraws = mode == "viaRandom" ? [2,2,2,2] : [];
+            Check(visits.SequenceEqual(expectedVisits), mode + " visits " + string.Join(",", visits));
+            Check(draw.Counts.SequenceEqual(expectedDraws), mode + " draws " + string.Join(",", draw.Counts));
+            return;
+        }
+        if (!dwell && !platforms)
+        {
+            layout.SetBlock(3, "", 8);
+            layout.SetBlock(4, "", 9);
+        }
+        layout.SetSensor(11, true);
+        layout.SetSensor(12, false);
+        layout.SetSensor(13, !dwell && !platforms);
+        layout.SetSensor(14, !dwell && !platforms);
+        if (dwell)
+        {
+            var result = runtime.StartStationShuttle("dwell", plan, tracking.IsCertainAt);
+            if (mode == "dwellInvalid")
+            {
+                Check(!result.Ok && result.Error == "station_shuttle_invalid", "invalid return wait accepted");
+                return;
+            }
+            Check(result.Ok, mode + " " + result.Error);
+            var visits = new List<int>();
+            var waits = new List<int>();
+            var until = Environment.TickCount64 + 12000;
+            var leftAt = 0L;
+            while (movement.IsLocoManaged(7) && Environment.TickCount64 < until)
+            {
+                var parent = runtime.Snapshot().Single();
+                var child = movement.Snapshot().SingleOrDefault(x => x.Status == "running");
+                if (parent.Status == "waiting" && parent.CurrentBlockId is 2 or 4 &&
+                    !waits.Contains(parent.CurrentBlockId.Value))
+                {
+                    Check(state.Locos[7].Speed == 0 && child?.TargetBlockId == null, "VIA departure prepared too soon");
+                    Check(parent.Info!.Contains("waiting") && driver.IsLocoManaged(7), "missing dwell ownership");
+                    waits.Add(parent.CurrentBlockId.Value);
+                    if (mode == "dwellStop") Check(driver.StopLocomotive(7), "Stop at VIA");
+                    if (mode == "dwellFinish") Check(runtime.Finish("dwell"), "Finish at VIA");
+                }
+                if (child?.TargetBlockId is int target && child.CurrentBlockId is int from &&
+                    state.Locos.TryGetValue(7, out var moving) && moving.Speed > 0 && visits.LastOrDefault() != target)
+                {
+                    if (from is 2 or 4) Check(Environment.TickCount64 - leftAt >= 1000, "VIA wait cut short");
+                    visits.Add(target);
+                    leftAt = Environment.TickCount64;
+                    layout.SetSensor((ushort)(10 + target), true);
+                    layout.SetSensor((ushort)(10 + from), false);
+                }
+                await Task.Delay(10);
+            }
+            var end = runtime.Snapshot().Single();
+            Check(!movement.IsLocoManaged(7) && end.Status == (mode == "dwellStop" ? "stopped" : "completed"),
+                mode + " " + end + " " + movement.Snapshot().LastOrDefault()?.Info);
+            Check(waits.SequenceEqual(mode == "dwell" ? [2,4] : [2]) &&
+                visits.SequenceEqual(mode == "dwell" ? [2,3,4,1] : [2]), mode + " unexpected stops or departure");
+            return;
+        }
+        var trips = new ConcurrentQueue<(int Source, int Target)>();
+        movement.MotionStarted += (_, _) => {
+            var source = layout.BlocksForPersistence().Single(b => b.LocoAddress == 7).Id;
+            var target = movement.Snapshot().Single(s => s.Status == "running").TargetBlockId!.Value;
+            trips.Enqueue((source, target));
+            if (mode == "movingStop") return;
+            if (mode == "movingLast" && source == 1) Check(runtime.FinishAfterCycle("run"), "flag in motion");
+            layout.SetSensor((ushort)(10 + target), true);
+            layout.SetSensor((ushort)(10 + source), false);
+        };
+        if (platforms)
+        {
+            var result = runtime.StartStationShuttle("platforms", plan, tracking.IsCertainAt);
+            Check(result.Ok, mode + " " + result.Error);
+            for (var i = 0; i < 800 && movement.IsLocoManaged(7); i++) await Task.Delay(10);
+            Check(!movement.IsLocoManaged(7) && runtime.Snapshot().Single().Status == "completed", mode + " incomplete");
+            if (mode == "randomPlatforms")
+            {
+                Check(draw.Counts.SequenceEqual([2,2]), "draw once per departure, one chance per distinct platform");
+                Check(trips.SequenceEqual([(1,4),(4,2)]), "random did not select both alternate tracks");
+            }
+            else
+                Check(draw.Counts.IsEmpty && trips.SequenceEqual([(1,3),(3,1)]), "Auto must keep the lowest cost route");
+            return;
+        }
+        if (split)
+        {
+            var wrongWay = Page(3,1);
+            wrongWay.RouteRef!.ViaBlockIds = [2];
+            var mismatch = runtime.StartStationShuttle("wrongVia", plan with { Inbound = [wrongWay] }, tracking.IsCertainAt);
+            Check(!mismatch.Ok && mismatch.Error == "station_shuttle_changed", "wrong VIA accepted");
+            var queued = runtime.StartStationShuttle("queued", plan, tracking.IsCertainAt);
+            Check(queued.Ok && runtime.Stop("queued", false), "valid split VIA failed " + queued.Error);
+            for (int i = 0; i < 100 && movement.IsLocoManaged(7); i++) await Task.Delay(10);
+            Check(!movement.IsLocoManaged(7) && trips.IsEmpty, "unexpected departure");
+            return;
+        }
+        Check(runtime.StartStationShuttle("no-return", plan with { Inbound = [] }, tracking.IsCertainAt).Error ==
+            "station_shuttle_no_return", "one-way plan accepted");
+        var failed = runtime.StartStationShuttle("bad", plan with { Inbound = [Page(3,1)] }, tracking.IsCertainAt);
+        Check(!failed.Ok && failed.Error == "station_shuttle_no_return", "missing return accepted");
+        void CheckQuickRouteBlocked(int from, int to, string reason = "locomotive_already_managed")
+        {
+            var quick = Page(from, to);
+            quick.Id = "quick-route-loco-7";
+            quick.Name = "Quick route";
+            Check(driver.StartAuto("quick", [quick]).Error == reason, mode + " allowed Quick Route via Train Driver");
+            Check(movement.StartTransient(quick, calibrationBypass: false).Error == reason, mode + " allowed direct Quick Route");
+            Check(!driver.IsLocoManaged(6), "unrelated locomotive locked");
+        }
+        state.Locos[7] = new(7, 24, true, 0);
+        CheckQuickRouteBlocked(1, 4, "locomotive_moving");
+        Check(!runtime.StartStationShuttle("moving", plan, tracking.IsCertainAt).Ok, "moving train accepted");
+        state.Locos[7] = new(7, 0, true, 0);
+        Check(!runtime.StartStationShuttle("changed", plan with { RouteId = "missing" }, tracking.IsCertainAt).Ok,
+            "missing station route accepted");
+        Check(runtime.StartStationShuttle("wrong", plan with { LocoId = "another" }, tracking.IsCertainAt).Error ==
+            "station_assignment_changed", "wrong assignment accepted");
+        var start = runtime.StartStationShuttle("run", plan, tracking.IsCertainAt);
+        Check(start.Ok && start.State?.StationRouteId == "route" && movement.IsLocoManaged(7), mode + " " + start.Error);
+        Check(!runtime.StartStationShuttle("second", plan, tracking.IsCertainAt).Ok, "double booking");
+        await Task.Delay(150);
+        Check(trips.IsEmpty && runtime.Snapshot().Single().Status == "waiting", "left for full station");
+        CheckQuickRouteBlocked(1, 4);
+        if (mode == "stop") Check(driver.StopLocomotive(7), "stop");
+        else if (mode == "abort") Check(driver.StopAllMovements(true) > 0, "abort");
+        else if (mode == "lost") tracking.SetEnabled(false);
+        else
+        {
+            layout.SetSensor(14, false);
+            layout.SetBlock(4, "", 0);
+        }
+        var deadline = Environment.TickCount64 + 12000;
+        var handled = 0;
+        while (movement.IsLocoManaged(7) && Environment.TickCount64 < deadline)
+        {
+            var status = runtime.Snapshot().Single();
+            if (mode == "movingStop" && !trips.IsEmpty && handled == 0)
+            {
+                handled = 1;
+                CheckQuickRouteBlocked(1, 4);
+                Check(driver.StopLocomotive(7), "stop while running");
+            }
+            if (status.Status == "waiting" && status.StepIndex == 2 && handled < trips.Count)
+            {
+                handled = trips.Count;
+                if (handled == 1)
+                {
+                    CheckQuickRouteBlocked(4, 2);
+                    layout.SetBlock(1, "", 9);
+                    layout.SetSensor(11, true); // A1 blocked. Return to A2.
+                    layout.SetSensor(13, false); // B1 available on the second lap.
+                    layout.SetBlock(3, "", 0);
+                }
+                if (mode == "finish") Check(runtime.Finish("run"), "safe finish");
+                if (mode == "last" || mode == "repeat" && handled == 3)
+                    Check(runtime.FinishAfterCycle("run"), "finish after return");
+                if (!repeat) Check(!runtime.FinishAfterCycle("run"), "last cycle on single trip");
+            }
+            if (mode == "home" && status.Status == "waiting" && status.StepIndex == 1 && trips.Count == 2)
+                Check(runtime.FinishAfterCycle("run"), "last at home");
+            await Task.Delay(10);
+        }
+        var final = runtime.Snapshot().Single();
+        Check(!movement.IsLocoManaged(7) && final.Status == (mode switch {
+            "stop" or "movingStop" => "stopped", "abort" => "aborted", "lost" => "error", _ => "completed"
+        }), mode + " " + final);
+        (int,int)[] expected = mode switch {
+            "stop" or "abort" or "lost" => [],
+            "finish" or "movingStop" => [(1,4)],
+            "repeat" => [(1,4),(4,2),(2,3),(3,2)],
+            _ => [(1,4),(4,2)]
+        };
+        if (mode == "randomBlocked") Check(draw.Counts.IsEmpty, "occupied tracks included in platform draw");
+        Check(trips.SequenceEqual(expected), mode + " " + string.Join(", ", trips));
+        Check(state.Locos[7].Speed == 0, mode + " did not stop");
+        Check(!driver.IsLocoManaged(7), mode + " left Quick Route locked");
+        Check(driver.Snapshot().Length <= 2 && ((TestStation)cc).EmergencyCalls == (mode == "abort" ? 1 : 0),
+            "driver leak or emergency count");
+        if (mode == "stop")
+        {
+            layout.SetSensor(14, false);
+            // Wait for filtered occupancy to clear before removing the parked train.
+            for (var i = 0; i < 200 && layout.TryGetSensorState(14, out var on) && on; i++)
+                await Task.Delay(10);
+            layout.SetBlock(4, "", 0);
+            var quick = Page(1, 4);
+            quick.Id = "quick-route-loco-7";
+            quick.Name = "Quick route";
+            var accepted = driver.StartAuto("after-stop", [quick]);
+            Check(accepted.Ok, "Quick Route after Stop: " + accepted.Error);
+            for (var i = 0; i < 300 && driver.IsLocoManaged(7); i++) await Task.Delay(10);
+            Check(!driver.IsLocoManaged(7) && trips.SequenceEqual([(1,4)]), "Quick Route did not complete");
+        }
+    }
+}

@@ -292,8 +292,22 @@ export type SignalLogicResponsePayload = WsCommandResponseMeta & {
 };
 
 export type ProgrammingResponsePayload = WsCommandResponseMeta & {
+  serviceRead?: {
+    cv: number;
+    reason: "missingAck" | "noDecoder";
+    attempts: number;
+    responseMs: number;
+    totalMs: number;
+  };
+  pomError?: "pending" | "unconfirmedWrite";
   raw?: string;
   value?: number;
+  pomRead?: {
+    reason: "busy" | "timeout";
+    attempts: number;
+    lastAck?: string | null;
+    unmatchedSlot?: string | null;
+  };
 };
 
 export type FastClockResponsePayload = WsCommandResponseMeta & {
@@ -407,6 +421,14 @@ export type TrainDriverResponsePayload = {
 
 export type SequentialMovementStatePayload = {
   sequenceId: string;
+  /** Station shuttles have a distinct sequenceId per launch. */
+  stationRouteId?: string | null;
+  stationFrom?: string | null;
+  stationTo?: string | null;
+  currentBlockId?: number | null;
+  targetBlockId?: number | null;
+  repeat?: boolean;
+  finishAfterCycle?: boolean;
   name: string;
   status: "running" | "waiting" | "finishing" | "completed" | "stopped" | "aborted" | "error";
   stepIndex: number;

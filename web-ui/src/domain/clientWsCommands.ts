@@ -1,4 +1,5 @@
 import type { MovementPage } from "./movement";
+import type { StationRouteWait } from "./layout/stationRoutes";
 
 import type {
   Direction,
@@ -204,6 +205,10 @@ export type ProgrammingCommandAction =
   | "accessoryLearn";
 
 export type ProgrammingCommandPayload = {
+  decoderManufacturerId?: number;
+  decoderTypeCode?: number;
+  decoderPatchCv?: boolean;
+  accessory?: boolean;
   requestId: string;
   action: ProgrammingCommandAction;
   address?: number;
@@ -342,6 +347,7 @@ export type MovementCommandAction =
   | "sequenceSnapshot"
   | "sequenceStart"
   | "sequenceFinish"
+  | "sequenceFinishAfterCycle"
   | "sequenceStop"
   | "sequenceAbort"
   | "stop"
@@ -447,10 +453,23 @@ export type FlowCommandPayload = {
 
 export type TrainDriverCommandPayload = {
   requestId: string;
-  action: "snapshot" | "start" | "startAuto" | "startStation" | "stop" | "resume" | "abort";
+  action: "snapshot" | "start" | "startAuto" | "startStation" | "startStationShuttle" | "stop" | "resume" | "abort";
   taskId?: string;
   page?: import("./movement").MovementPage;
   candidates?: import("./movement").MovementPage[];
+  shuttle?: {
+    locoId: string;
+    routeId: string;
+    name: string;
+    homeName: string;
+    awayName: string;
+    startBlockId: number;
+    outbound: MovementPage[];
+    inbound: MovementPage[];
+    repeat: boolean;
+    homeWait: StationRouteWait;
+    awayWait: StationRouteWait;
+  };
 };
 
 export type ClientWsPayloadMap = {

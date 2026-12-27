@@ -9,6 +9,7 @@ export type EditorSettings = {
     showReservedRoutes: boolean;
     showPlannedRoutes: boolean;
     showGrid: boolean;
+    showLayoutWarnings: boolean;
     snapToGrid: boolean;
     showElementNames: boolean;
     showBlockNames: boolean;
@@ -29,6 +30,7 @@ const defaultEditorSettings: EditorSettings = {
     showReservedRoutes: true,
     showPlannedRoutes: true,
     showGrid: true,
+    showLayoutWarnings: true,
     snapToGrid: true,
     showElementNames: false,
     showBlockNames: false,
@@ -94,6 +96,10 @@ function loadSettings(): EditorSettings {
                 typeof parsed.showGrid === "boolean"
                     ? parsed.showGrid
                     : defaultEditorSettings.showGrid,
+            showLayoutWarnings:
+                typeof parsed.showLayoutWarnings === "boolean"
+                    ? parsed.showLayoutWarnings
+                    : defaultEditorSettings.showLayoutWarnings,
             snapToGrid:
                 typeof parsed.snapToGrid === "boolean"
                     ? parsed.snapToGrid
@@ -141,6 +147,10 @@ export function EditorSettingsProvider({ children }: { children: React.ReactNode
 
 export function useShowOrientation(): boolean {
     return useContext(EditorSettingsContext)?.settings.showOrientation !== false;
+}
+
+export function useShowLayoutWarnings(): boolean {
+    return useContext(EditorSettingsContext)?.settings.showLayoutWarnings ?? defaultEditorSettings.showLayoutWarnings;
 }
 
 export function useEditorSettings(): EditorSettingsContextValue {

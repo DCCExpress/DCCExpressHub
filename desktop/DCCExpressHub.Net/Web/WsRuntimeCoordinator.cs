@@ -163,7 +163,9 @@ public sealed class WsRuntimeCoordinator : BackgroundService
             !DccExTurnoutFeedbackParser.TryParse(frame, out var id, out var thrown))
             return;
 
-        if (_runtime.SetDccExTurnoutState(id, thrown, fromFeedback: true))
+        // <jT> answers our startup/periodic query. Only <H> reports a live operation.
+        if (_runtime.SetDccExTurnoutState(id, thrown, fromFeedback: true,
+                isSnapshot: frame.StartsWith("<jT", StringComparison.Ordinal)))
             _log.LogDebug("DCC-EX turnout #{Id} feedback {Position}",
                 id, thrown ? "Thrown" : "Closed");
     }

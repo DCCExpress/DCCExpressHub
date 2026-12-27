@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { LayoutView } from "@/models/editor/core/LayoutView";
+import { RouteIssue, useRouteStartCheck, useRouteTable } from "./routes/RouteIssue";
+import { routeBlockNames, timetableRouteIssues } from "./routes/routeValidation";
 
 import {
   Alert,
@@ -43,7 +46,6 @@ import type {
 } from "@/domain/movement";
 import {
   loadAutomationTimetable,
-  loadAutomationMovement,
   type AutomationScriptDefinition,
   type TimetableEntryDefinition,
 } from "@/services/automationApi";
@@ -62,6 +64,8 @@ import {
 } from "@/services/timetableScheduler";
 
 type TimetablePanelProps = {
+  layout: LayoutView;
+  sequences: MovementDocument["sequences"];
   scripts: AutomationScriptDefinition[];
   movements: MovementPage[];
   onOpenTimetable: () => void;
@@ -76,6 +80,7 @@ type ExpandedTimetableRow = {
   dayOffset: number;
   targetName: string;
   targetMissing: boolean;
+  routeError?: string | undefined;
   targetType:
     "script" |
     "movement" |
@@ -122,6 +127,8 @@ function formatTimetableTime(
 }
 
 export default function TimetablePanel({
+  layout,
+  sequences,
   scripts,
   movements,
   onOpenTimetable,
@@ -138,7 +145,10 @@ export default function TimetablePanel({
   );
   const [busy, setBusy] = useState(false);
   const [timetable, setTimetable] = useState<TimetableEntryDefinition[]>([]);
-  const [sequences, setSequences] = useState<MovementDocument["sequences"]>([]);
+  const table = useRouteTable(layout, timetable.length > 0);
+  const checkStart = useRouteStartCheck(layout);
+  const routeIssues = useMemo(() => timetableRouteIssues(timetable, { pages: movements, sequences },
+    table, routeBlockNames(layout), checkStart), [checkStart, timetable, movements, sequences, table, layout, t]);
   const [timetableLoading, setTimetableLoading] = useState(true);
   const [timetableError, setTimetableError] = useState<string | null>(null);
   const [schedulerState, setSchedulerState] = useState<TimetableSchedulerState>(
@@ -166,10 +176,6 @@ export default function TimetablePanel({
 
     setTimetableLoading(true);
     setTimetableError(null);
-
-    void loadAutomationMovement().then(doc => {
-      if (!cancelled) setSequences(doc.sequences);
-    }).catch(() => { if (!cancelled) setSequences([]); });
 
     void loadAutomationTimetable()
       .then(entries => {
@@ -259,7 +265,8 @@ export default function TimetablePanel({
           const hasRunnableAction =
             entry.actions.some(
               action => {
-                if (action.targetType === "fromto") return !!action.routeRef && !!action.speed;
+                if (routeIssues.has(action)) return false;
+                if (action.targetType === "fromto") return !!action.routeRef;
                 if (action.targetType === "sequential") return sequences.some(sequence => sequence.id === action.targetId && sequence.enabled);
                 if (
                   action.targetType ===
@@ -325,6 +332,7 @@ export default function TimetablePanel({
         scripts,
         movements,
         sequences,
+        routeIssues,
       ]
     );
 
@@ -524,8 +532,9 @@ export default function TimetablePanel({
                           "ui.missingScript"
                         )
                   ),
+                routeError: routeIssues.get(action),
                 targetMissing:
-                  !target,
+                  !target || routeIssues.has(action),
                 targetType:
                   action.targetType,
                 isCurrent:
@@ -577,6 +586,7 @@ export default function TimetablePanel({
         movements,
         schedulerState.activeRuns,
         sequences,
+        routeIssues,
         snapshot !== null,
         t,
       ]
@@ -1114,6 +1124,7 @@ export default function TimetablePanel({
                               }
                             </Text>
                           )}
+                          <RouteIssue message={row.routeError} />
                         </Stack>
                       </Table.Td>
                     </Table.Tr>

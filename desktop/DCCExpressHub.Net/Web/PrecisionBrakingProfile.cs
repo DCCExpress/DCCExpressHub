@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DCCExpressHub.Net.Web;
 
 /// <summary>
@@ -9,32 +11,13 @@ public static class PrecisionBrakingProfile
 {
     public sealed record SpeedPoint(int DccStep, double MillimetersPerSecond);
 
-    public sealed record CalibratedSpeeds(double Forward, double Reverse)
+    // Each leg needs its own departure OFF and destination ON. Zero requests
+    // an immediate stop and prevents recording a sample without valid timing.
+    public static double TrialSpeed(double distanceMm, double? elapsedSeconds)
     {
-        public double For(string direction) => direction switch
-        {
-            "forward" => Forward,
-            "reverse" => Reverse,
-            _ => 0
-        };
-    }
-
-    // Outbound refers to the original speed calibration route, which can
-    // have the opposite orientation to the current braking test route.
-    public static CalibratedSpeeds? ReadSpeeds(string? outboundDirection,
-        IEnumerable<CalibrationResultRow> rows, int step)
-    {
-        if (outboundDirection is not ("forward" or "reverse") || step is < 1 or > 126)
-            return null;
-        var matches = rows.Where(r => r is not null && r.SpeedStep == step &&
-            r.ElapsedMs > 0 && double.IsFinite(r.MillimetersPerSecond) &&
-            r.MillimetersPerSecond > 0).ToArray();
-        var outbound = matches.Where(r => r.Direction == "outbound").ToArray();
-        var inbound = matches.Where(r => r.Direction == "return").ToArray();
-        if (outbound.Length != 1 || inbound.Length != 1) return null;
-        var a = outbound[0].MillimetersPerSecond;
-        var b = inbound[0].MillimetersPerSecond;
-        return outboundDirection == "forward" ? new(a, b) : new(b, a);
+        if (elapsedSeconds is not (> 0.05 and < 600)) return 0;
+        var speed = distanceMm / elapsedSeconds.Value;
+        return double.IsFinite(speed) && speed > 0 ? speed : 0;
     }
 
     public sealed record Trial(
@@ -44,7 +27,16 @@ public static class PrecisionBrakingProfile
         double TargetDistanceMm,
         double ActualDistanceMm,
         DateTimeOffset MeasuredAt,
-        double? CommandedRampSeconds = null);
+        double? CommandedRampSeconds = null)
+    {
+        // The approach is measured between sensors. A local coasting speed
+        // needs two agreeing delayed stops and a measured zero-delay stop.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? VerifiedCoastMmS { get; init; }
+
+        [JsonIgnore] public bool VerificationPending { get; init; }
+        [JsonIgnore] public double CoastMmS => VerifiedCoastMmS ?? ApproachMillimetersPerSecond;
+    }
 
     public sealed record LearnedPoint(
         int DccStep,
@@ -56,7 +48,8 @@ public static class PrecisionBrakingProfile
         double? LastErrorMm = null,
         HoldPlan? NextHold = null,
         double? EstimatedDecelerationMmS2 = null,
-        double? LastTargetMm = null);
+        double? LastTargetMm = null,
+        double? VerifiedCoastMmS = null);
 
     public sealed record HoldPlan(double Seconds, string Reason);
 
@@ -68,16 +61,67 @@ public static class PrecisionBrakingProfile
     internal static double? ImmediateFront(Trial t)
     {
         if (!ValidDuration(t.CommandedRampSeconds)) return null;
-        var front = t.ActualDistanceMm -
-            t.ApproachMillimetersPerSecond * t.CommandedRampSeconds!.Value;
-        return double.IsFinite(front) && front >= 0 ? front : null;
+        var front = t.ActualDistanceMm - t.CoastMmS * t.CommandedRampSeconds!.Value;
+        // Avoid rejecting an exact zero because of division/multiplication round-off.
+        return double.IsFinite(front) && front >= -1e-8 ? Math.Max(0, front) : null;
     }
+
+    static bool SimilarSpeed(double value, double reference) =>
+        Math.Abs(value - reference) <= reference * 0.05;
+
+    // Called only for a new, supervised measurement. Old profiles never
+    // acquire a new braking model just because the software was updated.
+    public static Trial? AssessMeasurement(IReadOnlyList<Trial> session, Trial sample)
+    {
+        if (!ValidTrial(sample) || !ValidDuration(sample.CommandedRampSeconds)) return null;
+        if (sample.CommandedRampSeconds == 0) return sample;
+        var same = session.Where(t => t.Direction == sample.Direction &&
+            t.DccStep == sample.DccStep && t.TargetDistanceMm == sample.TargetDistanceMm).ToArray();
+        var prior = same.LastOrDefault();
+        // Crossing the model's zero boundary by a few mm must not bypass
+        // the independent check on the next pass.
+        var checking = prior is { VerificationPending: true } or { VerifiedCoastMmS: not null };
+        if (!checking && ImmediateFront(sample) is not null) return sample;
+        var baseline = same.LastOrDefault(t => t.CommandedRampSeconds == 0);
+        if (baseline == null || baseline.ActualDistanceMm <= 0 ||
+            !SimilarSpeed(sample.ApproachMillimetersPerSecond, baseline.ApproachMillimetersPerSecond) ||
+            sample.CommandedRampSeconds is not > 0) return null;
+
+        var progress = sample.ActualDistanceMm - baseline.ActualDistanceMm;
+        var error = sample.TargetDistanceMm - sample.ActualDistanceMm;
+        // Never extrapolate further than the progress actually demonstrated.
+        if (progress <= 0 || progress < Math.Abs(error)) return null;
+        var observed = progress / sample.CommandedRampSeconds.Value;
+        if (!double.IsFinite(observed) || observed <= 0 ||
+            observed >= sample.ApproachMillimetersPerSecond) return null;
+
+        if (checking)
+        {
+            if (prior?.CommandedRampSeconds is not > 0) return null;
+            var previous = (prior.ActualDistanceMm - baseline.ActualDistanceMm) /
+                prior.CommandedRampSeconds.Value;
+            if (!SimilarSpeed(observed, previous)) return null;
+            if (Math.Abs(error) <= 10)
+                return sample with { VerifiedCoastMmS = observed };
+        }
+        else
+        {
+            // Only a small model discrepancy (the existing "good" band)
+            // can start a correction. Reject stale speeds and gross misentries.
+            var expected = sample.ApproachMillimetersPerSecond * sample.CommandedRampSeconds.Value;
+            if (expected - sample.ActualDistanceMm > 20) return null;
+        }
+        return sample with { VerificationPending = true };
+    }
+
+    public static bool NeedsVerification(IEnumerable<Trial> session) =>
+        session.GroupBy(t => (t.DccStep, t.Direction)).Any(group => group.Last().VerificationPending);
 
     // Every experiment must record the speed-hold time that caused its stop.
     // Legacy measurements without this field cannot be used for control.
     public static HoldPlan PlanHold(IEnumerable<Trial> trials,
         int dccStep, string direction, double speedMmS, double targetMm,
-        double? blockLengthMm = null, double frontClearanceMm = 0)
+        double? blockLengthMm = null, double frontClearanceMm = 0, bool supervised = false)
     {
         if (speedMmS <= 0 || !double.IsFinite(speedMmS) ||
             targetMm is <= 0 or > 10000 || !double.IsFinite(targetMm))
@@ -94,15 +138,26 @@ public static class PrecisionBrakingProfile
         // A different approach velocity changes the braking distance itself.
         // Avoid extrapolating a single stop across a large speed change.
         var previousSpeed = last.ApproachMillimetersPerSecond;
-        if (Math.Abs(speedMmS - previousSpeed) > previousSpeed * 0.05)
+        if (!SimilarSpeed(speedMmS, previousSpeed))
             return new(0, "speed_changed");
+        if (last.VerificationPending)
+        {
+            if (!supervised || targetMm != last.TargetDistanceMm) return new(0, "inconsistent");
+            // Correct the stop the operator actually observed. Do not invent
+            // a negative stopping distance or silently repeat the baseline.
+            var held = last.CommandedRampSeconds!.Value;
+            var change = (targetMm - last.ActualDistanceMm) / Math.Max(previousSpeed, speedMmS);
+            var next = held + Math.Min(change, held * 0.25);
+            return ValidDuration(next) ? new(next, "verifying") : new(0, "invalid_duration");
+        }
         // Both positions refer to the same leading end. Subtracting the
         // detector offset from only one of them would double-count it.
         if (ImmediateFront(last) is not double baseMm)
             return new(0, "inconsistent");
         // The target already reserves the front clearance. Only coast over
         // the distance left after reserving the measured immediate stop.
-        var required = (targetMm - baseMm) / speedMmS;
+        var coast = last.VerifiedCoastMmS ?? speedMmS;
+        var required = (targetMm - baseMm) / coast;
         if (required < 0) return new(0, "too_fast");
         if (!ValidDuration(required)) return new(0, "invalid_duration");
         return new(required, "predicted");
@@ -160,6 +215,9 @@ public static class PrecisionBrakingProfile
         trial.Direction is "forward" or "reverse" &&
         double.IsFinite(trial.ApproachMillimetersPerSecond) &&
         trial.ApproachMillimetersPerSecond > 0 &&
+        (trial.VerifiedCoastMmS is not double verified ||
+            (verified > 0 && verified < trial.ApproachMillimetersPerSecond &&
+                trial.CommandedRampSeconds > 0)) &&
         double.IsFinite(trial.TargetDistanceMm) &&
         trial.TargetDistanceMm > 0 &&
         double.IsFinite(trial.ActualDistanceMm) &&
@@ -188,14 +246,14 @@ public static class PrecisionBrakingProfile
                 }
                 var preview = ValidDuration(last.CommandedRampSeconds)
                     ? PlanHold([last], last.DccStep, last.Direction,
-                        last.ApproachMillimetersPerSecond, last.TargetDistanceMm)
+                        last.ApproachMillimetersPerSecond, last.TargetDistanceMm, supervised: true)
                     : null;
                 return new LearnedPoint(last.DccStep, last.Direction,
                     last.ApproachMillimetersPerSecond,
                     ImmediateFront(last) ?? baseline?.ActualDistanceMm ?? last.ActualDistanceMm,
                     ordered.Length, baseline?.ActualDistanceMm,
                     last.ActualDistanceMm - last.TargetDistanceMm,
-                    preview, deceleration, last.TargetDistanceMm);
+                    preview, deceleration, last.TargetDistanceMm, last.VerifiedCoastMmS);
             })
             .OrderBy(point => point.Direction, StringComparer.Ordinal)
             .ThenBy(point => point.MillimetersPerSecond)

@@ -559,6 +559,33 @@ class WebSocketApi {
       response => response.requestId === requestId,
       timeoutMs
     ).then(response => {
+      if (!response.ok && response.message === "CV_READ_ONLY")
+        return { ...response, message: "CV" + values.cv + " · " + i18n.t("decoder.protected") };
+      if (!response.ok && response.serviceRead) {
+        const detail = response.serviceRead;
+        const key = detail.reason === "missingAck" ? "cvProgAck" : "cvProgAbsent";
+        const message = [
+          i18n.t("locoEditor." + key, detail),
+          i18n.t("locoEditor.cvProgContact"),
+          i18n.t("locoEditor.cvProgTiming", detail),
+        ].join(" ");
+        return { ...response, message };
+      }
+      if (!response.ok && response.pomError === "pending")
+        return { ...response, message: i18n.t("locoEditor.cvPomPending") };
+      if (!response.ok && response.pomError === "unconfirmedWrite")
+        return { ...response, message: i18n.t("locoEditor.cvPomWriteUnconfirmed", { cv: values.cv, address: values.address }) };
+      if (action === "pomReadCv" && !response.ok && response.pomRead) {
+        const { reason, attempts, lastAck, unmatchedSlot } = response.pomRead;
+        const key = reason === "busy" ? "cvPomBusy" :
+          unmatchedSlot ? "cvPomMismatch" : lastAck ? "cvPomAckOnly" : "cvPomSilent";
+        const message = [
+          i18n.t(`locoEditor.${key}`, { attempts, address: values.address }),
+          lastAck && `ACK ${lastAck}`,
+          unmatchedSlot && `RX ${unmatchedSlot}`,
+        ].filter(Boolean).join(" · ");
+        return { ...response, message };
+      }
       if (action === "pomReadCv" && !response.ok && /timeout|timed out/i.test(response.message ?? "")) {
         return { ...response, message: i18n.t("locoEditor.cvPomTimeout") };
       }

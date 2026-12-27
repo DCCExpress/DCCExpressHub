@@ -298,13 +298,18 @@ public sealed class LayoutRuntime
         Rebuild();
     }
 
-    static bool TurnoutType(string t) =>
+    internal static bool TurnoutType(string t) =>
         t is "trackturnout" or
             "trackturnoutdoublesingle" or "trackturnoutleft" or
             "trackturnoutright" or
             "trackturnoutdouble" or
             "trackturnouttwoway" or
             "trackturnouttreeway";
+
+    internal static bool HasDetectorInput(string type) =>
+        type is "trackstraight" or "trackbridge" or "trackdirection" or "trackend" or
+            "trackcorner" or "trackcurve" or "trackcrossing" or
+            "tracklevelcrossing" or "tracksensor" || TurnoutType(type);
 
     static bool SignalType(string t) =>
         t is "tracksignal" or
@@ -600,22 +605,8 @@ public sealed class LayoutRuntime
     {
         var type = S(e, "type");
         int elementAddress = I(e, "address");
-        bool addressIsSensor = false;
-
-        if (type is "trackstraight" or "trackbridge" or "trackdirection" or "trackend" or
-            "trackcorner" or "trackcurve" or "trackcrossing" or
-            "tracklevelcrossing" or "tracksensor" || TurnoutType(type))
-        {
-            // Occupancy address is independent of turnout motor addresses.
-            // Bridge tracks and unpowered/manual turnouts can have detectors too.
-            addressIsSensor = true;
-        }
-        else if (SignalType(type))
-        {
-            addressIsSensor = false;
-        }
-
-        if (addressIsSensor && elementAddress is > 0 and <= 65535)
+        // Occupancy inputs are independent of turnout and signal outputs.
+        if (HasDetectorInput(type) && elementAddress is > 0 and <= 65535)
             sensors.Add(new RuntimeSensor { Id = id, Address = (ushort)elementAddress });
 
         if (type == "trackblock")
@@ -1087,16 +1078,20 @@ public sealed class LayoutRuntime
             }).ToArray();
     }
 
-    // Incremental events and snapshots must agree about both the drawing
-    // and whether the value comes from this controller session.
-    object TurnoutEvent(RuntimeAccessory turnout)
+    static string TurnoutMode(RuntimeAccessory turnout) =>
+        turnout.TurnoutExtended ? "extended" : turnout.TurnoutVPin ? "vpin"
+            : turnout.TurnoutDccExId ? "dccex-turnout" : "accessory";
+
+    // The canvas also needs refreshes and invalidations. Only a live position
+    // change may start automation, even when a refresh confirms the position.
+    object TurnoutEvent(RuntimeAccessory turnout, bool stateChanged = false)
     {
         lock (_gate)
         {
             var address = turnout.Address;
-            var outputMode = turnout.TurnoutExtended ? "extended" : turnout.TurnoutVPin ? "vpin"
-                : turnout.TurnoutDccExId ? "dccex-turnout" : "accessory";
+            var outputMode = TurnoutMode(turnout);
             bool logicalKnown = TryGetTurnoutClosedForBinding(turnout, out var logicalClosed);
+            bool confirmed = logicalKnown && (turnout.TurnoutDccExId || _liveOutputs.Contains((address, outputMode)));
             bool physicalValue = logicalKnown
                 ? logicalClosed ? turnout.ClosedValue : !turnout.ClosedValue
                 : false;
@@ -1110,7 +1105,9 @@ public sealed class LayoutRuntime
                 address,
                 closed = physicalValue,
                 logicalClosed = logicalKnown ? logicalClosed : (bool?)null,
-                confirmed = logicalKnown && (turnout.TurnoutDccExId || _liveOutputs.Contains((address, outputMode))),
+                confirmed,
+                turnoutElementId = turnout.Id,
+                stateChanged = stateChanged && confirmed,
                 outputMode,
                 aspect,
                 closedAspect = turnout.TurnoutClosedAspect,
@@ -1119,13 +1116,14 @@ public sealed class LayoutRuntime
         }
     }
 
-    void EmitTurnoutDerivedEventsForAddress(ushort address)
+    void EmitTurnoutDerivedEventsForAddress(ushort address, string? mode = null, bool stateChanged = false)
     {
         RuntimeAccessory[] turnouts;
         lock (_gate)
-            turnouts = _accessories.Where(x => x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address).ToArray();
+            turnouts = _accessories.Where(x => x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address &&
+                (mode == null || TurnoutMode(x) == mode)).ToArray();
         foreach (var turnout in turnouts)
-            Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout));
+            Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout, stateChanged));
     }
 
     public bool SetTurnout(ushort address, bool physicalValue)
@@ -1149,7 +1147,7 @@ public sealed class LayoutRuntime
         {
             // Extended turnout physical state is represented by its aspect, not
             // a second bool state. The caller should use SetSignal/SetExtended.
-            EmitTurnoutDerivedEventsForAddress(address);
+            EmitTurnoutDerivedEventsForAddress(address, "extended");
             return true;
         }
 
@@ -1163,7 +1161,7 @@ public sealed class LayoutRuntime
 
     // A native <T> confirmation or <jT>/<H> feedback must never touch the
     // legacy DCC accessory map, even when both use the same numeric address.
-    public bool SetDccExTurnoutState(ushort id, bool thrown, bool fromFeedback = false)
+    public bool SetDccExTurnoutState(ushort id, bool thrown, bool fromFeedback = false, bool isSnapshot = false)
     {
         if (id is < 1 or > 32767)
             return false;
@@ -1188,6 +1186,7 @@ public sealed class LayoutRuntime
         if (!changed && !fromFeedback)
             return true;
 
+        var stateChanged = changed && !isSnapshot;
         if (bindings.Length == 0)
         {
             Changed?.Invoke("turnoutChanged", new
@@ -1196,6 +1195,7 @@ public sealed class LayoutRuntime
                 closed = thrown,
                 logicalClosed = (bool?)null,
                 confirmed = true,
+                stateChanged,
                 outputMode = "dccex-turnout",
                 aspect = (byte?)null
             });
@@ -1203,7 +1203,7 @@ public sealed class LayoutRuntime
         else
         {
             foreach (var turnout in bindings)
-                Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout));
+                Changed?.Invoke("turnoutChanged", TurnoutEvent(turnout, stateChanged));
         }
         return true;
     }
@@ -1229,7 +1229,7 @@ public sealed class LayoutRuntime
             if (!nativeOnly) _liveOutputs.Clear();
         }
         foreach (var id in ids)
-            EmitTurnoutDerivedEventsForAddress(id);
+            EmitTurnoutDerivedEventsForAddress(id, nativeOnly ? "dccex-turnout" : null);
     }
 
     public bool SetSignal(ushort address, int aspect)
@@ -1237,7 +1237,7 @@ public sealed class LayoutRuntime
         if (aspect is < 0 or > 255)
             return false;
 
-        bool changed;
+        bool changed, firstLive;
 
         lock (_gate)
         {
@@ -1246,20 +1246,20 @@ public sealed class LayoutRuntime
 
             changed = _extendedAccessoryStates[address] != (byte)aspect;
             _extendedAccessoryStates[address] = (byte)aspect;
-            _liveOutputs.Add((address, "extended"));
+            firstLive = _liveOutputs.Add((address, "extended"));
             _restoredTurnoutDisplayStates.Remove((address, "extended"));
         }
 
         if (changed)
             Changed?.Invoke("signalAspectChanged", new { address, aspect });
 
-        EmitTurnoutDerivedEventsForAddress(address);
+        EmitTurnoutDerivedEventsForAddress(address, "extended", changed || firstLive);
         return true;
     }
 
     public bool SetAccessory(ushort address, bool active)
     {
-        bool changed;
+        bool changed, firstLive;
 
         lock (_gate)
         {
@@ -1268,20 +1268,20 @@ public sealed class LayoutRuntime
 
             changed = _basicAccessoryStates[address] != active;
             _basicAccessoryStates[address] = active;
-            _liveOutputs.Add((address, "accessory"));
+            firstLive = _liveOutputs.Add((address, "accessory"));
             _restoredTurnoutDisplayStates.Remove((address, "accessory"));
         }
 
         if (changed)
             Changed?.Invoke("accessoryChanged", new { address, active });
 
-        EmitTurnoutDerivedEventsForAddress(address);
+        EmitTurnoutDerivedEventsForAddress(address, "accessory", changed || firstLive);
         return true;
     }
 
     public bool SetVPin(ushort address, bool active, bool restored = false)
     {
-        bool changed;
+        bool changed, firstLive;
 
         lock (_gate)
         {
@@ -1290,14 +1290,14 @@ public sealed class LayoutRuntime
 
             changed = _vpinStates[address] != active;
             _vpinStates[address] = active;
+            firstLive = !restored && _liveOutputs.Add((address, "vpin"));
             if (restored) _liveOutputs.Remove((address, "vpin"));
-            else _liveOutputs.Add((address, "vpin"));
         }
 
         if (changed)
-            Changed?.Invoke("vpinChanged", new { vpin = address, active });
+            Changed?.Invoke("vpinChanged", new { vpin = address, active, stateChanged = !restored });
 
-        EmitTurnoutDerivedEventsForAddress(address);
+        EmitTurnoutDerivedEventsForAddress(address, "vpin", !restored && (changed || firstLive));
         return true;
     }
 

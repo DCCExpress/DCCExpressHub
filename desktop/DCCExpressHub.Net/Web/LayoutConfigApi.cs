@@ -87,7 +87,8 @@ public sealed class LayoutConfigApi
 
                 if (
                     document.RootElement.ValueKind !=
-                        JsonValueKind.Object
+                        JsonValueKind.Object ||
+                    !SequentialMovementRuntime.UniqueStationAssignments(document.RootElement)
                 )
                 {
                     File.Delete(

@@ -244,6 +244,7 @@ export function normalizeTimetableEntries(
             toBlockId: Number(ref.toBlockId),
             direction: ref.direction as "forward" | "reverse",
             viaBlockIds: ref.viaBlockIds as number[],
+            ...(typeof ref.variantId === "string" && ref.variantId ? { variantId: ref.variantId } : {}),
           } : null;
       actions.push({
         id: actionId,

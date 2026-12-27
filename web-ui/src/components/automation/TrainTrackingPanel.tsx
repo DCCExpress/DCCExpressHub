@@ -6,6 +6,7 @@ import {
   Group,
   Modal,
   Table,
+  Tooltip,
   ScrollArea,
   Stack,
   Switch,
@@ -14,7 +15,6 @@ import {
 
 import {
   useEffect,
-  useRef,
   useState,
 } from "react";
 
@@ -26,9 +26,13 @@ import type {
 
 import LocoImage from "../loco/LocoImage";
 import { BlockElement } from "../../models/editor/elements/BlockElement";
+import { TrackSensorElement } from "../../models/editor/elements/TrackSensorElement";
+import { TrackElement } from "../../models/editor/core/TrackElement";
 import type { LayoutView } from "../../models/editor/core/LayoutView";
 import {
   getRailComLocomotives,
+  getRailComOrientation,
+  getRailComPositions,
   subscribeRailComSensorChanges,
 } from "../../services/railComSensorRuntime";
 
@@ -56,6 +60,37 @@ function timeText(
   ).toLocaleTimeString();
 }
 
+// Re-mount only when the tracked block, detector or its set of identities
+// changes. An orientation change alone does not invalidate a verified address.
+function BlockVerification({ address, identities }: { address: number; identities: readonly number[] }) {
+  const [stable, setStable] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setStable(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!stable) return <Badge size="xs" variant="light" color="yellow">Pending</Badge>;
+  if (identities.length !== 1) return <Badge size="xs" variant="light" color="gray">Unverified</Badge>;
+  const match = identities[0] === address;
+  return <Badge size="xs" variant="light" color={match ? "green" : "red"}>
+    {match ? "Verified" : "Mismatch"}
+  </Badge>;
+}
+
+function RailComOrientation({ address }: { address: number }) {
+  if (!getRailComPositions(address).length) return null;
+  const bit = getRailComOrientation(address);
+  const symbol = bit === null ? "?" : bit ? "F" : "R";
+  const label = i18next.t(bit === null
+    ? "ui.trainTrackingUnknownOrientation"
+    : "ui.trainTrackingOrientation", { symbol });
+  return (
+    <Tooltip label={label} multiline maw={280} withArrow>
+      <Badge size="sm" variant="light" color={bit === null ? "gray" : "blue"}
+        aria-label={label} tabIndex={0}>{symbol}</Badge>
+    </Tooltip>
+  );
+}
+
 export default function TrainTrackingPanel({
   locos,
   layout,
@@ -78,54 +113,53 @@ export default function TrainTrackingPanel({
     []
   );
 
-  const railComBlocks = layout.getAllElements().filter(
-    (element): element is BlockElement =>
-      element instanceof BlockElement &&
-      element.railCom &&
-      element.sensorAddress > 0
-  );
+  const blocks = new Map<number, BlockElement>();
+  const namesBySensor = new Map<number, Set<string>>();
+  const sectionsBySensor = new Map<number, Set<string>>();
+  function addName(index: Map<number, Set<string>>, sensor: number, name: string) {
+    if (!name || name === "element") return;
+    const names = index.get(sensor) ?? new Set<string>();
+    names.add(name);
+    index.set(sensor, names);
+  }
 
-  // Read-only reconciliation. First sighting or change is intentionally
-  // Pending for 2 s: occupancy, Tracking and RailCom arrive independently.
-  // This never changes block assignment, speed, Dispatcher or E-STOP state.
-  const reconciliation = useRef(new Map<number, { signature: string; since: number }>());
-  const [verificationNow, setVerificationNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!state.enabled || !state.active) {
-      reconciliation.current.clear();
-      return;
+  for (const element of layout.getAllElements()) {
+    if (element instanceof BlockElement) {
+      if (!element.railCom || element.sensorAddress <= 0) continue;
+      blocks.set(element.id, element);
+      addName(namesBySensor, element.sensorAddress, element.name.trim());
+    } else if (element instanceof TrackSensorElement) {
+      if (element.railCom && element.address > 0) {
+        addName(namesBySensor, element.address, element.name.trim());
+      }
+    } else if (element instanceof TrackElement && element.hasOccupancySensor && element.address > 0) {
+      addName(sectionsBySensor, element.address,
+        element.partSegment || (element.section > 0 ? "S" + element.section : ""));
     }
-    const timer = window.setInterval(() => setVerificationNow(Date.now()), 250);
-    return () => window.clearInterval(timer);
-  }, [state.enabled, state.active]);
+  }
 
-  const railComVerification = (locoAddress: number, currentBlockId: number | null) => {
-    if (!state.enabled || !state.active) return "Disabled";
-    const block = railComBlocks.find(item => item.id === currentBlockId);
-    if (!block) return "Unverified";
+  function railComPosition(address: number) {
+    const reports = getRailComPositions(address);
+    if (!reports.length) return "–";
+    return reports.map(({ sensorAddress }) => {
+      const names = namesBySensor.get(sensorAddress) ?? sectionsBySensor.get(sensorAddress);
+      return <div key={sensorAddress}>
+        {names && [...names].join(" / ") + " · "}#{sensorAddress}
+      </div>;
+    });
+  }
+
+  function railComVerification(address: number, blockId: number | null) {
+    const block = blockId === null ? undefined : blocks.get(blockId);
+    if (!state.enabled || !state.active || !block) {
+      return <Badge size="xs" variant="light" color="gray">
+        {state.enabled && state.active ? "Unverified" : "Disabled"}
+      </Badge>;
+    }
     const identities = getRailComLocomotives(block.sensorAddress);
-    const signature = currentBlockId + ":" + identities.join(",");
-    const previous = reconciliation.current.get(locoAddress);
-    if (!previous || previous.signature !== signature) {
-      reconciliation.current.set(locoAddress, { signature, since: verificationNow });
-      return "Pending";
-    }
-    if (verificationNow - previous.since < 2000) return "Pending";
-    if (identities.length === 0) return "Unverified";
-    if (identities.length !== 1) return "Unverified";
-    return identities[0] === locoAddress ? "Verified" : "Mismatch";
-  };
-
-  const railComBlockLabel = (locoAddress: number): string => {
-    const names = railComBlocks
-      .filter(block => getRailComLocomotives(block.sensorAddress).includes(locoAddress))
-      .map(block => {
-        const name = block.name.trim();
-        return name && name !== "element" ? name : "#" + block.id;
-      });
-    return names.length ? [...new Set(names)].join(", ") : "-";
-  };
+    return <BlockVerification key={[block.id, block.sensorAddress, ...identities].join(":")}
+      address={address} identities={identities} />;
+  }
 
   const [
     pathLocoAddress,
@@ -434,6 +468,17 @@ export default function TrainTrackingPanel({
         }
       </Text>
 
+      <details>
+        <Text component="summary" size="xs" fw={600} style={{ cursor: "pointer" }}>
+          {i18next.t("ui.trainTrackingHelpTitle")}
+        </Text>
+        <Stack gap={4} mt={4}>
+          <Text size="xs">{i18next.t("ui.trainTrackingHelpPosition")}</Text>
+          <Text size="xs">{i18next.t("ui.trainTrackingHelpVerification")}</Text>
+          <Text size="xs">{i18next.t("ui.trainTrackingHelpOrientation")}</Text>
+        </Stack>
+      </details>
+
       <Stack gap={4}>
         <Text
           size="sm"
@@ -501,7 +546,7 @@ export default function TrainTrackingPanel({
                     </Table.Th>
 
                     <Table.Th>
-                      RailCom block
+                      {i18next.t("ui.trainTrackingRailComPosition")}
                     </Table.Th>
 
                     <Table.Th>
@@ -608,16 +653,12 @@ export default function TrainTrackingPanel({
                                       height={34}
                                     />
 
-                                    <Text
-                                      size="xs"
-                                      fw={700}
-                                      ff="monospace"
-                                      ta="center"
-                                    >
-                                      {
-                                        `#${loco.locoAddress}`
-                                      }
-                                    </Text>
+                                    <Group gap={4} wrap="nowrap">
+                                      <Text size="xs" fw={700} ff="monospace">
+                                        #{loco.locoAddress}
+                                      </Text>
+                                      <RailComOrientation address={loco.locoAddress} />
+                                    </Group>
                                   </Stack>
                                 );
                               })()
@@ -633,20 +674,12 @@ export default function TrainTrackingPanel({
 
                           <Table.Td>
                             {
-                              railComBlockLabel(loco.locoAddress)
+                              railComPosition(loco.locoAddress)
                             }
                           </Table.Td>
 
                           <Table.Td>
-                            {(() => {
-                              const result = railComVerification(loco.locoAddress, loco.currentBlockId);
-                              return <Badge size="xs" variant="light"
-                                color={result === "Verified" ? "green"
-                                  : result === "Mismatch" ? "red"
-                                  : result === "Pending" ? "yellow" : "gray"}>
-                                {result}
-                              </Badge>;
-                            })()}
+                            {railComVerification(loco.locoAddress, loco.currentBlockId)}
                           </Table.Td>
 
                           <Table.Td>

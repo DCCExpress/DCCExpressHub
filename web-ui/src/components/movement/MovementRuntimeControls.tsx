@@ -45,7 +45,12 @@ import {
 } from "./movementI18n";
 import { MOVEMENT_CARD_ACTION_SIZE, MOVEMENT_CARD_ICON_SIZE } from "./movementCardActionSizing";
 
+import type { LayoutView } from "@/models/editor/core/LayoutView";
+import { currentRouteTable } from "@/services/clientRouteGraphCache";
+import { routeBlockNames, routeIssue, routeStartCheck } from "@/components/routes/routeValidation";
+
 type Props = {
+  layout: LayoutView;
   page:
     MovementPage;
   compact?: boolean;
@@ -137,6 +142,7 @@ export function useMovementRuntimeState(
 }
 
 export default function MovementRuntimeControls({
+  layout,
   page,
   compact = false,
   routeResolved = true,
@@ -189,6 +195,8 @@ export default function MovementRuntimeControls({
       }
 
       try {
+        const issue = routeIssue(page.routeRef, currentRouteTable(layout), routeBlockNames(layout), routeStartCheck(layout));
+        if (issue) throw new Error(issue);
         await startMovement(
           page
         );

@@ -11,11 +11,38 @@ public sealed class DecoderReadHistory(AppPaths paths)
         int[] Requested, Dictionary<int, byte> CvValues);
     public sealed record Snapshot(string Id, DateTimeOffset CreatedAt, Reading Reading);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // Keep the pointer outside the immutable snapshots. Only short marker
+    // operations and deletes need serialization, never a full history scan.
+    static readonly object BaselineLock = new();
+    const string Marker = "baseline.id";
+
+    static string? BaselineId(string folder)
+    {
+        var path = Path.Combine(folder, Marker);
+        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+    }
 
     string Folder(string id) => Path.Combine(paths.ConfigRootPath, "profiles", "history",
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))));
 
     static bool ValidId(string? id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 256;
+
+    static async Task<Snapshot?> ReadAsync(string file, string locoId, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096, useAsync: true);
+            var item = await JsonSerializer.DeserializeAsync<Snapshot>(stream, Json, ct);
+            if (item?.Reading?.LocoId == locoId && Valid(item!.Reading) &&
+                item.Id == Path.GetFileNameWithoutExtension(file) && Guid.TryParseExact(item.Id, "N", out _))
+                return item;
+        }
+        catch (JsonException) { /* A damaged file must not hide the rest of the history. */ }
+        catch (FileNotFoundException) { /* Deleted since enumeration. */ }
+        catch (DirectoryNotFoundException) { /* No history for this locomotive. */ }
+        return null;
+    }
 
     public async Task<HubApiResponse> ListAsync(string? locoId, CancellationToken ct = default)
     {
@@ -26,15 +53,65 @@ public sealed class DecoderReadHistory(AppPaths paths)
         {
             foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
             {
-                try
-                {
-                    var item = JsonSerializer.Deserialize<Snapshot>(await File.ReadAllTextAsync(file, ct), Json);
-                    if (item?.Reading?.LocoId == locoId && Valid(item!.Reading)) items.Add(item);
-                }
-                catch (JsonException) { /* A damaged file must not hide the rest of the history. */ }
+                if (await ReadAsync(file, locoId!, ct) is { } item) items.Add(item);
             }
         }
-        return HubApiResponse.Text(JsonSerializer.Serialize(items.OrderByDescending(x => x.CreatedAt), Json), "application/json");
+        string? baseline;
+        lock (BaselineLock) baseline = BaselineId(folder);
+        var list = items.OrderByDescending(x => x.CreatedAt).Select(x => new
+        {
+            x.Id, x.CreatedAt, x.Reading, isBaseline = x.Id == baseline
+        });
+        return HubApiResponse.Text(JsonSerializer.Serialize(list, Json), "application/json");
+    }
+
+    public async Task<HubApiResponse> SetBaselineAsync(string? locoId, string? id, bool clear, CancellationToken ct = default)
+    {
+        if (!ValidId(locoId) || !Guid.TryParseExact(id, "N", out var key))
+            return HubApiResponse.Error(400, new { error = "Invalid reading ID" });
+        var folder = Folder(locoId!);
+        var file = Path.Combine(folder, key.ToString("N") + ".json");
+        var item = await ReadAsync(file, locoId!, ct);
+        if (item is null) return HubApiResponse.Error(404, new { error = "Reading not found" });
+        lock (BaselineLock)
+        {
+            if (!File.Exists(file)) return HubApiResponse.Error(404, new { error = "Reading not found" });
+            var marker = Path.Combine(folder, Marker);
+            if (clear)
+            {
+                if (BaselineId(folder) != item.Id)
+                    return HubApiResponse.Error(409, new { error = "Baseline changed" });
+                File.Delete(marker);
+            }
+            else
+            {
+                var tmp = marker + ".tmp";
+                try
+                {
+                    File.WriteAllText(tmp, item.Id);
+                    File.Move(tmp, marker, overwrite: true);
+                }
+                finally { File.Delete(tmp); }
+            }
+        }
+        return HubApiResponse.Ok(new { ok = true });
+    }
+
+    public async Task<HubApiResponse> DeleteAsync(string? locoId, string? id, CancellationToken ct = default)
+    {
+        if (!ValidId(locoId) || !Guid.TryParseExact(id, "N", out var key))
+            return HubApiResponse.Error(400, new { error = "Invalid reading ID" });
+
+        var file = Path.Combine(Folder(locoId!), key.ToString("N") + ".json");
+        if (await ReadAsync(file, locoId!, ct) is null)
+            return HubApiResponse.Error(404, new { error = "Reading not found" });
+        lock (BaselineLock)
+        {
+            File.Delete(file);
+            if (BaselineId(Folder(locoId!)) == key.ToString("N"))
+                File.Delete(Path.Combine(Folder(locoId!), Marker));
+        }
+        return HubApiResponse.Ok(new { ok = true });
     }
 
     static bool Valid(Reading? data)

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Button, Group, Stack, Text } from "@mantine/core";
 import AppModal from "@/components/common/AppModal";
+import { useMovementTranslation } from "@/components/movement/movementI18n";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
 import { ensureClientRouteGraph } from "@/services/clientRouteGraphCache";
 import StationRoutesTab from "./StationRoutesTab";
@@ -8,6 +9,8 @@ import StationRoutesTab from "./StationRoutesTab";
 type Props = {
   layout: LayoutView;
   editingRouteId: string | null;
+  clone?: boolean | undefined;
+  locos: import("@/domain/domainTypes").Loco[];
   onClose: () => void;
   onSave: () => Promise<void>;
   onChanged: () => void;
@@ -18,8 +21,9 @@ type Props = {
  * Route Network no longer contains a nested station-route editor.
  */
 export default function StationRouteEditorDialog({
-  layout, editingRouteId, onClose, onSave, onChanged,
+  layout, editingRouteId, locos, clone, onClose, onSave, onChanged,
 }: Props) {
+  const mt = useMovementTranslation();
   const result = useMemo(() => {
     if (editingRouteId === null) return null;
     try {
@@ -38,7 +42,7 @@ export default function StationRouteEditorDialog({
         <StationRoutesTab
           layout={layout}
           graph={result.graph}
-          editingRouteId={editingRouteId}
+          editingRouteId={editingRouteId} locos={locos} clone={clone}
           editorOnly
           onSave={onSave}
           onChanged={onChanged}
@@ -46,10 +50,10 @@ export default function StationRouteEditorDialog({
         />
       )}
       <AppModal opened={editingRouteId !== null && !!result?.error}
-        onClose={onClose} title="Station Route Editor" centered draggable size="sm">
+        onClose={onClose} title={mt("stationEditorTitle")} centered draggable size="sm">
         <Stack gap="sm">
           <Text size="sm" c="red">{result?.error}</Text>
-          <Group justify="flex-end"><Button onClick={onClose}>Close</Button></Group>
+          <Group justify="flex-end"><Button onClick={onClose}>{mt("close")}</Button></Group>
         </Stack>
       </AppModal>
     </>

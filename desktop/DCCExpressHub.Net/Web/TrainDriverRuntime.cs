@@ -19,14 +19,21 @@ public sealed class TrainDriverRuntime
 
     readonly object _gate = new();
     readonly MovementRuntime _movement;
+    readonly SequentialMovementRuntime _sequences;
     readonly Dictionary<string, DriverState> _tasks = new(StringComparer.Ordinal);
     readonly Dictionary<int, string> _activeByLoco = new();
+    sealed class Preparation : CancellationTokenSource
+    {
+        public bool Aborted;
+    }
+    readonly Dictionary<string, Preparation> _preparing = new(StringComparer.Ordinal);
 
     public event Action<DriverState>? Changed;
 
-    public TrainDriverRuntime(MovementRuntime movement)
+    public TrainDriverRuntime(MovementRuntime movement, SequentialMovementRuntime sequences)
     {
         _movement = movement;
+        _sequences = sequences;
         _movement.Changed += OnMovementChanged;
     }
 
@@ -34,6 +41,13 @@ public sealed class TrainDriverRuntime
     {
         lock (_gate)
             return _tasks.Values.OrderBy(x => x.CreatedAt).ToArray();
+    }
+
+    public bool IsLocoManaged(int address)
+    {
+        lock (_gate)
+            if (_activeByLoco.ContainsKey(address)) return true;
+        return _movement.IsLocoManaged(address);
     }
 
     public (bool Ok, string? Error, DriverState? State) Start(
@@ -84,6 +98,7 @@ public sealed class TrainDriverRuntime
             return (false, "invalid_train_driver_request", null);
 
         var address = page.ExpectedLocoAddress.Value;
+        using var preparation = new Preparation();
         DriverState pending;
         lock (_gate)
         {
@@ -101,28 +116,32 @@ public sealed class TrainDriverRuntime
                 "created", "Preparing movement", null, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _tasks.Add(taskId, pending);
             _activeByLoco.Add(address, taskId);
+            _preparing.Add(taskId, preparation);
         }
 
-        Changed?.Invoke(pending);
         // Existing MovementRuntime validates physical source, track power,
         // safety sensors, Dispatcher and calibration exclusivity.
         (bool Ok, string? Error) result;
         try
         {
-            result = _movement.StartTransient(page,
-                calibrationBypass: false,
-                stationAlternatives: stationAlternatives);
+            Changed?.Invoke(pending);
+            result = preparation.IsCancellationRequested ? (false, "movement_cancelled") :
+                _movement.StartTransient(page, calibrationBypass: false,
+                    stationAlternatives: stationAlternatives, startCancellation: preparation.Token);
         }
         catch (Exception ex)
         {
             result = (false, ex.Message);
         }
+        lock (_gate) _preparing.Remove(taskId);
         if (!result.Ok)
         {
             DriverState failed;
             lock (_gate)
             {
-                failed = _tasks[taskId] with { Status = "error", Info = null, Error = result.Error };
+                failed = preparation.IsCancellationRequested
+                    ? pending with { Status = preparation.Aborted ? "aborted" : "stopped", Info = null }
+                    : pending with { Status = "error", Info = null, Error = result.Error };
                 _tasks[taskId] = failed;
                 _activeByLoco.Remove(address);
             }
@@ -160,6 +179,7 @@ public sealed class TrainDriverRuntime
         var source = first.RouteRef.FromBlockId;
         var destination = first.RouteRef.ToBlockId;
         var address = first.ExpectedLocoAddress.Value;
+        if (_movement.QuickRouteIssue(address) is { } issue) return (false, issue, null);
         if (source == destination || candidates.Any(page =>
                 page.ExpectedLocoAddress != address || page.RouteRef is null ||
                 page.RouteRef.FromBlockId != source ||
@@ -185,9 +205,63 @@ public sealed class TrainDriverRuntime
 
     const string PauseOwnerPrefix = "train-driver-pause:";
 
-    // Stop is a reversible pause, not MovementRuntime.Stop (which cancels the task).
-    // MovementRuntime.Hold commands speed zero and retains the current leg authority.
-    public bool Stop(string taskId)
+    // A sequence also owns its locomotive between child movements, during
+    // a dwell or a restart delay, when there is no active driver task.
+    public bool StopLocomotive(int address)
+    {
+        if (_sequences.StopLocomotive(address)) return true;
+        string? taskId;
+        lock (_gate) _activeByLoco.TryGetValue(address, out taskId);
+        return taskId is not null && Stop(taskId);
+    }
+
+    public bool Stop(string taskId) => EndRun(taskId, false);
+    public bool Abort(string taskId) => EndRun(taskId, true);
+
+    public int StopAllMovements(bool abort)
+    {
+        int preparing;
+        lock (_gate)
+        {
+            preparing = _preparing.Keys.Count(id => _tasks[id].Status == "created");
+            foreach (var start in _preparing.Values)
+            {
+                start.Aborted |= abort;
+                start.Cancel();
+            }
+        }
+        var count = _sequences.StopAllMovements(abort);
+        if (count == 0 && preparing > 0 && abort) _movement.EmergencyStop();
+        return count + preparing;
+    }
+
+    bool EndRun(string taskId, bool abort)
+    {
+        DriverState current;
+        bool preparing;
+        lock (_gate)
+        {
+            if (!_tasks.TryGetValue(taskId, out var state) ||
+                !_activeByLoco.TryGetValue(state.LocoAddress, out var owner) || owner != taskId)
+                return false;
+            current = state;
+            preparing = _preparing.TryGetValue(taskId, out var start);
+            if (start is not null)
+            {
+                start.Aborted |= abort;
+                start.Cancel();
+            }
+        }
+        // Registration and Stop share MovementRuntime's gate. If registration
+        // won the race, the new execution must also receive the stop.
+        if (_sequences.StopMovement(current.MovementId, abort)) return true;
+        if (preparing && abort) _movement.EmergencyStop();
+        return preparing;
+    }
+
+    // Explicit holds are distinct from a throttle Stop. A stopped train may
+    // lack the distance needed to reach calibrated cruise before braking.
+    public bool Pause(string taskId)
     {
         DriverState current;
         lock (_gate)
@@ -207,6 +281,8 @@ public sealed class TrainDriverRuntime
         DriverState updated;
         lock (_gate)
         {
+            if (!_activeByLoco.TryGetValue(current.LocoAddress, out var owner) || owner != taskId)
+                return false;
             updated = _tasks[taskId] with
             {
                 Status = "paused",
@@ -254,20 +330,6 @@ public sealed class TrainDriverRuntime
         return released;
     }
 
-    public bool Abort(string taskId)
-    {
-        DriverState state;
-        lock (_gate)
-        {
-            if (!_tasks.TryGetValue(taskId, out var found) ||
-                !_activeByLoco.TryGetValue(found.LocoAddress, out var current) ||
-                current != taskId)
-                return false;
-            state = found;
-        }
-        return _movement.Abort(state.MovementId, true);
-    }
-
     void OnMovementChanged(MovementRuntimeState movement)
     {
         DriverState? updated = null;
@@ -290,9 +352,13 @@ public sealed class TrainDriverRuntime
             {
                 if (movement.Status != "running" || _activeByLoco.ContainsKey(address))
                     return;
+                // A repeating shuttle reuses one child per direction. Keep
+                // its driver snapshot bounded across unlimited round trips.
+                var driverId = "movement:" + movement.PageId;
+                if (!movement.PageId.StartsWith("sequence-step-station-", StringComparison.Ordinal))
+                    driverId += ":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 current = new DriverState(
-                    "movement:" + movement.PageId + ":" +
-                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    driverId,
                     movement.PageId, address, movement.MovementName,
                     "running", movement.Info, movement.Error,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -313,9 +379,8 @@ public sealed class TrainDriverRuntime
                 "completed" => "completed",
                 _ => movement.Status
             };
-            // Stop means PAUSED: intermediate Movement status updates must
-            // not remove the stop until Resume is explicitly requested.
-            if (current.Status == "paused" && (status is "running" or "stopping"))
+            // Progress updates must not clear an explicit hold.
+            if (current.Status == "paused" && status == "running")
                 return;
             updated = current with
             {

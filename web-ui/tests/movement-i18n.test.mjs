@@ -57,10 +57,7 @@ test("Movement UI translation keys stay in sync for English Hungarian and German
         locale
       )
         .filter(
-          key =>
-            key.startsWith(
-              "movement"
-            )
+          key => key.startsWith("movement") || key.startsWith("sequence")
         )
         .sort();
 

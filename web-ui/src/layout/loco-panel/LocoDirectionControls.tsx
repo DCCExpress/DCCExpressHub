@@ -13,6 +13,7 @@ type LocoDirectionControlsProps = {
   speed: number;
   direction: Direction;
   disabled?: boolean;
+  directionLocked?: boolean;
   onForward: () => void;
   onReverse: () => void;
   onStop: () => void;
@@ -22,6 +23,7 @@ export default function LocoDirectionControls({
   speed,
   direction,
   disabled = false,
+  directionLocked = false,
   onForward,
   onReverse,
   onStop,
@@ -37,7 +39,7 @@ export default function LocoDirectionControls({
             ? "filled"
             : "light"
         }
-        disabled={disabled}
+        disabled={disabled || directionLocked}
         leftSection={
           <IconPlayerTrackPrev size={14} />
         }
@@ -66,7 +68,7 @@ export default function LocoDirectionControls({
             ? "filled"
             : "light"
         }
-        disabled={disabled}
+        disabled={disabled || directionLocked}
         rightSection={
           <IconPlayerTrackNext size={14} />
         }

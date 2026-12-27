@@ -1675,6 +1675,8 @@ namespace DCCExpressHub.Desktop
             }
             catch (Exception ex)
             {
+                var stage = StartupText.Text;
+                AppendServerLog("HUB", $"{stage} (0x{ex.HResult:X8}) {ex}");
                 await StopBackendAsync();
 
                 Browser.Visibility =
@@ -1688,7 +1690,7 @@ namespace DCCExpressHub.Desktop
 
                 ShowValidation(
                     L("startupError") +
-                    ex.Message);
+                    stage + " " + ex.Message);
             }
             finally
             {

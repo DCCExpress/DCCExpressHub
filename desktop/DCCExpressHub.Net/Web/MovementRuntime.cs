@@ -27,6 +27,9 @@ public sealed record MovementRuntimeState(
     string? TargetReferenceDirection = null,
     bool? TargetOrientationReversed = null)
 {
+    internal int? StationViaSeconds { get; init; }
+    internal bool StationSectionBlocked { get; init; }
+    internal int? StationSectionTarget { get; init; }
     public MovementDisplayLeg[] PlannedLegs { get; init; } = [];
 }
 
@@ -110,6 +113,29 @@ public sealed class MovementRouteRefModel
 
 public sealed class MovementPageModel
 {
+    // Server-only data, populated from the saved station template.
+    internal Dictionary<int, SequentialMovementRuntime.Step>? StationViaWaits { get; set; }
+    internal (int Leg, int Block)[] StationViaPlatforms { get; set; } = [];
+
+    // Arrival leg 0 leads to the first intermediate block, or the destination.
+    internal int SectionEnd(int firstLeg)
+    {
+        var end = RouteRef!.ViaBlockIds.Length;
+        if (StationViaWaits != null)
+            foreach (var index in StationViaWaits.Keys)
+                if (index >= firstLeg && index < end) end = index;
+        return end;
+    }
+
+    internal int SectionTarget(int firstLeg)
+    {
+        var end = SectionEnd(firstLeg);
+        return end < RouteRef!.ViaBlockIds.Length ? RouteRef.ViaBlockIds[end] : RouteRef.ToBlockId;
+    }
+
+    internal Random? StationPlatformRandom { get; set; }
+    internal Func<int, int, bool>? StationCertain { get; init; }
+
     internal MovementPageModel AtCruise(int step)
     {
         var copy = (MovementPageModel)MemberwiseClone();
@@ -203,7 +229,7 @@ public sealed record MovementSafetyEmergencyStop(
 /// sensor conditions, throttle, block transitions and action execution live
 /// here in the backend.
 /// </summary>
-public sealed class MovementRuntime
+public sealed partial class MovementRuntime
 {
     sealed class ResourceLeaveState
     {
@@ -224,7 +250,7 @@ public sealed class MovementRuntime
         public bool Fired { get; set; }
     }
 
-    sealed record StationAlternative(MovementPageModel Page, MovementPlanModel Plan);
+    internal sealed record StationAlternative(MovementPageModel Page, MovementPlanModel Plan);
 
     sealed class Execution
     {
@@ -321,7 +347,7 @@ public sealed class MovementRuntime
     }
     readonly Dictionary<string, Execution> _executions = new(StringComparer.Ordinal);
     // Reserve a locomotive across Sequential Movement waits and direction changes.
-    readonly Dictionary<int, string> _sequenceOwners = [];
+    readonly Dictionary<int, (string Prefix, CancellationToken Stop)> _sequenceOwners = [];
     readonly Dictionary<string, MovementRuntimeState> _states = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pendingAudio = new(StringComparer.Ordinal);
     readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
@@ -1017,13 +1043,20 @@ public sealed class MovementRuntime
                 _executions.Values.Any(execution => execution.LocoAddress == locoAddress);
     }
 
+    internal string? QuickRouteIssue(int address)
+    {
+        if (IsLocoManaged(address)) return "locomotive_already_managed";
+        return _hubState.Locos.TryGetValue(address, out var loco) && loco.Speed != 0
+            ? "locomotive_moving" : null;
+    }
+
     public bool IsLocoExecutionRunning(int locoAddress)
     {
         lock (_gate)
             return _executions.Values.Any(execution => execution.LocoAddress == locoAddress);
     }
 
-    public bool ReserveSequentialLocomotive(int locoAddress, string prefix)
+    public bool ReserveSequentialLocomotive(int locoAddress, string prefix, CancellationToken stop)
     {
         if (locoAddress <= 0 || string.IsNullOrWhiteSpace(prefix)) return false;
         lock (_gate)
@@ -1031,7 +1064,7 @@ public sealed class MovementRuntime
             if (_sequenceOwners.ContainsKey(locoAddress) ||
                 _executions.Values.Any(execution => execution.LocoAddress == locoAddress))
                 return false;
-            _sequenceOwners[locoAddress] = prefix;
+            _sequenceOwners[locoAddress] = (prefix, stop);
             return true;
         }
     }
@@ -1041,7 +1074,7 @@ public sealed class MovementRuntime
         lock (_gate)
         {
             if (_sequenceOwners.TryGetValue(locoAddress, out var owner) &&
-                owner == prefix)
+                owner.Prefix == prefix)
                 _sequenceOwners.Remove(locoAddress);
         }
     }
@@ -2717,68 +2750,79 @@ public sealed class MovementRuntime
             .SequenceEqual(candidate.Resources.Select(item => item.Key)) &&
         completed.TurnoutStates.SequenceEqual(candidate.TurnoutStates);
 
-    MovementPlanLegModel? TrySelectStationAlternative(
-        Execution execution,
-        MovementPlanLegModel blockedLeg)
+    // Start with complete, eligible routes in cost order. Keep the destination
+    // draw independent of how many VIA tracks lead there. Each subsequent
+    // draw narrows those routes, so incompatible tracks cannot be combined.
+    internal static T? ChooseStationRoute<T>(
+        IEnumerable<T> ranked, Func<T, MovementPageModel> pageOf, int firstLeg = 0) where T : class
     {
-        // The physical locomotive is stopped at blockedLeg.From. A candidate
-        // must represent exactly the already traversed physical legs; a mere
-        // common station name or destination is NOT sufficient.
-        if (execution.StationAlternatives.Length < 2 ||
-            blockedLeg.From.BlockId is null ||
-            execution.Moving)
-            return null;
+        var routes = ranked.ToArray();
+        if (routes.Length < 2) return routes.FirstOrDefault();
+        var first = pageOf(routes[0]);
+        if (first.StationPlatformRandom is not { } random) return routes[0];
 
-        var legIndex = blockedLeg.Index;
-        var currentPlan = execution.Plan;
-        var candidate = execution.StationAlternatives
-            .Where(option =>
+        void ChooseTrack(Func<MovementPageModel, int> track)
+        {
+            var groups = routes.GroupBy(route => track(pageOf(route))).ToArray();
+            if (groups.Length > 1) routes = groups[random.Next(groups.Length)].ToArray();
+        }
+
+        // Draw only as far as the next stop. Later choices use fresh occupancy
+        // after the dwell, with the completed physical prefix held fixed.
+        ChooseTrack(page => page.SectionTarget(firstLeg));
+        var end = first.SectionEnd(firstLeg);
+        for (var i = 0; i < first.StationViaPlatforms.Length && routes.Length > 1; i++)
+            if (first.StationViaPlatforms[i].Leg >= firstLeg && first.StationViaPlatforms[i].Leg < end)
+                ChooseTrack(page => page.StationViaPlatforms[i].Block);
+        return routes[0];
+    }
+
+    // A continuation must preserve the exact physical legs already travelled
+    // and have its own validated braking plan when precision is enabled.
+    StationAlternative? StationContinuation(Execution execution, int firstLeg, bool afterStop)
+    {
+        if (execution.Moving || execution.CurrentBlockId == null) return null;
+        var current = execution.Plan;
+        var choices = execution.StationAlternatives;
+        if (choices.Length == 0) choices = [new(execution.Page, current)];
+        var alternatives = choices.Where(option =>
                 (!execution.Precision || execution.Holds.ContainsKey(option.Plan)) &&
-                option.Plan.Legs.Length > legIndex &&
-                option.Plan.Legs[legIndex].From.BlockId ==
-                    blockedLeg.From.BlockId &&
-                // A different arrival track can still share the next block.
-                // Do not wait for C1 when the branch to C2 diverges later.
-                option.Plan.Blocks[^1].BlockId !=
-                    currentPlan.Blocks[^1].BlockId &&
-                Enumerable.Range(0, legIndex).All(index =>
-                    SameCompletedLeg(currentPlan.Legs[index],
-                        option.Plan.Legs[index])) &&
-                // A currently occupied later block is not a safe alternative.
-                // Waiting is better than repeatedly diverting between blocked
-                // station tracks.
-                option.Plan.Legs.Skip(legIndex).All(next =>
-                    TargetBlockBasicallyFree(next) &&
-                    SafetyFree(EffectiveSafetySensors(option.Page, next))))
-            .OrderBy(option => option.Plan.Legs.Length - legIndex)
-            .ThenBy(option => option.Plan.Legs.Skip(legIndex)
-                .Sum(next => next.TurnoutStates.Length))
-            .FirstOrDefault();
+                option.Plan.Legs.Length > firstLeg &&
+                option.Plan.Legs[firstLeg].From.BlockId == execution.CurrentBlockId &&
+                (!afterStop || option.Page.StationViaWaits?.ContainsKey(firstLeg - 1) == true) &&
+                Enumerable.Range(0, firstLeg).All(index =>
+                    SameCompletedLeg(current.Legs[index], option.Plan.Legs[index]))).ToArray();
+        var deferred = QueueStationDeparture(execution.LocoAddress, alternatives, firstLeg, onlyIfQueued: !afterStop);
+        var ranked = alternatives.Where(option => !deferred.Contains(option.Page) &&
+                AutoSectionBlocker(option.Page, option.Plan, firstLeg) == null)
+            .OrderBy(option => RouteCost(option.Plan, firstLeg));
+        return ChooseStationRoute(ranked, option => option.Page, firstLeg);
+    }
 
-        if (candidate is null)
-            return null;
-
-        var alternateLeg = candidate.Plan.Legs[legIndex];
-        _log.LogInformation(
-            "Station Route {Movement} loco #{Loco}: replanning at {Current} from blocked {OldTarget} to {NewTarget}; destination {Destination}",
-            execution.Page.Name,
-            execution.LocoAddress,
-            blockedLeg.From.Name,
-            blockedLeg.To.Name,
-            alternateLeg.To.Name,
-            candidate.Plan.Blocks[^1].Name);
-
+    void UseStationRoute(Execution execution, StationAlternative candidate, int firstLeg)
+    {
         execution.Page = candidate.Page;
         execution.Plan = candidate.Plan;
         Publish(execution, execution.State with
         {
             PlannedLegs = MovementDisplayLeg.FromPlan(candidate.Plan),
             RouteDescription = candidate.Plan.DescribeRoute(),
-            Info = "Station Route replanned at " + blockedLeg.From.Name +
-                ": destination " + currentPlan.Blocks[^1].Name +
-                " unavailable; new destination " +
-                candidate.Plan.Blocks[^1].Name
+            StationSectionTarget = candidate.Page.SectionTarget(firstLeg),
+            StationSectionBlocked = false, StationViaSeconds = null, Info = null
         });
+    }
+
+    MovementPlanLegModel? TrySelectStationAlternative(Execution execution, MovementPlanLegModel blockedLeg)
+    {
+        if (execution.StationAlternatives.Length < 2 || blockedLeg.From.BlockId is null) return null;
+        var candidate = StationContinuation(execution, blockedLeg.Index, afterStop: false);
+        if (candidate == null) return null;
+        var alternateLeg = candidate.Plan.Legs[blockedLeg.Index];
+        _log.LogInformation(
+            "Station Route {Movement} loco #{Loco}: replanning at {Current} from blocked {OldTarget} to {NewTarget}; destination {Destination}",
+            execution.Page.Name, execution.LocoAddress, blockedLeg.From.Name,
+            blockedLeg.To.Name, alternateLeg.To.Name, candidate.Plan.Blocks[^1].Name);
+        UseStationRoute(execution, candidate, blockedLeg.Index);
         return alternateLeg;
     }
 
@@ -2946,6 +2990,13 @@ public sealed class MovementRuntime
         {
             execution.Cancellation.Token.ThrowIfCancellationRequested();
 
+            if (execution.Page.StationCertain != null &&
+                YieldStationDeparture(execution, leg.Index))
+            {
+                await Task.Delay(150, execution.Cancellation.Token);
+                continue;
+            }
+
             var result =
                 await _dispatcher.AcquireLegAsync(
                     new DispatcherLegRequest(
@@ -2977,6 +3028,8 @@ public sealed class MovementRuntime
 
             if (result.Ok && result.Lease is not null)
             {
+                if (execution.Page.StationCertain != null)
+                    EndStationDeparture(execution.LocoAddress);
                 execution.TargetBlockId = leg.To.BlockId;
 
                 Patch(
@@ -3267,13 +3320,15 @@ public sealed class MovementRuntime
                 if (sensor == 0 || !_layout.ArmBrake(sensor, edge))
                     throw new InvalidOperationException("precision_destination_not_clear");
                 execution.PrecisionStopped = false;
-                execution.DesiredSpeed = execution.Page.Speed;
                 brake = Brake(brakeLifetime!.Token);
             }
             var reedArrivalBaseline = _layout.ReedDetectionMode &&
                 leg.To.SensorAddress is >= 1 and <= 65535
                     ? _layout.SensorOnGeneration((ushort)leg.To.SensorAddress.Value)
                     : 0;
+            // A short pause can have been released while awaiting the route,
+            // before WaitForExternalHolds observed it. Depart at validated cruise.
+            execution.DesiredSpeed = execution.Page.Speed;
             execution.Moving = true;
             await ApplySpeed(execution, force: true);
 
@@ -3604,7 +3659,9 @@ public sealed class MovementRuntime
                 50,
                 execution.Cancellation.Token);
 
-            if (finalLeg)
+            // A scheduled VIA stop uses the same braking and arrival path as
+            // the destination. Do not acquire or prepare the next leg yet.
+            if (finalLeg || execution.Page.StationViaWaits?.ContainsKey(leg.Index) == true)
             {
                 // ARRIVED blocking actions are allowed to roll the train a bit
                 // farther before the automatic final stop.
@@ -3904,6 +3961,52 @@ public sealed class MovementRuntime
         }
     }
 
+    internal static string StationSectionWait(int blockId) =>
+        $"Waiting at block #{blockId} for a clear route to the next stop";
+
+    async Task WaitAtStationVia(Execution execution, SequentialMovementRuntime.Step stop, int firstLeg)
+    {
+        var token = execution.Cancellation.Token;
+        var duration = SequentialMovementRuntime.WaitSeconds(stop);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (!execution.FinishAtNextBlock)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_hubState.EmergencyStop) throw new InvalidOperationException("emergency_stop_active");
+            if (!_hubState.TrackPower) throw new InvalidOperationException("track_power_off");
+            var left = duration - (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
+            if (left > 0)
+            {
+                if (execution.State.StationViaSeconds != left)
+                    Publish(execution, execution.State with {
+                        StationViaSeconds = left, Info = $"Stopped at block #{stop.BlockId} · waiting {left} s"
+                    });
+                await Task.Delay(100, token);
+                continue;
+            }
+
+            // Do not restart the timer or prepare a lease while the onward
+            // section is busy. The train remains stopped at this VIA.
+            if (execution.CurrentBlockId != stop.BlockId ||
+                execution.Page.StationCertain?.Invoke(execution.LocoAddress, stop.BlockId) != true)
+                throw new InvalidOperationException("station_shuttle_tracking");
+            var next = StationContinuation(execution, firstLeg, afterStop: true);
+            token.ThrowIfCancellationRequested();
+            if (next != null)
+            {
+                UseStationRoute(execution, next, firstLeg);
+                return;
+            }
+            if (!execution.State.StationSectionBlocked)
+                Publish(execution, execution.State with {
+                    StationViaSeconds = null, StationSectionBlocked = true, StationSectionTarget = null,
+                    Info = StationSectionWait(stop.BlockId)
+                });
+            await Task.Delay(200, token);
+        }
+        Publish(execution, execution.State with { StationViaSeconds = null, StationSectionBlocked = false, Info = null });
+    }
+
     async Task RunExecution(Execution execution)
     {
         try
@@ -3920,6 +4023,10 @@ public sealed class MovementRuntime
             for (var legIndex = 0; legIndex < execution.Plan.Legs.Length; legIndex++)
             {
                 await TraverseLeg(execution, execution.Plan.Legs[legIndex]);
+                // A diversion may have changed both the plan and the VIA block.
+                if (!execution.FinishAtNextBlock &&
+                    execution.Page.StationViaWaits?.TryGetValue(legIndex, out var stop) == true)
+                    await WaitAtStationVia(execution, stop, legIndex + 1);
                 // Finish means the last block arrival has completed with the
                 // normal final-leg zero-speed command, not a task cancellation.
                 if (execution.FinishAtNextBlock)
@@ -4082,6 +4189,8 @@ public sealed class MovementRuntime
         }
         finally
         {
+            if (execution.Page.StationCertain != null)
+                EndStationDeparture(execution.LocoAddress);
             ReleaseAllPreparedLegs(
                 execution);
 
@@ -4270,19 +4379,34 @@ public sealed class MovementRuntime
             false);
     }
 
-    public string? CheckPrecisionRoute(IEnumerable<MovementPageModel> pages, int address)
+    public string? CheckPrecisionRoute(IEnumerable<MovementPageModel> pages, int address,
+        IEnumerable<MovementPageModel>? skippedSegments = null, JsonElement? layout = null)
     {
         try
         {
-            if (!_layout.PrecisionEnabled) return null;
-            if (_layout.ReedDetectionMode) return "precision_requires_occupancy";
-            var planner = new PrecisionStopPlanner(_env);
+            // Every leg must still be executable, even with precision braking off.
+            var precision = _layout.PrecisionEnabled;
+            if (precision && _layout.ReedDetectionMode) return "precision_requires_occupancy";
+            var planner = precision ? new PrecisionStopPlanner(_env) : null;
             var reversed = _hubState.IsLocoOrientationReversed(address);
+            using var snapshot = layout.HasValue ? null : _planBuilder.LoadPlanSnapshot();
+            var root = layout ?? snapshot!.RootElement;
+            // Starting at a later checkpoint still requires a valid saved
+            // sequence. Skipped legs must not change the actual orientation.
+            if (skippedSegments != null)
+                foreach (var skipped in skippedSegments)
+                {
+                    try { _planBuilder.Build(skipped, root); }
+                    catch (InvalidOperationException ex) { return $"{skipped.Name}: {ex.Message}"; }
+                }
             foreach (var page in pages)
             {
                 if (page.Actions.Any(a => a.Kind == "speed"))
-                    return "Precision braking requires constant speed. Remove speed actions.";
-                var plan = _planBuilder.Build(page);
+                    return "Remove legacy speed actions before starting this movement.";
+                MovementPlanModel plan;
+                try { plan = _planBuilder.Build(page, root); }
+                catch (InvalidOperationException ex) { return $"{page.Name}: {ex.Message}"; }
+                if (planner is null) continue;
                 if (plan.Direction is not ("forward" or "reverse")) return "precision_direction_missing";
                 var forward = (plan.Direction == "forward") ^ reversed;
                 var stop = planner.Plan(plan, address, forward, planner.StepFor(address));
@@ -4294,8 +4418,9 @@ public sealed class MovementRuntime
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Invalid precision route");
-            return "Precision braking: verify saved locomotive, route and block data.";
+            _log.LogWarning(ex, "Route preflight failed");
+            return _layout.PrecisionEnabled ? "Precision braking: verify saved locomotive, route and block data."
+                : "movement_route_topology_incomplete";
         }
     }
 
@@ -4304,10 +4429,14 @@ public sealed class MovementRuntime
     // Unknown sensor state, occupied intermediate/destination blocks and
     // another locomotive's target reservations are never treated as free.
     public (bool Available, int Cost, string? Reason) EvaluateAutoRoute(
-        MovementPageModel page)
+        MovementPageModel page, JsonElement? layout = null) =>
+        EvaluateAutoRoute(page, layout, out _);
+
+    internal (bool Available, int Cost, string? Reason) EvaluateAutoRoute(
+        MovementPageModel page, JsonElement? layout, out MovementPlanModel? plan)
     {
-        MovementPlanModel plan;
-        try { plan = _planBuilder.Build(page); }
+        plan = null;
+        try { plan = layout.HasValue ? _planBuilder.Build(page, layout.Value) : _planBuilder.Build(page); }
         catch (Exception ex) { return (false, int.MaxValue, ex.Message); }
         if (plan.Direction is not ("forward" or "reverse") ||
             plan.Blocks.Length < 2 ||
@@ -4319,73 +4448,80 @@ public sealed class MovementRuntime
         var liveSource = Block(source.BlockId.Value);
         if (liveSource is null || liveSource.LocoAddress != page.ExpectedLocoAddress)
             return (false, int.MaxValue, "source_loco_mismatch");
-        if (CheckPrecisionRoute([page], liveSource.LocoAddress) is string precisionError)
+        if (_layout.PrecisionEnabled && CheckPrecisionRoute([page], liveSource.LocoAddress, layout: layout) is string precisionError)
             return (false, int.MaxValue, precisionError);
-        foreach (var block in plan.Blocks.Skip(1))
+        var reason = AutoSectionBlocker(page, plan, 0, preflight: true);
+        return reason == null ? (true, RouteCost(plan, 0), null) : (false, int.MaxValue, reason);
+    }
+
+    static int RouteCost(MovementPlanModel plan, int firstLeg) =>
+        (plan.Legs.Length - firstLeg) * 100 + plan.Legs.Skip(firstLeg).Sum(leg => leg.TurnoutStates.Length);
+
+    // Keep the entire plan for topology, precision and orientation checks.
+    // Only live occupancy and reservations beyond a scheduled stop can wait.
+    string? AutoSectionBlocker(MovementPageModel page, MovementPlanModel plan, int firstLeg, bool preflight = false)
+    {
+        var end = page.StationViaWaits == null ? plan.Legs.Length - 1 : page.SectionEnd(firstLeg);
+        var leases = _dispatcher.Snapshot();
+        var lastCheck = preflight ? plan.Legs.Length - 1 : end;
+        for (var i = firstLeg; i <= lastCheck; i++)
         {
-            if (block.BlockId is not > 0)
-                return (false, int.MaxValue, "missing_route_block");
-            var live = Block(block.BlockId.Value);
-            if (live is null)
-                return (false, int.MaxValue, "route_block_missing");
-            if (!_layout.ReedDetectionMode &&
-                (live.SensorAddress == 0 ||
-                 !_layout.TryGetSensorState(live.SensorAddress, out _)))
-                return (false, int.MaxValue, "route_sensor_unknown");
-            if ((!_layout.ReedDetectionMode &&
-                 _layout.TryGetSensorState(live.SensorAddress, out var occupied) &&
-                 occupied) || live.Occupied || live.LocoAddress > 0 ||
-                live.TargetLocoAddress > 0)
-                return (false, int.MaxValue, "route_block_occupied_or_reserved");
+            var leg = plan.Legs[i];
+            if (leg.To.BlockId is not > 0) return "missing_route_block";
+            var live = Block(leg.To.BlockId.Value);
+            if (live == null) return "route_block_missing";
+            var occupied = false;
+            if (!_layout.ReedDetectionMode && (live.SensorAddress == 0 ||
+                !_layout.TryGetSensorState(live.SensorAddress, out occupied)))
+                return "route_sensor_unknown";
+            if (i > end) continue;
+            if (occupied || live.Occupied || live.LocoAddress > 0 || live.TargetLocoAddress > 0 ||
+                (!preflight && (live.TargetOnly || !string.IsNullOrEmpty(live.LocoId))))
+                return "route_block_occupied_or_reserved";
+            if (!SafetyFree(EffectiveSafetySensors(page, leg)))
+                return "route_safety_sensor_not_free";
+
+            // The Dispatcher still acquires each leg under its own locks.
+            if (leases.Length == 0 || (i != firstLeg && page.StationViaWaits == null)) continue;
+            var segments = leg.Resources.Where(r => r.Kind == "segment")
+                .Select(r => DispatcherRuntime.ResourceToken("segment:" + r.Name)).ToHashSet();
+            if (leases.Any(lease => lease.LocoAddress != page.ExpectedLocoAddress &&
+                (lease.ToBlockId == leg.To.BlockId || lease.ResourceTokens.Any(segments.Contains))))
+                return "route_resource_reserved";
         }
-        // Check the same turnout/segment detectors which Dispatcher later
-        // checks when acquiring each leg. These must be known and FREE.
-        foreach (var leg in plan.Legs)
-            foreach (var sensor in EffectiveSafetySensors(page, leg))
-                if (!_layout.TryGetSensorState(sensor, out var occupied) || occupied)
-                    return (false, int.MaxValue, "route_safety_sensor_not_free");
-
-        // Avoid an already-reserved first leg. This is advisory only; the
-        // Dispatcher always rechecks under its own locks at acquisition.
-        var firstLeg = plan.Legs[0];
-        var firstTokens = firstLeg.Resources
-            .Where(resource => resource.Kind == "segment")
-            .Select(resource => DispatcherRuntime.ResourceToken(
-                "segment:" + resource.Name))
-            .ToHashSet();
-        if (_dispatcher.Snapshot().Any(lease =>
-                lease.LocoAddress != page.ExpectedLocoAddress &&
-                (lease.ToBlockId == firstLeg.To.BlockId ||
-                 lease.ResourceTokens.Any(firstTokens.Contains))))
-            return (false, int.MaxValue, "route_resource_reserved");
-
-        // Prefer fewer block transitions, then fewer turnout requirements.
-        return (
-            true,
-            (plan.Blocks.Length - 1) * 100 +
-            plan.Legs.Sum(leg => leg.TurnoutStates.Length),
-            null);
+        return null;
     }
 
     public (bool Ok, string? Error) StartTransient(
         MovementPageModel page,
         bool calibrationBypass = true,
-        MovementPageModel[]? stationAlternatives = null) =>
+        MovementPageModel[]? stationAlternatives = null,
+        CancellationToken startCancellation = default) =>
         StartSavedPage(
             page,
             calibrationBypass,
-            stationAlternatives);
+            stationAlternatives,
+            startCancellation);
 
     (bool Ok, string? Error) StartSavedPage(
         MovementPageModel page,
         bool calibrationBypass,
-        MovementPageModel[]? stationAlternatives = null)
+        MovementPageModel[]? stationAlternatives = null,
+        CancellationToken startCancellation = default)
     {
         if (!calibrationBypass &&
             _exclusiveGate.CalibrationActive)
             return (
                 false,
                 "calibration_active");
+
+        // Direct transient requests must obey the same rule as Drive to Block.
+        var quickRoute = page.Id?.StartsWith("quick-route-loco-", StringComparison.Ordinal) == true;
+        if (quickRoute)
+        {
+            if (page.ExpectedLocoAddress is not > 0) return (false, "invalid_transient_movement");
+            if (QuickRouteIssue(page.ExpectedLocoAddress.Value) is { } issue) return (false, issue);
+        }
 
         MovementPlanModel plan;
 
@@ -4667,8 +4803,14 @@ public sealed class MovementRuntime
         // requests can race through the initial validation.
         lock (_gate)
         {
-            if (_sequenceOwners.TryGetValue(execution.LocoAddress, out var reservedPrefix) &&
-                !page.Id.StartsWith(reservedPrefix + "-", StringComparison.Ordinal))
+            // The locomotive may have started while the route was being validated.
+            if (quickRoute && QuickRouteIssue(execution.LocoAddress) is { } quickIssue)
+            {
+                execution.Cancellation.Dispose();
+                return (false, quickIssue);
+            }
+            if (_sequenceOwners.TryGetValue(execution.LocoAddress, out var sequence) &&
+                !page.Id.StartsWith(sequence.Prefix + "-", StringComparison.Ordinal))
             {
                 execution.Cancellation.Dispose();
                 return (false, "locomotive_reserved_by_sequence");
@@ -4707,6 +4849,13 @@ public sealed class MovementRuntime
             {
                 _log.LogWarning(ex, "Invalid precision braking configuration");
                 return (false, "Precision braking: verify saved locomotive, route and block data.");
+            }
+            // Stop may have arrived while validating a new leg. Check under
+            // the same lock used by Stop to find registered executions.
+            if (startCancellation.IsCancellationRequested || sequence.Stop.IsCancellationRequested)
+            {
+                execution.Cancellation.Dispose();
+                return (false, startCancellation.IsCancellationRequested ? "movement_cancelled" : "sequence_stopped");
             }
             _executions[page.Id] = execution;
             _states[page.Id] = execution.State;
@@ -4820,7 +4969,8 @@ public sealed class MovementRuntime
             {
                 // A failed check must leave the hold and the restart intent intact.
                 // Only another explicit release may retry, never a sensor edge.
-                if (execution.PrecisionStopped || string.IsNullOrWhiteSpace(execution.ActiveLegOwnerId))
+                if (!_hubState.TrackPower || _hubState.EmergencyStop || execution.PrecisionStopped ||
+                    string.IsNullOrWhiteSpace(execution.ActiveLegOwnerId))
                     return false;
                 var authority = _dispatcher.ValidateHeldLeg(execution.ActiveLegOwnerId);
                 if (!authority.Ok)
@@ -4914,7 +5064,18 @@ public sealed class MovementRuntime
         return true;
     }
 
+    // Some stations toggle pause. Serialize concurrent Abort requests and
+    // recheck the published state before sending another station command.
+    readonly SemaphoreSlim _emergencyGate = new(1, 1);
+
     async Task EnsureEmergencyStopAsync()
+    {
+        await _emergencyGate.WaitAsync();
+        try { await ApplyEmergencyStopAsync(); }
+        finally { _emergencyGate.Release(); }
+    }
+
+    async Task ApplyEmergencyStopAsync()
     {
         /*
          * DccExCommandCenter.EmergencyStopAsync() is deliberately a toggle:
@@ -5017,7 +5178,7 @@ public sealed class MovementRuntime
         return stopped;
     }
 
-    public int StopAll(bool emergencyStop)
+    public int StopAll(bool emergencyStop, bool hasSequences = false)
     {
         string[] pageIds;
 
@@ -5047,8 +5208,7 @@ public sealed class MovementRuntime
                 count++;
         }
 
-        if (emergencyStop &&
-            count > 0)
+        if (emergencyStop && (count > 0 || hasSequences))
             _ = EnsureEmergencyStopAsync();
 
         return count;

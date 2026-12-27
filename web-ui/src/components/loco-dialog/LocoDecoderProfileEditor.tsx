@@ -2,10 +2,10 @@ import AppModal from "../common/AppModal";
 import {
   IconAdjustmentsHorizontal,
   IconCpu,
-  IconHistory,
+  IconStarFilled,
 } from "@tabler/icons-react";
 import i18n from "i18next";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Badge,
@@ -15,9 +15,7 @@ import {
   NumberInput,
   Pagination,
   Progress,
-  SimpleGrid,
   SegmentedControl,
-  Select,
   Stack,
   Table,
   Text,
@@ -31,16 +29,21 @@ import {
 } from "../../api/commandCenterInfo";
 import { BitEditor, CvValueFormats } from "../programming/CvByteEditor";
 import { useDecoderHistory } from "./useDecoderHistory";
+import { baselineValues, cvDifference } from "../../domain/decoderComparison";
+import DecoderHistoryDialog from "./DecoderHistoryDialog";
 import {
   cvRange,
   readCvSeries,
   decoderSession,
 } from "../../domain/decoderSession";
 import { CvHelpPanel } from "../programming/CvHelpPanel";
+import { DecoderInfo, decoderCvHelp } from "../programming/DecoderInfo";
+import { identifyDecoder, identificationCvs, mergeIdentity, protectedCv, savedDecoderBytes, updateLive, writeContext } from "../../domain/decoderIdentity";
 import type { Loco } from "../../domain/domainTypes";
 
 type Profile = {
   address: number;
+  readAt?: string;
   cvValues: Record<string, number>;
   identity?: {
     manufacturerId?: number;
@@ -63,6 +66,31 @@ const labels: Record<number, string> = {
   95: "reverse_trim",
 };
 const t = (key: string) => i18n.t("locoEditor." + key);
+function ComparedValue({ value, reference }: {
+  value: number | undefined;
+  reference: number | undefined;
+}) {
+  const difference = cvDifference(value, reference);
+  if (!difference) return <Table.Td>{value ?? "—"}</Table.Td>;
+  const higher = difference === "higher";
+  const label = i18n.t(higher ? "locoEditor.cvHigher" : "locoEditor.cvLower", { value, reference });
+  return (
+    <Table.Td>
+      <Badge
+        variant="light"
+        color={higher ? "orange" : "cyan"}
+        c={higher ? "light-dark(#973900, #ffbd80)" : "light-dark(#005c70, #7beaff)"}
+        size="lg"
+        radius="sm"
+        title={label}
+        aria-label={label}
+      >
+        {higher ? "↑" : "↓"} {value}
+      </Badge>
+    </Table.Td>
+  );
+}
+
 const valid = (v: number | string, min: number, max: number) =>
   typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
@@ -172,9 +200,19 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     !valid(address, 1, 10239);
   const canRead =
     !disabled && (pom ? caps?.pomRead : caps?.serviceModeProgramming);
+  const cached = useMemo(() => savedDecoderBytes(address, {
+    8: profile?.identity?.manufacturerId,
+    7: profile?.identity?.decoderVersion,
+    ...profile?.cvValues,
+  }, history.items, profile?.readAt), [address, profile, history.items]);
+  const identity = mergeIdentity(cached, live);
+  const decoder = identifyDecoder(identity);
+  const fromStorage = Object.keys(identity).some(key => live[Number(key)] === undefined);
+  const readOnly = !!protectedCv(Number(cv), decoder);
   const canWrite =
-    !disabled && (pom ? caps?.pomProgramming : caps?.serviceModeProgramming);
-  const saved = profile?.cvValues ?? {};
+    !disabled && !readOnly && !history.loading && (pom ? caps?.pomProgramming : caps?.serviceModeProgramming);
+  const baseline = history.baseline;
+  const saved = baselineValues(baseline?.reading.cvValues, profile);
   const n = Number(cv);
   const select = (v: number | string) => {
     setCv(v);
@@ -198,6 +236,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
   async function run(cvs: number[], write?: number) {
     if (
       !cvs.length ||
+      (write !== undefined && protectedCv(cvs[0]!, decoder)) ||
       running.current ||
       !(write === undefined ? canRead : canWrite)
     )
@@ -210,6 +249,9 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     setError("");
     setBusy(pom ? "POM" : t("cvChecking"));
     const cvValues: Record<number, number> = {};
+    const missed: number[] = [];
+    const locoNetBatch = write === undefined && cvs.length > 1 &&
+      ["loconet", "loconet-serial"].includes(info?.type.toLowerCase() ?? "");
     const check = () => {
       if (cancel.current || !active.current) throw Error(t("stopped"));
     };
@@ -222,7 +264,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
           return wsApi.programmingRequest(
             "loco-cv-" + wsApi.clientUuid + "-" + Date.now() + "-" + args.cv,
             action,
-            args,
+            action === "writeCv" || action === "pomWriteCv" ? {...args, ...writeContext(decoder)} : args,
             30000,
           );
         },
@@ -260,16 +302,27 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
         (id, result) => {
           cvValues[id] = result;
           if (active.current)
-            setProgress((100 * Object.keys(cvValues).length) / cvs.length);
+            setProgress((100 * (Object.keys(cvValues).length + missed.length)) / cvs.length);
           if (active.current && !cancel.current) {
-            setLive((old) => ({ ...old, [id]: result }));
+            const received = identificationCvs.includes(id) || id === 839 ? { ...cvValues } : { [id]: result };
+            setLive((old) => updateLive(old, identity, received, id));
             if (id === n) setValue(result);
           }
           if (write !== undefined && result !== write)
             throw Error(i18n.t("locoEditor.cvDifference", { write, result }));
         },
+        locoNetBatch ? {
+          pause: () => new Promise<void>(resolve => setTimeout(resolve, pom ? 750 : 500)),
+          missed: (id, reason) => {
+            check();
+            missed.push(id);
+            setProgress((100 * (Object.keys(cvValues).length + missed.length)) / cvs.length);
+            setError(reason);
+          },
+        } : undefined,
       );
       check();
+      if (missed.length) return;
       setMessage(
         write !== undefined
           ? "CV" + n + " = " + write + " · " + t("cvVerified")
@@ -278,6 +331,12 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     } catch (e) {
       if (active.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
+      if (active.current && missed.length) {
+        setMessage(i18n.t(pom ? "locoEditor.cvPartialBatch" : "locoEditor.cvProgPartial", {
+          received: Object.keys(cvValues).length, total: cvs.length,
+          missed: missed.map(id => "CV" + id).join(", "),
+        }));
+      }
       if (Object.keys(cvValues).length)
         await persist({ address, mode, requested: cvs, cvValues });
       running.current = false;
@@ -289,6 +348,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     ...new Set([
       ...core,
       ...Object.keys(saved).map(Number),
+      ...(baseline?.reading.requested ?? []),
       ...Object.keys(live).map(Number),
       ...(history.reading?.requested ?? []),
       ...(valid(cv, 1, 1024) ? [n] : []),
@@ -302,20 +362,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
     "light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8))";
   const locked = !!busy || !!pending;
   const last = history.latest;
-  const identity = [
-    [
-      t("cv8_manufacturer"),
-      live[8] ?? saved[8] ?? profile?.identity?.manufacturerId,
-    ],
-    [
-      t("cv7_version"),
-      live[7] ?? saved[7] ?? profile?.identity?.decoderVersion,
-    ],
-    [
-      t("cvLastRead"),
-      last ? new Date(last.createdAt).toLocaleString(i18n.language) : undefined,
-    ],
-  ] as const;
+  const cvName = (id: number) => decoderCvHelp(id, decoder)?.name ?? (labels[id] ? t(labels[id]!) : undefined);
   return (
     <Stack gap="md" p="sm">
       <Group justify="space-between">
@@ -331,44 +378,35 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
           {t("cvProgram")}
         </Button>
       </Group>
-      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
-        {identity.map(([label, detail]) => (
-          <Card bg={surface} withBorder p="sm" key={label}>
-            <Text size="xs" c="dimmed" fw={600}>
-              {label}
-            </Text>
-            <Text fw={600} mt={4}>
-              {detail ?? "—"}
-            </Text>
-          </Card>
-        ))}
-      </SimpleGrid>
+      <Card bg={surface} withBorder p="sm">
+        <DecoderInfo decoder={decoder} cached={fromStorage}/>
+        <Text size="xs" c="dimmed" mt={4}>
+          {t("cvLastRead")} · {last ? new Date(last.createdAt).toLocaleString(i18n.language) : "—"}
+        </Text>
+      </Card>
       {loadError && <Alert color="yellow">{loadError}</Alert>}
       <Card bg={surface} withBorder p="sm">
         <Stack gap="xs">
-          <Group gap="xs">
-            <IconHistory size={17} />
-            <Text fw={600} size="sm">
-              {t("cvHistory")}
-            </Text>
-          </Group>
-          {history.loadFailed && (
-            <Alert color="yellow">{t("cvHistoryError")}</Alert>
-          )}
-          <Select
-            aria-label={t("cvHistory")}
-            clearable
-            searchable
-            data={history.options}
-            value={history.selected}
-            onChange={(id) => {
-              history.select(id);
-              setPage(1);
-            }}
-            placeholder={history.options.length ? t("cvChoose") : t("cvEmpty")}
-            disabled={!!busy || !history.options.length}
+          <DecoderHistoryDialog
+            history={history}
+            locoName={loco.name}
+            disabled={locked}
+            resetPage={() => setPage(1)}
           />
 
+          {baseline ? (
+            <Group gap="xs">
+              <IconStarFilled size={16} color="var(--mantine-color-yellow-6)" />
+              <Text size="sm" fw={600}>
+                {t("stored_baseline")} · {new Date(baseline.createdAt).toLocaleString(i18n.language)}
+                {" · DCC #"}{baseline.reading.address} · {baseline.reading.mode.toUpperCase()}
+              </Text>
+              {Object.keys(saved).length < baseline.reading.requested.length &&
+                <Badge color="orange" variant="light">{t("cvPartial")}</Badge>}
+            </Group>
+          ) : profile && (
+            <Text size="sm" fw={600}>{t("cvAddressProfile")} · DCC #{address}</Text>
+          )}
           <Text size="xs" c="dimmed">
             {t("cvBaseline")}
           </Text>
@@ -376,7 +414,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
       </Card>
       <Group justify="space-between">
         <Title order={5}>{t("read_cv_values")}</Title>
-        {profile && (
+        {profile && !baseline && (
           <Badge variant="light">
             CV105/106 · {profile.identity?.userId1 ?? "—"}/
             {profile.identity?.userId2 ?? "—"}
@@ -428,30 +466,13 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
                     CV{id}
                   </Button>
                 </Table.Td>
-                <Table.Td>{labels[id] ? t(labels[id]!) : "—"}</Table.Td>
-                <Table.Td>
-                  {saved[id] ??
-                    (id === 7
-                      ? profile?.identity?.decoderVersion
-                      : id === 8
-                        ? profile?.identity?.manufacturerId
-                        : null) ??
-                    "—"}
-                </Table.Td>
+                <Table.Td>{cvName(id) ?? "—"}</Table.Td>
+                <Table.Td>{saved[id] ?? "—"}</Table.Td>
                 {history.reading && (
-                  <Table.Td>{history.reading.cvValues[id] ?? "—"}</Table.Td>
+                  <ComparedValue value={history.reading.cvValues[id]} reference={saved[id]} />
                 )}
-                <Table.Td
-                  c={
-                    history.reading?.cvValues[id] !== undefined &&
-                    live[id] !== undefined &&
-                    live[id] !== history.reading.cvValues[id]
-                      ? "orange"
-                      : "inherit"
-                  }
-                >
-                  {live[id] ?? "—"}
-                </Table.Td>
+                <ComparedValue value={live[id]}
+                  reference={baseline || profile ? saved[id] : history.reading?.cvValues[id]} />
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -519,7 +540,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
                 {t("cvRailCom")}
               </Text>
             )}
-            {pom ? t("cvMain") : t("cvProg")}
+            {pom ? t("cvMain") : t("cvProg") + " " + t("cvProgContact")}
           </Alert>
           {(!connected || (info && !info.connected)) && (
             <Alert color="red" style={{ flexShrink: 0 }}>
@@ -531,6 +552,14 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
               {t("cvNoPom")}
             </Text>
           )}
+          <Group justify="space-between">
+            <DecoderInfo decoder={decoder} cached={fromStorage}/>
+            <Button size="xs" variant="light" disabled={!canRead}
+              title={i18n.t("decoder.identifyHelp")}
+              onClick={() => void run(identificationCvs)}>
+              {i18n.t("decoder.identify")}
+            </Button>
+          </Group>
           <Card bg={surface} withBorder style={{ flexShrink: 0 }}>
             <Stack gap="sm">
               <Group justify="space-between">
@@ -555,12 +584,14 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
                   onChange={select}
                 />
                 <NumberInput
-                  label={t("new_value") + " (0–255)"}
+                  label={t(readOnly ? "value" : "new_value") + " (0–255)"}
                   w={150}
                   min={0}
                   max={255}
                   allowDecimal={false}
                   disabled={!!busy}
+                  readOnly={readOnly}
+                  hideControls={readOnly}
                   value={value}
                   onChange={setValue}
                 />
@@ -583,12 +614,13 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
               <BitEditor
                 value={valid(value, 0, 255) ? Number(value) : null}
                 disabled={
-                  !!busy || !valid(cv, 1, 1024) || !valid(value, 0, 255)
+                  !!busy || readOnly || !valid(cv, 1, 1024) || !valid(value, 0, 255)
                 }
                 onChange={setValue}
               />
 
-              {(saved[n] !== undefined ||
+              {readOnly && <Text c="blue" size="sm" fw={600}>{i18n.t("decoder.protected")} · {cvName(n)}</Text>}
+              {!readOnly && (saved[n] !== undefined ||
                 history.reading?.cvValues[n] !== undefined) && (
                 <Group gap="xs">
                   {" "}
@@ -599,7 +631,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
                       disabled={!!busy}
                       onClick={() => setValue(saved[n]!)}
                     >
-                      {t("cvCopy")}
+                      {t("cvCopy")} · {saved[n]}
                     </Button>
                   )}
                   {history.reading?.cvValues[n] !== undefined && (
@@ -628,9 +660,10 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
                   onToggle={(event) => setHelpOpen(event.currentTarget.open)}
                 >
                   <summary style={{ cursor: "pointer" }}>
-                    CV{n} · {labels[n] ? t(labels[n]!) : t("cvHelp")}
+                    CV{n} · {cvName(n) ?? t("cvHelp")}
                   </summary>
                   <CvHelpPanel
+                    decoder={decoder}
                     cv={n}
                     value={Number(value) || 0}
                     onChange={setValue}

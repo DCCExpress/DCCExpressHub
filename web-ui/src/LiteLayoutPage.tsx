@@ -89,6 +89,9 @@ import AutomationPanel from "@/components/AutomationPanel";
 import MovementTaskManager from "@/components/movement/MovementTaskManager";
 import TimetableDialog from "@/components/TimetableDialog";
 import TimetablePanel from "@/components/TimetablePanel";
+import { RouteRevision } from "@/components/routes/RouteIssue";
+import { savedRouteErrors } from "@/components/routes/routeValidation";
+import { layoutAddressWarnings } from "@/services/layoutIntegrity";
 import RoutesDialog from "@/components/RoutesDialog";
 import SelectMovementRouteDialog from "@/components/routes/SelectMovementRouteDialog";
 import StationRouteEditorDialog from "@/components/routes/StationRouteEditorDialog";
@@ -124,6 +127,7 @@ import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurno
 import { ClockElement } from "./models/editor/elements/ClockElement";
 import { LabelElement } from "./models/editor/elements/LabelElement";
 import { IconDeviceGamepad2 } from "@tabler/icons-react";
+import LayoutScreenshotMenu from "@/components/LayoutScreenshotMenu";
 import { GamePanel, GamePicker, gamesTitle, useShunting } from "@/components/GamePanel";
 import { backupAccept } from "./domain/backupFile";
 import EconomyPanel from "@/components/CityPanel";
@@ -162,8 +166,8 @@ import {
 } from "@/services/trainTrackingRuntime";
 import {
   createAutomationId,
-  loadAutomationMovement,
-  loadAutomationScripts,
+  loadAutomationPayload,
+  type TimetableEntryDefinition,
   saveAutomationMovement,
   normalizeAutomationScripts,
   saveAutomationScripts,
@@ -425,6 +429,7 @@ const DECORATION_PICKER_ITEMS: PickerItem[] = [
   },
 ];
 
+const SHOW_SCREENSHOT_MENU = false;
 const LOCO_WIDTH_KEY = "dcc-express-lite.layout.locoPanelWidth";
 const PROPERTY_WIDTH_KEY = "dcc-express-lite.layout.propertyPanelWidth";
 const LOCO_COLLAPSED_KEY = "dcc-express-lite.layout.locoPanelCollapsed";
@@ -1409,12 +1414,20 @@ export default function LiteLayoutPage({
   const [timetableOpened, setTimetableOpened] = useState(false);
   const [routesOpened, setRoutesOpened] = useState(false);
   const [selectMovementRouteOpened, setSelectMovementRouteOpened] = useState(false);
-  const [stationRouteEditId, setStationRouteEditId] = useState<string | null>(null);
+  const [stationEdit, setStationEdit] = useState<{ id: string; clone: boolean } | null>(null);
   const [routesMovementPageId, setRoutesMovementPageId] =
     useState<string | null>(
       null
     );
   const [timetableRevision, setTimetableRevision] = useState(0);
+  const [routeRevision, setRouteRevision] = useState(0);
+  const [savedTimetable, setSavedTimetable] = useState<TimetableEntryDefinition[]>([]);
+  const routeErrors = useMemo(() => savedRouteErrors(layout, movementDocument, savedTimetable),
+    [layout, movementDocument, savedTimetable, routeRevision, i18next.resolvedLanguage]);
+  const addressWarnings = useMemo(() => layoutAddressWarnings(layout),
+    [layout, routeRevision, i18next.resolvedLanguage]);
+  const checkCount = routeErrors.length + addressWarnings.length;
+  const hasCheckErrors = routeErrors.length > 0 || addressWarnings.some(w => w.kind === "block");
 
   const invalidate = useCallback(() => setInvalidateCounter(value => value + 1), []);
 
@@ -1430,6 +1443,7 @@ export default function LiteLayoutPage({
     if (before === null) return;
     const after = JSON.stringify(historyLayoutRef.current);
     if (before === after) return; // e.g. click without dragging
+    setRouteRevision(value => value + 1);
     const stack = undoHistoryRef.current;
     if (stack[stack.length - 1] !== before) stack.push(before);
     if (stack.length > 60) stack.shift();
@@ -1697,13 +1711,13 @@ export default function LiteLayoutPage({
     try {
       const [
         layoutResponse,
-        storedAutomations,
-        storedMovements,
+        automation,
       ] = await Promise.all([
         fetch("/api/layout", { cache: "no-store" }),
-        loadAutomationScripts(),
-        loadAutomationMovement(),
+        loadAutomationPayload(),
       ]);
+      const storedAutomations = automation.scripts;
+      const storedMovements = automation.movement ?? createEmptyMovementDocument();
 
       if (!layoutResponse.ok) {
         throw new Error(i18next.t("ui.theLayoutCouldNotBeLoadedFromTheExCsb1"));
@@ -1739,6 +1753,7 @@ export default function LiteLayoutPage({
         pages: storedMovements.pages.filter(page => !page.id.startsWith("quick-route-loco-")),
       };
       setMovementDocument(regularMovements);
+      setSavedTimetable(automation.timetable ?? []);
       // Migrate away the old Drive-to-block slots once. Future quick routes
       // use the backend transient start and never enter automation storage.
       if (regularMovements.pages.length !== storedMovements.pages.length) {
@@ -2065,6 +2080,7 @@ export default function LiteLayoutPage({
   }, [wsStatus, layout, invalidate]);
 
   const persistRouteTopology = useCallback(async (): Promise<void> => {
+    setRouteRevision(value => value + 1);
     const ensuredRouteGraph =
       ensureClientRouteGraph(
         layout
@@ -2134,6 +2150,7 @@ export default function LiteLayoutPage({
         );
       }
 
+      setRouteRevision(value => value + 1);
       const layoutResponse = await fetch(
         "/api/layout",
         {
@@ -2274,6 +2291,7 @@ export default function LiteLayoutPage({
 
 
   return (
+    <RouteRevision.Provider value={routeRevision}>
     <Stack gap={6} className={tabletMode ? "lite-layout-page lite-layout-page-tablet" : "lite-layout-page"}>
       <input
         ref={importFileRef}
@@ -2306,7 +2324,8 @@ export default function LiteLayoutPage({
             >
               {i18next.t("ui.power")} {commandCenter.powerInfo?.trackVoltageOn ? i18next.t("ui.on") : i18next.t("ui.off")}
             </Button>
-            {!editMode && <ActionIcon variant="light" color="teal" title={gamesTitle()} aria-label={gamesTitle()} onClick={()=>setGamePicker(true)}><IconDeviceGamepad2 size={20}/></ActionIcon>}
+            {SHOW_SCREENSHOT_MENU && <LayoutScreenshotMenu layout={layout} locos={locos} addressWarnings={addressWarnings}
+              onEmergencyStop={emergencyStopAndCancelSelection} />}
             <Button size="xs" variant="light" onClick={() => setTabletLocoPosition(current => {
               const next = current === "floating" ? "sidebar" : "floating";
               localStorage.setItem("dccexpress.tablet-loco-position", next);
@@ -2417,7 +2436,6 @@ export default function LiteLayoutPage({
             </Button>
 
             <Divider orientation="vertical" className="lite-toolbar-divider" />
-            {!editMode && <ActionIcon variant="light" color="teal" title={gamesTitle()} aria-label={gamesTitle()} onClick={()=>setGamePicker(true)}><IconDeviceGamepad2 size={20}/></ActionIcon>}
             <Button size="xs" variant="light" color="violet" leftSection={<IconTrain size={16} />} onClick={onOpenLocoEditor} title={i18next.t("ui.editLocomotives")}> {i18next.t("ui.locos")} </Button>
             <Button
               data-signal-automation-button="true"
@@ -2441,10 +2459,17 @@ export default function LiteLayoutPage({
                 OFF
               </span>
             </Button>
-            <Button size="xs" variant="light" color="teal" leftSection={<IconShieldCheck size={16} />} onClick={() => setIntegrityCheckOpened(true)} title={i18next.t("ui.checkAllProjectReferences")}> {i18next.t("ui.check")} </Button>
+            <Button size="xs" variant="light" color={hasCheckErrors ? "red" : checkCount ? "orange" : "teal"}
+              leftSection={checkCount ? <IconAlertTriangle size={16} /> : <IconShieldCheck size={16} />}
+              onClick={() => setIntegrityCheckOpened(true)}
+              title={routeErrors[0] ?? addressWarnings[0]?.message ?? i18next.t("ui.checkAllProjectReferences")}>
+              {i18next.t("ui.check")}{checkCount ? " (" + checkCount + ")" : ""}
+            </Button>
             <Button variant="light" leftSection={<IconBug size={16} />} onClick={() => { const url = new URL(window.location.href); url.searchParams.delete("flowPageId"); url.hash = "debug"; openAuxiliaryWindow(url.toString(), "DCCExpressHubDebug"); }}>
               Debug
             </Button>
+            {SHOW_SCREENSHOT_MENU && <LayoutScreenshotMenu layout={layout} locos={locos} addressWarnings={addressWarnings}
+              onEmergencyStop={emergencyStopAndCancelSelection} />}
             <Button
               component="a"
               href={`https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=${i18next.resolvedLanguage ?? "en"}`}
@@ -2490,7 +2515,7 @@ export default function LiteLayoutPage({
                 <IconGripHorizontal size={22} stroke={2} />
               </div>
             )}
-            <LocoPanel key={tabletMode ? tabletLocoPosition : "desktop"} locos={locos} tabletMode={tabletMode} />
+            <LocoPanel key={tabletMode ? tabletLocoPosition : "desktop"} locos={locos} tabletMode={tabletMode} hasLayoutEmergency />
           </div>
         )}
 
@@ -2504,6 +2529,7 @@ export default function LiteLayoutPage({
         <EconomyPanel onTransferAvailable={setCityTransferAvailable} transfer={canTransferCargo ? transfer : null} locos={locos} layout={layout} invalidate={invalidate} host={economyHost} industryId={industryDialogId} onCloseIndustry={() => { setIndustryDialogId(null); setTransfer(null); }} />
         <Card withBorder p={4} className="lite-track-card">
           <TrackCanvas
+            addressWarnings={addressWarnings}
             editMode={editMode}
             onIndustryClick={setIndustryDialogId}
             onTransfer={canTransferCargo ? (blockId, address) => setTransfer({blockId, address}) : undefined}
@@ -2535,7 +2561,7 @@ export default function LiteLayoutPage({
         {!propertyPanelCollapsed && (
           rightPanelMode === "loco" ? (
             <div className="lite-property-panel lite-right-loco-panel" inert={blockSelectionActive} style={{ opacity: blockSelectionActive ? 0.55 : 1 }}>
-              <LocoPanel locos={locos} tabletMode={tabletMode} selectedLocoStorageKey={RIGHT_LOCO_STORAGE_KEY} />
+              <LocoPanel locos={locos} tabletMode={tabletMode} selectedLocoStorageKey={RIGHT_LOCO_STORAGE_KEY} hasLayoutEmergency />
             </div>
           ) : (
             <Card withBorder p="sm" className="lite-property-panel" inert={blockSelectionActive} style={{ opacity: blockSelectionActive ? 0.55 : 1 }}>
@@ -2664,8 +2690,8 @@ export default function LiteLayoutPage({
                           layout={layout}
                           stationNames={layout.stations}
                           onPersistRouteTopology={persistRouteTopology}
-                          onOpenStationRoutes={routeId => {
-                            setStationRouteEditId(routeId);
+                          onOpenStationRoutes={(id, clone = false) => {
+                            setStationEdit({ id, clone });
                           }}
                           onSelectMovementRoute={pageId => {
                             setRoutesMovementPageId(pageId);
@@ -2679,6 +2705,8 @@ export default function LiteLayoutPage({
                   <Tabs.Panel value="economy" className="lite-info-tab-panel">
                     <GamePanel puzzle={puzzle} layout={layout} locos={locos} game={activeGame??"city"} pick={()=>setGamePicker(true)} host={setEconomyHost}>
                     <TimetablePanel
+                      layout={layout}
+                      sequences={movementDocument.sequences}
                       scripts={automationScripts}
                       movements={movementDocument.pages}
                       timetableRevision={timetableRevision}
@@ -2946,8 +2974,10 @@ export default function LiteLayoutPage({
 
       <StationRouteEditorDialog
         layout={layout}
-        editingRouteId={stationRouteEditId}
-        onClose={() => setStationRouteEditId(null)}
+        editingRouteId={stationEdit?.id ?? null}
+        clone={stationEdit?.clone}
+        locos={locos}
+        onClose={() => setStationEdit(null)}
         onSave={persistRouteTopology}
         onChanged={invalidate}
       />
@@ -2955,7 +2985,10 @@ export default function LiteLayoutPage({
       <TimetableDialog
         opened={timetableOpened}
         onClose={() => setTimetableOpened(false)}
-        onSaved={() => setTimetableRevision(value => value + 1)}
+        onSaved={entries => {
+          setSavedTimetable(entries);
+          setTimetableRevision(value => value + 1);
+        }}
         scripts={automationScripts}
         movements={movementDocument.pages}
         layout={layout}
@@ -2964,5 +2997,6 @@ export default function LiteLayoutPage({
 
       <FullscreenLoader visible={canvasBusy} text={canvasBusyText} />
     </Stack>
+    </RouteRevision.Provider>
   );
 }

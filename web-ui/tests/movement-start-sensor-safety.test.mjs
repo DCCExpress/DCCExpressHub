@@ -54,7 +54,7 @@ test("Drive to Block, station and sequence rejections use the persistent Movemen
   const start = canvas.slice(canvas.indexOf('action: "startAuto"'), canvas.indexOf("blockSelectionBusyRef.current = false;", canvas.indexOf('action: "startAuto"')));
   assert.match(start, /response\.error[\s\S]*?\.catch[\s\S]*?publishMovementStartRejection/);
   assert.doesNotMatch(start, /showNotification/);
-  assert.match(component("movement/StationRouteStartDialog"), /result\.error[\s\S]*?publishMovementStartRejection\(/);
+  assert.match(read("web-ui/src/components/movement/useStationStarts.ts"), /result\.error[\s\S]*?publishMovementStartRejection\(/);
   assert.match(component("routes/SequentialMovementsTab"), /action === "sequenceStart"[\s\S]*?publishMovementStartRejection\(/);
   const dialog = component("movement/MovementStartErrorDialog");
   assert.match(dialog, /<AppModal[\s\S]*?closeOnClickOutside=\{false\}/);

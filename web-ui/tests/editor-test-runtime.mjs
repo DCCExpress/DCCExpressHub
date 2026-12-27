@@ -9,6 +9,7 @@ const storage = new Map();
 globalThis.localStorage = {
   getItem: key => storage.get(key) ?? null,
   setItem: (key, value) => storage.set(key, String(value)),
+  removeItem: key => storage.delete(key),
 };
 
 // Browser-backed SwitchMan ownership uses sessionStorage. Keep this

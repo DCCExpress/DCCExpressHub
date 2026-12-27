@@ -6,11 +6,13 @@ import { IconAlertTriangle } from "@tabler/icons-react";
 import { wsApi } from "../../services/wsApi";
 
 type LocoEmergencyButtonProps = {
+  compact?: boolean;
   emergencyStop: boolean;
   onToggle: () => void;
 };
 
 export default function LocoEmergencyButton({
+  compact = false,
   emergencyStop,
   onToggle,
 }: LocoEmergencyButtonProps) {
@@ -28,16 +30,18 @@ export default function LocoEmergencyButton({
 
   return (
     <Button
-      size="lg"
-      style={{ width: "100%" }}
-      color={emergencyStop ? "red" : "gray"}
+      size={compact ? "compact-sm" : "lg"}
+      mih={compact ? 36 : undefined}
+      fullWidth={!compact}
+      color={emergencyStop || compact ? "red" : "gray"}
+      variant={compact && !emergencyStop ? "light" : "filled"}
       className={emergencyStop ? "blinkBadge" : ""}
       leftSection={
         <IconAlertTriangle size={14} />
       }
       onClick={handleClick}
     >
-      {emergencyStop ? i18next.t("ui.resume") : i18next.t("ui.emergency")}
+      {emergencyStop ? i18next.t("ui.resume") : i18next.t(compact ? "ui.estop" : "ui.emergency")}
     </Button>
   );
 }

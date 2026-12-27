@@ -1,0 +1,62 @@
+.taskman-dispatcher {
+  container: taskman-dispatcher / inline-size;
+}
+
+.taskman-dispatcher-image {
+  flex: 0 0 52px;
+}
+
+@container taskman-dispatcher (max-width: 17rem) {
+  .taskman-dispatcher-image {
+    display: none;
+  }
+}
+
+.taskman-sequence {
+  container: taskman-sequence / inline-size;
+}
+
+.taskman-sequence-content {
+  display: grid;
+  grid-template-columns: minmax(80px, 22%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.taskman-sequence-actions {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 5px;
+}
+
+.taskman-sequence-info {
+  container: sequence-info / inline-size;
+}
+
+@container sequence-info (max-width: 190px) {
+  .taskman-sequence-status {
+    /* Two XS badges can wrap in longer translations. */
+    min-height: calc(2rem * var(--mantine-scale) + 3px);
+    align-content: center;
+  }
+}
+
+/* The sidebar can be narrow even on desktop. Keep the controls independent
+   of the sequence name, block names and Last cycle badge. */
+@container taskman-sequence (max-width: 410px) {
+  .taskman-sequence-actions {
+    grid-template-columns: repeat(2, auto);
+  }
+}
+
+@container taskman-sequence (max-width: 330px) {
+  .taskman-sequence-content {
+    grid-template-columns: 25% minmax(0, 1fr);
+  }
+
+  .taskman-sequence-actions {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, auto);
+    justify-content: end;
+  }
+}

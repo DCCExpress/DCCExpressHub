@@ -113,7 +113,7 @@ export type RouteDirectionState = {
  * driving direction. Legacy callers deliberately ignore reference flips. */
 export function advanceRouteDirection(
   state: RouteDirectionState,
-  edge: Edge,
+  edge: Pick<Edge, "referenceDirections" | "locoDirection">,
   allowReferenceFlips = false
 ): RouteDirectionState | null {
   const reference = allowReferenceFlips ? edge.referenceDirections : undefined;

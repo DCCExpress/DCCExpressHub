@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { decoderCvHelp } from "./DecoderInfo";
+import type { DecoderIdentity } from "../../domain/decoderIdentity";
 import i18next from "i18next";
 import {
   Alert,
@@ -56,6 +58,7 @@ type CvHelpDocument = {
 };
 
 type Props = {
+  decoder?: DecoderIdentity;
   cv: number;
   value: number;
   onChange?: (value: number) => void;
@@ -117,6 +120,7 @@ async function loadCvHelp(): Promise<CvHelpDocument> {
 }
 
 export function CvHelpPanel({
+  decoder,
   cv,
   value,
   onChange,
@@ -158,7 +162,8 @@ export function CvHelpPanel({
     return null;
   }
 
-  if (error) {
+  const specific = decoder && decoderCvHelp(cv, decoder);
+  if (!specific && error) {
     return (
       <Alert
         color="orange"
@@ -169,7 +174,7 @@ export function CvHelpPanel({
     );
   }
 
-  if (!document) {
+  if (!specific && !document) {
     return (
       <Group gap="xs">
         <Loader size="xs" />
@@ -178,7 +183,7 @@ export function CvHelpPanel({
     );
   }
 
-  const definition = findCvDefinition(document.cvs, cv);
+  const definition: CvDefinition | undefined = specific ?? (document && findCvDefinition(document.cvs, cv)) ?? undefined;
   const normalizedValue =
     Number.isFinite(value)
       ? Math.max(0, Math.min(255, Math.trunc(value)))
@@ -214,12 +219,12 @@ export function CvHelpPanel({
                 CV{cv} — {definition.name}
               </Text>
               {definition.readOnlyValue && (
-                <Badge size="sm" variant="light" color="blue"> {i18next.t("ui.normallyReadOnly")} </Badge>
+                <Badge size="sm" variant="light" color="blue"> {i18next.t(specific ? "decoder.protected" : "ui.normallyReadOnly")} </Badge>
               )}
             </Group>
 
             {definition.description && (
-              <Text size="sm" c="dimmed" mt={3}>
+              <Text size="sm" c={specific ? "var(--mantine-color-text)" : "dimmed"} mt={3}>
                 {definition.description}
               </Text>
             )}

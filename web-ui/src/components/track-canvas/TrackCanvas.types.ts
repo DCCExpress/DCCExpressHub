@@ -1,4 +1,5 @@
 import type { RouteTurnoutElement } from "../../models/editor/core/LayoutView";
+import type { LayoutAddressWarning } from "@/services/layoutIntegrity";
 import type {
   Dispatch,
   SetStateAction,
@@ -43,6 +44,7 @@ import type {
 } from "./trackCanvasSignalAspect";
 
 export type TrackCanvasProps = {
+  addressWarnings?: LayoutAddressWarning[];
   editMode?: boolean;
   onTransfer?: ((blockId: number, address: number) => void) | undefined;
   onIndustryClick?: (id: number) => void;

@@ -24,6 +24,7 @@ import {
 
 import {
   IconAlertTriangle,
+  IconCopy,
   IconEdit,
   IconPlayerStop,
   IconPlayerPlay,
@@ -40,10 +41,15 @@ import type { LayoutView } from "@/models/editor/core/LayoutView";
 import type { Loco } from "@/domain/domainTypes";
 import { previewStationRoute, type StationRoutePlan } from "@/services/stationRoutePlanner";
 import AppModal from "@/components/common/AppModal";
-import StationRouteStartDialog from "./StationRouteStartDialog";
+import { useStationStarts } from "./useStationStarts";
+import { assignedStationRoute, stationWaypoints, stationViaLabel } from "@/domain/layout/stationRoutes";
+import LocoImage from "@/components/loco/LocoImage";
+import StationShuttleRun from "./StationShuttleRun";
 import SequentialMovementsTab from "@/components/routes/SequentialMovementsTab";
-import { wsClient } from "@/services/wsClient";
-import type { SequentialMovementStatePayload } from "@/domain/wsTypes";
+import { RouteIssue, useRouteStartCheck, useRouteTable } from "@/components/routes/RouteIssue";
+import { routeBlockNames, routeIssue, stationRouteIssue } from "@/components/routes/routeValidation";
+import { getSequentialMovementStates, subscribeSequentialMovementStates } from "@/services/sequentialMovementStates";
+import { stationShuttleError } from "@/services/stationShuttleError";
 
 import type {
   MovementDocument,
@@ -106,7 +112,7 @@ type Props = {
   layout: LayoutView;
   locos: Loco[];
   stationNames: Array<{ id: string; name: string }>;
-  onOpenStationRoutes: (routeId: string) => void;
+  onOpenStationRoutes: (routeId: string, clone?: boolean) => void;
   onPersistRouteTopology?: (() => Promise<void>) | undefined;
   allowCreate?: boolean;
 };
@@ -157,6 +163,8 @@ function routeLabel(
 }
 
 function MovementCard({
+  layout,
+  issue,
   page,
   catalog,
   onEnabledChange,
@@ -164,6 +172,8 @@ function MovementCard({
   onSelectRoute,
   onDelete,
 }: {
+  layout: LayoutView;
+  issue: string | undefined;
   page:
     MovementPage;
   catalog:
@@ -332,12 +342,13 @@ function MovementCard({
               </ActionIcon>
             </Tooltip>
             <MovementRuntimeControls
+              layout={layout}
               compact
               page={
                 page
               }
               routeResolved={
-                routeResolved
+                routeResolved && !issue
               }
               showStatus={
                 false
@@ -433,7 +444,7 @@ function MovementCard({
           }
 
           {
-            hasRoute &&
+            hasRoute && issue ? <RouteIssue message={issue}/> : hasRoute &&
             !routeResolved && (
               <Text
                 size="xs"
@@ -486,6 +497,7 @@ function MovementCard({
 type MovementCollectionTab = "movement" | "stationRoutes" | "sequential";
 
 const MOVEMENT_COLLECTION_TAB_KEY = "dcc-express-hub.automation.movements.activeTab";
+const SHOW_NORMAL_MOVEMENT_TAB = false;
 
 function loadMovementCollectionTab(): MovementCollectionTab {
   if (typeof window === "undefined") return "movement";
@@ -494,6 +506,19 @@ function loadMovementCollectionTab(): MovementCollectionTab {
     if (saved === "movement" || saved === "stationRoutes" || saved === "sequential") return saved;
   } catch { /* Browsers may restrict local storage. */ }
   return "movement";
+}
+
+function StationVerification({ confirmation }: { confirmation: string | null }) {
+  const mt = useMovementTranslation();
+  const [verified, setVerified] = useState<string | null>(null);
+  useEffect(() => {
+    setVerified(null);
+    if (!confirmation) return;
+    const timer = window.setTimeout(() => setVerified(confirmation), 2000);
+    return () => window.clearTimeout(timer);
+  }, [confirmation]);
+  return confirmation && verified === confirmation
+    ? <Badge size="xs" color="green">{mt("stationVerified")}</Badge> : null;
 }
 
 export default function MovementPagesTable({
@@ -508,34 +533,34 @@ export default function MovementPagesTable({
   onPersistRouteTopology,
   allowCreate = true,
 }: Props) {
-  const [collectionTab, setCollectionTab] = useState<MovementCollectionTab>(loadMovementCollectionTab);
+  const [selectedTab, setSelectedTab] = useState<MovementCollectionTab>(loadMovementCollectionTab);
+  const collectionTab = !SHOW_NORMAL_MOVEMENT_TAB && selectedTab === "movement" ? "sequential" : selectedTab;
+  const routes = useRouteTable(layout, document.pages.length > 0 || stationRoutes.length > 0);
+  const blockName = routeBlockNames(layout);
+  const checkStart = useRouteStartCheck(layout);
+  const stationIssues = useMemo(() => new Map(stationRoutes.map(route =>
+    [route.id, stationRouteIssue(layout, route, routes, checkStart)])),
+    [stationRoutes, layout, routes, checkStart]);
   const changeCollectionTab = (value: string | null) => {
     if (value !== "movement" && value !== "stationRoutes" && value !== "sequential") return;
-    setCollectionTab(value);
+    setSelectedTab(value);
     try { window.localStorage.setItem(MOVEMENT_COLLECTION_TAB_KEY, value); } catch { /* Storage not available. */ }
   };
-  const [sequenceStates, setSequenceStates] = useState<Record<string, SequentialMovementStatePayload>>({});
-  useEffect(() => {
-    const off = wsClient.on("sequentialMovementStateChanged", state =>
-      setSequenceStates(current => ({ ...current, [state.sequenceId]: state })));
-    const requestId = "automation-sequence-snapshot-" + Date.now();
-    void wsApi.request("movementCommand", { requestId, action: "sequenceSnapshot" }, "movementResponse",
-      message => message.requestId === requestId, 10000)
-      .then(response => {
-        const extra = response.extra as unknown as { states?: SequentialMovementStatePayload[] } | undefined;
-        if (extra?.states) setSequenceStates(current => ({
-          ...current, ...Object.fromEntries(extra.states!.map(state => [state.sequenceId, state])),
-        }));
-      }).catch(() => { /* Live updates are still subscribed. */ });
-    return off;
-  }, []);
+  const [sequenceStates, setSequenceStates] = useState(getSequentialMovementStates);
+  useEffect(() => subscribeSequentialMovementStates(() => setSequenceStates(getSequentialMovementStates())), []);
+  const activeSequences = sequenceStates.filter(state =>
+    state.status === "running" || state.status === "waiting" || state.status === "finishing");
+  const [liveTasks, setLiveTasks] = useState(getMovementTaskStates);
+  useEffect(() => subscribeMovementTaskStates(() => setLiveTasks(getMovementTaskStates())), []);
+  // Count each shuttle by its parent, never by its transient child movements.
+  const stationSingles = liveTasks.filter(({ pageId, state }) =>
+    pageId.startsWith("quick-route-loco-") && pageId.includes("-station-") &&
+    (state.status === "running" || state.status === "stopping"));
   const [deletingStationRouteId, setDeletingStationRouteId] = useState<string | null>(null);
   const deleteStationRoute = async (route: StationRouteDefinition): Promise<void> => {
     if (!onPersistRouteTopology || deletingStationRouteId) return;
-    const active = stationTasks.some(({ pageId, state }) =>
-      pageId.includes(`-station-${route.id}-`) &&
-      (state.status === "running" || state.status === "stopping")
-    );
+    const active = activeSequences.some(state => state.stationRouteId === route.id) ||
+      stationSingles.some(({ pageId }) => pageId.includes(`-station-${route.id}-`));
     if (active) {
       showNotification({ color: "orange", title: mt("movementRunningTitle"), message: mt("movementStopBeforeDelete") });
       return;
@@ -560,6 +585,7 @@ export default function MovementPagesTable({
   const toggleStationRoute = async (route: StationRouteDefinition): Promise<void> => {
     if (!onPersistRouteTopology || deletingStationRouteId) return;
     const previous = layout.stationRoutes;
+    if (!route.enabled && (!route.locoId || assignedStationRoute(previous, route.id, route.locoId))) return;
     setDeletingStationRouteId(route.id);
     layout.stationRoutes = previous.map(item =>
       item.id === route.id ? { ...item, enabled: !route.enabled } : item
@@ -577,13 +603,12 @@ export default function MovementPagesTable({
       setDeletingStationRouteId(null);
     }
   };
-  const [stationToStart, setStationToStart] = useState<StationRouteDefinition | null>(null);
-  const [stationTasks, setStationTasks] = useState(getMovementTaskStates);
-  useEffect(() => subscribeMovementTaskStates(() => setStationTasks(getMovementTaskStates())), []);
+  const stationStart = useStationStarts(layout, locos, routes, collectionTab === "stationRoutes");
   const [stationPreview, setStationPreview] = useState<{ route: StationRouteDefinition; plans: StationRoutePlan[]; error: string | null } | null>(null);
   const showStationPreview = (route: StationRouteDefinition) => {
     try {
-      setStationPreview({route, plans: previewStationRoute(layout,route), error:null});
+      setStationPreview({ route, plans: previewStationRoute(layout, route, 24, routes, checkStart),
+        error: stationRouteIssue(layout, route, routes, checkStart) ?? null });
     } catch(error) {
       setStationPreview({route,plans:[],error:error instanceof Error ? error.message : String(error)});
     }
@@ -735,10 +760,7 @@ export default function MovementPagesTable({
         );
       }
     ).length +
-    stationTasks.filter(({ pageId, state }) =>
-      pageId.includes("-station-") && (state.status === "running" || state.status === "stopping")).length +
-    Object.values(sequenceStates).filter(state =>
-      state.status === "running" || state.status === "waiting" || state.status === "finishing").length;
+    stationSingles.length + activeSequences.length;
 
   const stopAll =
     (): void => {
@@ -1036,7 +1058,9 @@ export default function MovementPagesTable({
       <Tabs value={collectionTab} onChange={changeCollectionTab} keepMounted={false}
         style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
         <Tabs.List grow>
-          <Tabs.Tab value="movement">{mt("automationMovementTypeNormal")} ({document.pages.filter(page => !page.id.startsWith("quick-route-loco-")).length})</Tabs.Tab>
+          {SHOW_NORMAL_MOVEMENT_TAB && (
+            <Tabs.Tab value="movement">{mt("automationMovementTypeNormal")} ({document.pages.filter(page => !page.id.startsWith("quick-route-loco-")).length})</Tabs.Tab>
+          )}
           <Tabs.Tab value="stationRoutes">{mt("automationMovementTypeStation")} ({stationRoutes.length})</Tabs.Tab>
           <Tabs.Tab value="sequential">{mt("automationMovementTypeSequential")} ({document.sequences.length})</Tabs.Tab>
         </Tabs.List>
@@ -1127,6 +1151,8 @@ export default function MovementPagesTable({
             document.pages.filter(page => !page.id.startsWith("quick-route-loco-")).map(
               page => (
                 <MovementCard
+                  layout={layout}
+                  issue={routeIssue(page.routeRef, routes, blockName, checkStart)}
                   key={
                     page.id
                   }
@@ -1202,43 +1228,83 @@ export default function MovementPagesTable({
             <ScrollArea style={{ flex: 1, minHeight: 0 }} type="always">
               <Stack gap="sm">
                 {stationRoutes.map(route => {
-            const runningTasks = stationTasks.filter(({pageId,state}) =>
-              pageId.includes(`-station-${route.id}-`) && (state.status === "running" || state.status === "stopping"));
+            const launch = stationStart(route);
+            const { loco } = launch;
+            const issue = stationIssues.get(route.id) ?? launch.issue;
+            const locked = !route.enabled && (!loco || !!assignedStationRoute(stationRoutes, route.id, route.locoId));
+            const runningTasks = stationSingles.filter(({pageId}) => pageId.includes(`-station-${route.id}-`));
+            const shuttles = activeSequences.filter(state => state.stationRouteId === route.id);
+            const active = runningTasks.length > 0 || shuttles.length > 0;
+            const failure = sequenceStates.find(state => state.stationRouteId === route.id && state.status === "error");
             const stationName = (id: string) => stationNames.find(s => s.id === id)?.name ?? id;
-            const viaLabel = route.via.map(v => {
-              if (v.type === "station") return stationName(v.targetId);
-              return catalog.find(b => String(b.id) === v.targetId)?.name ?? `Block #${v.targetId}`;
+            const viaLabel = (back: boolean) => stationWaypoints(route, back).map(v => {
+              return stationViaLabel(v.type === "station" ? stationName(v.targetId) : blockName(Number(v.targetId)), v);
             }).join(" → ");
+            const live = shuttles[0];
+            const back = live ? live.stationFrom === stationName(route.toStationId) : launch.reverse;
+            const leg = (reverse: boolean) => {
+              const via = viaLabel(reverse);
+              const from = stationName(reverse ? route.toStationId : route.fromStationId);
+              const to = stationName(reverse ? route.fromStationId : route.toStationId);
+              const highlight = active && reverse === back;
+              return <Stack gap={0} style={{ opacity: active && !highlight ? 0.65 : 1 }}>
+                <Text size="sm" truncate title={from + " → " + to} fw={highlight ? 700 : 500}
+                  c={highlight ? "teal" : "inherit"}>{from} → {to}</Text>
+                <Text size="xs" truncate title={via} c="dimmed">{via ? mt("stationViaLabel", { via }) : mt("stationAutoVia")}</Text>
+              </Stack>;
+            };
             return <Paper key={route.id} withBorder radius="sm" p="sm" style={{ opacity: route.enabled ? 1 : 0.6 }}>
               <Stack gap="xs">
                 <Group justify="space-between" align="center">
-                  <Group gap="xs"><IconRoute size={17}/><Text fw={600}>{route.name}</Text><Badge variant="light" color="blue">Station Route</Badge></Group>
-                  <Badge color={route.enabled ? "teal" : "gray"}>{route.enabled ? "Enabled" : "Disabled"}</Badge>
+                  <Group gap="xs">
+                    <IconRoute size={17}/><Text fw={600}>{route.name}</Text>
+                    <Badge variant="light" size="xs" color="teal">
+                      {route.repeat ? mt("stationRepeatContinuously") + " · ∞" : mt("stationRoundTrip")}
+                    </Badge>
+                    {route.platformSelection === "random" && (
+                      <Badge variant="light" size="xs" color="blue" title={mt("stationPlatformHint")}>
+                        {mt("stationPlatformSelection")} · {mt("stationPlatformRandom")}
+                      </Badge>
+                    )}
+                  </Group>
+                  <Badge color={route.enabled ? "teal" : "gray"}>{mt(route.enabled ? "enabled" : "disabled")}</Badge>
                 </Group>
-                <Text size="sm">{stationName(route.fromStationId)} → {stationName(route.toStationId)}</Text>
-                {route.via.length > 0 && <Text size="xs" c="dimmed">Via: {viaLabel}</Text>}
-                <Group justify="space-between">
-                  <Badge variant="outline">{route.allowReverse ? "Both directions" : "One-way"}</Badge>
-                  <Group gap={4} wrap="nowrap">
+                {loco && <Group gap="xs" wrap="nowrap">
+                  <LocoImage locoId={loco.id} image={loco.image} name={loco.name} width={78} height={32}/>
+                  <Text size="sm" fw={600} truncate>{loco.name} #{loco.address}</Text>
+                  <StationVerification confirmation={launch.confirmation}/>
+                </Group>}
+                {leg(false)}
+                {leg(true)}
+                {!active && (route.enabled || locked) && issue && <RouteIssue message={locked ? launch.issue : issue}/>}
+                {!active && !issue && launch.waiting && <Text size="xs" c="orange">{mt("stationQueue")}</Text>}
+                {!active && failure?.error && <Text size="xs" c="red">#{failure.locoAddress} · {stationShuttleError(failure.error)}</Text>}
+                <Group justify="flex-end">
+                  <Group gap={4}>
                     <Tooltip withArrow label={mt(route.enabled ? "movementDisableAction" : "movementEnableAction")}>
                       <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color={route.enabled ? "teal" : "gray"}
                         variant={route.enabled ? "light" : "subtle"}
                         aria-label={mt(route.enabled ? "movementDisableAction" : "movementEnableAction")}
                         aria-pressed={route.enabled}
-                        disabled={!onPersistRouteTopology || deletingStationRouteId !== null || runningTasks.length > 0}
+                        disabled={!onPersistRouteTopology || deletingStationRouteId !== null || active || locked || launch.starting}
                         onClick={() => void toggleStationRoute(route)}>
                         {route.enabled ? <IconSquareCheck size={MOVEMENT_CARD_ICON_SIZE}/> : <IconSquare size={MOVEMENT_CARD_ICON_SIZE}/>}
                       </ActionIcon>
                     </Tooltip>
-                    <Tooltip label="Start Station Route"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="green" variant="light" disabled={!route.enabled} aria-label="Start Station Route" onClick={() => setStationToStart(route)}><IconPlayerPlay size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
-                    <Tooltip label="Stop this route's running tasks"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="yellow" variant="light" aria-label="Stop Station Route tasks" disabled={!runningTasks.some(t => t.state.status === "running")} onClick={() => runningTasks.forEach(t => stopMovement(t.pageId))}><IconPlayerStop size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
-                    <Tooltip label="Abort this route's running tasks"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="red" variant="light" aria-label="Abort Station Route tasks" disabled={!runningTasks.length} onClick={() => runningTasks.forEach(t => abortMovement(t.pageId))}><IconX size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
-                    <Tooltip label="Preview"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light" aria-label="Preview Station Route" onClick={() => showStationPreview(route)}><IconRoute size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
-                    <Tooltip label="Edit"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light" aria-label="Edit Station Route" onClick={() => onOpenStationRoutes(route.id)}><IconEdit size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                    <Tooltip label={mt("movementStart")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="green" variant="light" loading={launch.starting} disabled={active || !route.enabled || !!issue || deletingStationRouteId !== null} aria-label={mt("movementStart")} onClick={() => void launch.start()}><IconPlayerPlay size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                    {runningTasks.length > 0 && <>
+                      <Tooltip label={mt("stationStopRuns")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="yellow" variant="light" aria-label={mt("stationStopRuns")} disabled={!runningTasks.some(t => t.state.status === "running")} onClick={() => runningTasks.forEach(t => stopMovement(t.pageId))}><IconPlayerStop size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                      <Tooltip label={mt("stationAbortRuns")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="red" variant="light" aria-label={mt("stationAbortRuns")} disabled={!runningTasks.length} onClick={() => runningTasks.forEach(t => abortMovement(t.pageId))}><IconX size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                    </>}
+                    <Tooltip label={mt("preview")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light" aria-label={mt("preview")} onClick={() => showStationPreview(route)}><IconRoute size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                    <Tooltip label={mt("edit")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light" disabled={active || launch.starting} aria-label={mt("edit")} onClick={() => onOpenStationRoutes(route.id)}><IconEdit size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                    {allowCreate && <Tooltip label={mt("stationClone")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE}
+                      variant="light" aria-label={mt("stationClone")} onClick={() => onOpenStationRoutes(route.id, true)}>
+                      <IconCopy size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>}
                     <Tooltip withArrow label={mt("movementDelete")}>
                       <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="red" variant="light"
                         aria-label={mt("movementDelete")}
-                        disabled={!onPersistRouteTopology || runningTasks.length > 0 || deletingStationRouteId !== null}
+                        disabled={!onPersistRouteTopology || active || launch.starting || deletingStationRouteId !== null}
                         loading={deletingStationRouteId === route.id}
                         onClick={() => void deleteStationRoute(route)}>
                         <IconTrash size={MOVEMENT_CARD_ICON_SIZE}/>
@@ -1246,8 +1312,11 @@ export default function MovementPagesTable({
                     </Tooltip>
                   </Group>
                 </Group>
-                {runningTasks.length > 0 && <Text size="xs" c="green">{runningTasks.length} active Task(s) · {runningTasks.map(t => `#${t.state.locoAddress ?? "?"}`).join(", ")}</Text>}
-                <Text size="xs" c="dimmed">Each launch creates an independent temporary Movement Task; manage individual trains in TaskMan.</Text>
+                {runningTasks.length > 0 && <Text size="xs" c="green">{mt("movementStatusRunning")} · {runningTasks.map(t => `#${t.state.locoAddress ?? "?"}`).join(", ")}</Text>}
+                {shuttles.map(state => <StationShuttleRun key={state.sequenceId}
+                  state={state} layout={layout} blockName={blockName} movement={liveTasks.find(({ pageId, state: child }) =>
+                    pageId.startsWith("sequence-step-") && child.locoAddress === state.locoAddress &&
+                    (child.status === "running" || child.status === "stopping"))} />)}
               </Stack>
             </Paper>;
           })}
@@ -1261,6 +1330,7 @@ export default function MovementPagesTable({
         <Tabs.Panel value="sequential" pt="sm" style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <SequentialMovementsTab
             presentation="cards"
+            liveTasks={liveTasks}
             layout={layout}
             movements={document}
             locos={locos}
@@ -1270,24 +1340,23 @@ export default function MovementPagesTable({
           />
         </Tabs.Panel>
       </Tabs>
-      <StationRouteStartDialog opened={stationToStart !== null} onClose={() => setStationToStart(null)} route={stationToStart} layout={layout} locomotives={locos}/>
       <AppModal opened={stationPreview !== null} onClose={() => setStationPreview(null)}
-        title={stationPreview ? `Station Route Preview · ${stationPreview.route.name}` : "Station Route Preview"}
+        title={stationPreview ? `${mt("preview")} · ${stationPreview.route.name}` : mt("preview")}
         size="min(750px, 90vw)" draggable centered>
         <Stack gap="sm">
-          <Text size="xs" c="dimmed">Graph-based candidate paths only. Does not start a train or reserve track.</Text>
+          <Text size="xs" c="dimmed">{mt("stationPreviewHint")}</Text>
           {stationPreview?.error && <Text c="red" size="sm">{stationPreview.error}</Text>}
           {stationPreview && !stationPreview.error && stationPreview.plans.length === 0 &&
-            <Text c="orange" size="sm">No valid graph path matches the selected station and Via constraints.</Text>}
+            <Text c="orange" size="sm">{mt("stationPathMissing")}</Text>}
           <ScrollArea.Autosize mah={420}>
             <Stack gap="xs">
               {stationPreview?.plans.map((plan,i) => <Paper withBorder p="xs" key={i}>
-                <Group gap="xs"><Badge variant="light" color={plan.direction === "reverse" ? "orange" : "blue"}>{plan.direction === "reverse" ? "Reverse" : "Forward"}</Badge>
+                <Group gap="xs"><Badge variant="light" color={plan.direction === "reverse" ? "orange" : "blue"}>{mt(plan.direction)}</Badge>
                   <Text size="sm">{plan.blockNames.join(" → ")}</Text></Group>
               </Paper>)}
             </Stack>
           </ScrollArea.Autosize>
-          <Group justify="flex-end"><Button variant="default" onClick={() => setStationPreview(null)}>Close</Button></Group>
+          <Group justify="flex-end"><Button variant="default" onClick={() => setStationPreview(null)}>{mt("close")}</Button></Group>
         </Stack>
       </AppModal>
     </Stack>

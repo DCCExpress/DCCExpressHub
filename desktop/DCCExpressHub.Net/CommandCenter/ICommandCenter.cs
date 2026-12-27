@@ -5,7 +5,18 @@ namespace DCCExpressHub.Net.CommandCenter
         int Cv,
         int Value,
         string Message,
-        string Raw = "");
+        string Raw = "")
+    {
+        public PomReadDiagnostic? PomRead { get; init; }
+        public ServiceReadDiagnostic? ServiceRead { get; init; }
+        public string? PomError { get; init; }
+    }
+
+    public sealed record PomReadDiagnostic(
+        string Reason, int Attempts, string? LastAck, string? UnmatchedSlot);
+
+    public sealed record ServiceReadDiagnostic(
+        string Reason, int Attempts, long ResponseMs, long TotalMs);
 
     public interface ICommandCenter
     {

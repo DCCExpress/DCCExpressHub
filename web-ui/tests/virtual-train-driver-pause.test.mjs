@@ -4,9 +4,13 @@ import { test } from "node:test";
 
 const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 
-test("Train Driver Stop pauses rather than cancelling the Movement", () => {
+test("Train Driver Stop cancels the owning run and only explicit pause creates a hold", () => {
   const driver = read("desktop/DCCExpressHub.Net/Web/TrainDriverRuntime.cs");
-  assert.match(driver, /public bool Stop\(string taskId\)/);
+  const stop = driver.split("public bool Stop(string taskId)")[1].split("public bool Pause(")[0];
+  assert.match(stop, /EndRun\(taskId, false\)/);
+  assert.match(stop, /EndRun\(taskId, true\)/);
+  assert.match(stop, /_sequences\.StopMovement\(current\.MovementId, abort\)/);
+  assert.doesNotMatch(stop, /\.Hold\(/);
   assert.match(driver, /_movement\.Hold\(current\.MovementId, PauseOwnerPrefix \+ taskId\)/);
   assert.match(driver, /Status = "paused"/);
   const movement = read("desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
@@ -23,14 +27,16 @@ test("Resume releases only the driver's hold; Movement validates dispatcher auth
   assert.match(hub, /case "resume":\s*ok = TrainDriver\.Resume/);
 });
 
-test("LocoPanel controls switch without altering their fixed-height row", () => {
+test("the full panel and cards replace the manual throttle with the same task controls", () => {
   const card = read("web-ui/src/layout/loco-panel/LocoControlCard.tsx");
-  assert.match(card, /driver\.status === "paused"/);
-  assert.match(card, /driverAction\("resume"\)/);
-  assert.match(card, /driverAction\("stop"\)/);
-  assert.match(card, /driverAction\("abort"\)/);
-  assert.match(card, /style=\{\{ height: 42 \}\}/);
-  assert.match(card, /driverPauseMessage\(driver, t\)/);
+  const cards = read("web-ui/src/layout/loco-panel/LocoCardsView.tsx");
+  const task = read("web-ui/src/layout/loco-panel/LocoTaskControls.tsx");
+  assert.match(card, /taskStatus \? \(\s*<LocoTaskControls[^>]+>\s*\) : \([\s\S]*<LocoSpeedControls[\s\S]*<LocoDirectionControls[\s\S]*<LocoEmergencyButton/);
+  assert.match(cards, /taskStatus \? \(\s*<LocoTaskControls compact[^>]+>\s*\) : \([\s\S]*<Slider/);
+  assert.match(task, /sendDriverAction\(driver.taskId, "resume"\)/);
+  assert.match(task, /endLocoTask\(task, "stop"\)/);
+  assert.match(task, /endLocoTask\(task, "abort"\)/);
+  assert.doesNotMatch(task, /<Slider|<LocoEmergencyButton|<LocoDirectionControls/);
 });
 
 test("Drive to Block rejects unavailable destinations and an already managed locomotive", () => {

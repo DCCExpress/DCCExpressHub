@@ -1,4 +1,6 @@
 import { hasRouteEndpoints, matchesRouteBlock } from "./routes/routeFilters";
+import { routeTurnoutWarnings } from "@/services/layoutIntegrity";
+import { TurnoutWarnings, useTurnoutWarnings } from "./routes/RouteIssue";
 import RouteDirectionBadge from "@/components/routes/RouteDirectionBadge";
 import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import {
@@ -230,6 +232,7 @@ export default function RoutesDialog({
   sequenceFrom,
 }: RoutesDialogProps) {
   const { t } = useTranslation();
+  const turnoutWarnings = useTurnoutWarnings(layout);
 
   const [
     result,
@@ -1217,7 +1220,9 @@ export default function RoutesDialog({
                           </Text></Table.Td>
                           <Table.Td><Text size="xs">{route.blockPath.map(block => block.name).join(" → ")}</Text>
                             <Text size="xs" c="dimmed">{route.nodes.join(" → ")}</Text></Table.Td>
-                          <Table.Td><Text size="xs">{turnoutText(route.turnoutStates)}</Text></Table.Td>
+                          <Table.Td><Text size="xs">{turnoutText(route.turnoutStates)}</Text>
+                            <TurnoutWarnings warnings={routeTurnoutWarnings(turnoutWarnings, route.edgePath)}/>
+                          </Table.Td>
                           <Table.Td>{route.added ? <Badge color="teal" variant="light">New</Badge> : <Text size="xs">Retained</Text>}</Table.Td>
                         </Table.Tr>
                       ))}
@@ -1480,6 +1485,7 @@ export default function RoutesDialog({
                                         ).join(" · ")}
                                       </Text>
                                     )}
+                                    <TurnoutWarnings warnings={candidate.turnoutIds.flatMap(id => turnoutWarnings.get(id) ?? [])}/>
                                   </Table.Td>
 
                                   <Table.Td>
@@ -1622,6 +1628,7 @@ export default function RoutesDialog({
                             {turnoutText(
                               edge.turnoutStates
                             )}
+                            <TurnoutWarnings warnings={routeTurnoutWarnings(turnoutWarnings, [edge])}/>
                           </Table.Td>
 
                           <Table.Td>
@@ -1868,6 +1875,7 @@ export default function RoutesDialog({
                             {turnoutText(
                               route.solution.turnoutStates
                             )}
+                            <TurnoutWarnings warnings={routeTurnoutWarnings(turnoutWarnings, route.solution.edges)}/>
                           </Table.Td>
 
                           <Table.Td>

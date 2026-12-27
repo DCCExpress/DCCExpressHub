@@ -8,8 +8,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>DCCExpress HUB</ApplicationTitle>
     <ApplicationId>hu.dccexpress.hub</ApplicationId>
-    <ApplicationVersion>14</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0-alpha.14</ApplicationDisplayVersion>
+    <ApplicationVersion>15</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0-alpha.15</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
@@ -18,6 +18,8 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.12" />
     <MauiIcon Include="Resources/AppIcon/appicon.png" />
     <MauiAsset Include="Resources/Raw/*" />
+    <MauiAsset Include="../../LICENSE;../../CREDITS.md;../../THIRD_PARTY_NOTICES.md"
+               LogicalName="licenses/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <MauiAsset Include="../DCCExpressHub.Net/wwwroot/**/*"

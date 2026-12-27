@@ -42,6 +42,8 @@ import {
 } from "@/api/commandCenterInfo";
 import { getLocos } from "@/api/domainApi";
 import { CvHelpPanel } from "@/components/programming/CvHelpPanel";
+import { DecoderInfo, useDecoderTarget } from "@/components/programming/DecoderInfo";
+import { protectedCv, writeContext } from "@/domain/decoderIdentity";
 import DecoderProfileTab from "@/components/programming/DecoderProfileTab";
 import LocoPanel from "@/layout/LocoPanel";
 import { wsApi } from "@/services/wsApi";
@@ -167,6 +169,8 @@ function DccExProgrammingPage({
     address: "idle", locomotive: "idle", accessory: "idle",
   });
   const [pom, setPom] = useState(false);
+  const manual = useDecoderTarget(pom ? "pom:" + locoAddress : "prog", status !== "connected");
+  const readOnly = !!protectedCv(numberValue(cv), manual.decoder);
 
   const [quickTestAddress, setQuickTestAddress] = useState<NumberValue>(3);
   const [quickControlOpened, setQuickControlOpened] = useState(false);
@@ -200,6 +204,8 @@ function DccExProgrammingPage({
     confirmText?: string,
     valueTarget?: "locomotive" | "accessory",
   ) => {
+    const locoWrite = (action === "writeCv" || action === "pomWriteCv") && valueTarget !== "accessory";
+    if (locoWrite && protectedCv(values.cv!, manual.decoder)) return;
     if (confirmText && !window.confirm(confirmText)) {
       return;
     }
@@ -238,7 +244,8 @@ function DccExProgrammingPage({
       const response = await wsApi.programmingRequest(
         requestId,
         action,
-        values,
+        locoWrite ? {...values, ...writeContext(manual.decoder)} :
+          action === "writeCv" && valueTarget === "accessory" ? {...values, accessory:true} : values,
       );
 
       const readValueValid = response.ok &&
@@ -304,6 +311,7 @@ function DccExProgrammingPage({
         }
 
         if ((action === "readCv" || action === "pomReadCv") && valueTarget === "locomotive") {
+          manual.receive(values.cv!, readValue);
           setCvValue(readValue);
         }
 
@@ -821,7 +829,8 @@ function DccExProgrammingPage({
                   <Switch
                     label={i18next.t("ui.pomMainTrack")}
                     checked={pom}
-                    onChange={event => setPom(event.currentTarget.checked)}
+                    disabled={busy}
+                    onChange={event => { setPom(event.currentTarget.checked); setCvValue(""); }}
                   />
                 </Group>
 
@@ -836,7 +845,8 @@ function DccExProgrammingPage({
                     <NumberInput
                       label={i18next.t("ui.locomotiveAddress")}
                       value={locoAddress}
-                      onChange={setLocoAddress}
+                      disabled={busy}
+                      onChange={value => { setLocoAddress(value); setCvValue(""); }}
                       min={1}
                       max={10239}
                       allowDecimal={false}
@@ -846,7 +856,8 @@ function DccExProgrammingPage({
                   <NumberInput
                     label="CV"
                     value={cv}
-                    onChange={setCv}
+                    disabled={busy}
+                    onChange={value => { setCv(value); setCvValue(""); }}
                     min={1}
                     max={1024}
                     allowDecimal={false}
@@ -855,6 +866,9 @@ function DccExProgrammingPage({
                   <NumberInput
                     label={i18next.t("ui.value")}
                     value={cvValue}
+                    disabled={busy}
+                    readOnly={readOnly}
+                    hideControls={readOnly}
                     onChange={value => {
                       setCvValue(value);
                       setDccReadStatus(current => ({ ...current, locomotive: "idle" }));
@@ -867,11 +881,13 @@ function DccExProgrammingPage({
                   />
                 </SimpleGrid>
 
+                <DecoderInfo decoder={manual.decoder}/>
                 {safeLocoValue !== null && <>
-                  <BitEditor value={safeLocoValue} onChange={setCvValue} />
+                  <BitEditor disabled={readOnly || busy} value={safeLocoValue} onChange={setCvValue} />
                   <CvValueFormats value={safeLocoValue} />
-                  <CvHelpPanel cv={locoCv} value={safeLocoValue} onChange={setCvValue} />
                 </>}
+                <CvHelpPanel decoder={manual.decoder} cv={locoCv} value={safeLocoValue ?? 0}
+                  {...(safeLocoValue !== null && !readOnly && !busy ? {onChange:setCvValue} : {})}/>
 
                 <SimpleGrid cols={{ base: 1, sm: 2 }}>
                   <Button
@@ -892,7 +908,7 @@ function DccExProgrammingPage({
                   <Button
                     color="orange"
                     leftSection={<IconDeviceFloppy size={17} />}
-                    disabled={busy || disconnected || safeLocoValue === null}
+                    disabled={busy || disconnected || readOnly || safeLocoValue === null}
                     onClick={() =>
                       void run(
                         pom ? "pomWriteCv" : "writeCv",
@@ -984,6 +1000,7 @@ function DccExProgrammingPage({
                         "writeCv",
                         { cv: accCv, value: accValue },
                         `Write accessory decoder CV ${accCv} = ${accValue} on the PROG output?`,
+                        "accessory",
                       )
                     }
                   > {i18next.t("ui.writeCv")} </Button>
@@ -1227,6 +1244,11 @@ function Z21ProgrammingPage({
   const disconnected =
     status !== "connected";
 
+  const serviceTarget = useDecoderTarget("prog", disconnected);
+  const mainTarget = useDecoderTarget("pom:" + locoAddress, disconnected);
+  const serviceProtected = !!protectedCv(numberValue(serviceCv), serviceTarget.decoder);
+  const mainProtected = !!protectedCv(numberValue(locoCv), mainTarget.decoder);
+
   const run = async (
     action: ProgrammingCommandAction,
     values: {
@@ -1238,6 +1260,9 @@ function Z21ProgrammingPage({
     confirmText?: string,
     readTarget?: "service" | "loco" | "accessory",
   ) => {
+    const writeDecoder = action === "writeCv" ? serviceTarget.decoder :
+      action === "pomWriteCv" ? mainTarget.decoder : undefined;
+    if (writeDecoder && protectedCv(values.cv!, writeDecoder)) return;
     if (
       confirmText &&
       !window.confirm(
@@ -1266,7 +1291,7 @@ function Z21ProgrammingPage({
         await wsApi.programmingRequest(
           requestId,
           action,
-          values,
+          writeDecoder ? {...values, ...writeContext(writeDecoder)} : values,
         );
 
       const validRead = response.ok &&
@@ -1281,6 +1306,8 @@ function Z21ProgrammingPage({
         : response);
 
       if (target && validRead) {
+        if (target === "service") serviceTarget.receive(values.cv!, response.value!);
+        if (target === "loco") mainTarget.receive(values.cv!, response.value!);
         onValue?.(response.value!);
       }
     } catch (error) {
@@ -1757,7 +1784,8 @@ function Z21ProgrammingPage({
                     <NumberInput
                       label="CV"
                       value={serviceCv}
-                      onChange={setServiceCv}
+                      disabled={busy}
+                      onChange={value => {setServiceCv(value); setServiceValue("");}}
                       min={1}
                       max={1024}
                       allowDecimal={false}
@@ -1766,6 +1794,9 @@ function Z21ProgrammingPage({
                     <NumberInput
                       label={i18next.t("ui.value")}
                       value={serviceValue}
+                      disabled={busy}
+                      readOnly={serviceProtected}
+                      hideControls={serviceProtected}
                       onChange={value => {
                         setServiceValue(value);
                         setZ21ReadStatus(current => ({ ...current, service: "idle" }));
@@ -1777,8 +1808,10 @@ function Z21ProgrammingPage({
                       allowDecimal={false}
                     />
                   </SimpleGrid>
+                  <DecoderInfo decoder={serviceTarget.decoder}/>
                   {Number.isFinite(serviceCvValue) && <>
-<BitEditor
+                  <BitEditor
+                    disabled={serviceProtected || busy}
                     value={serviceCvValue}
                     onChange={setServiceValue}
                   />
@@ -1787,12 +1820,13 @@ function Z21ProgrammingPage({
                     value={serviceCvValue}
                   />
 
+                  </>}
                   <CvHelpPanel
+                    decoder={serviceTarget.decoder}
                     cv={serviceCvNumber}
                     value={serviceCvValue}
-                    onChange={setServiceValue}
+                    {...(Number.isFinite(serviceCvValue) && !serviceProtected && !busy ? {onChange:setServiceValue} : {})}
                   />
-                  </>}
 
                   <SimpleGrid cols={{ base: 1, sm: 2 }}>
                     <Button
@@ -1825,7 +1859,7 @@ function Z21ProgrammingPage({
                         busy ||
                         disconnected ||
                         !info.capabilities.serviceModeProgramming ||
-                        !Number.isInteger(serviceCvValue) || serviceCvValue < 0 || serviceCvValue > 255
+                        serviceProtected || !Number.isInteger(serviceCvValue) || serviceCvValue < 0 || serviceCvValue > 255
                       }
                       onClick={() =>
                         void run(
@@ -1873,8 +1907,10 @@ function Z21ProgrammingPage({
                     <NumberInput
                       label={i18next.t("ui.locomotiveAddress")}
                       value={locoAddress}
+                      disabled={busy}
                       onChange={value => {
                         setLocoAddress(value);
+                        setLocoValue("");
                         setZ21ReadStatus(current => ({ ...current, address: "idle" }));
                       }}
                       error={z21ReadStatus.address === "nok" ? "NOK" : undefined}
@@ -1887,7 +1923,8 @@ function Z21ProgrammingPage({
                     <NumberInput
                       label="CV"
                       value={locoCv}
-                      onChange={setLocoCv}
+                      disabled={busy}
+                      onChange={value => {setLocoCv(value); setLocoValue("");}}
                       min={1}
                       max={1024}
                       allowDecimal={false}
@@ -1896,6 +1933,9 @@ function Z21ProgrammingPage({
                     <NumberInput
                       label={i18next.t("ui.value")}
                       value={locoValue}
+                      disabled={busy}
+                      readOnly={mainProtected}
+                      hideControls={mainProtected}
                       onChange={value => {
                         setLocoValue(value);
                         setZ21ReadStatus(current => ({ ...current, loco: "idle" }));
@@ -1907,8 +1947,10 @@ function Z21ProgrammingPage({
                       allowDecimal={false}
                     />
                   </SimpleGrid>
+                  <DecoderInfo decoder={mainTarget.decoder}/>
                   {Number.isFinite(locoCvValue) && <>
-<BitEditor
+                  <BitEditor
+                    disabled={mainProtected || busy}
                     value={locoCvValue}
                     onChange={setLocoValue}
                   />
@@ -1917,12 +1959,13 @@ function Z21ProgrammingPage({
                     value={locoCvValue}
                   />
 
+                  </>}
                   <CvHelpPanel
+                    decoder={mainTarget.decoder}
                     cv={locoCvNumber}
                     value={locoCvValue}
-                    onChange={setLocoValue}
+                    {...(Number.isFinite(locoCvValue) && !mainProtected && !busy ? {onChange:setLocoValue} : {})}
                   />
-                  </>}
 
                   <SimpleGrid cols={{ base: 1, sm: 2 }}>
                     <Button
@@ -1956,7 +1999,7 @@ function Z21ProgrammingPage({
                         busy ||
                         disconnected ||
                         !info.capabilities.pomProgramming ||
-                        !Number.isInteger(locoCvValue) || locoCvValue < 0 || locoCvValue > 255
+                        mainProtected || !Number.isInteger(locoCvValue) || locoCvValue < 0 || locoCvValue > 255
                       }
                       onClick={() =>
                         void run(

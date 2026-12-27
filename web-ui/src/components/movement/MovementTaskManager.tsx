@@ -1,10 +1,13 @@
-import BrakeDiagnostics from "./BrakeDiagnostics";
 import { useTranslation } from "react-i18next";
 import type { TrainDriverStatePayload } from "@/domain/wsTypes";
 import { getSequentialMovementStates, subscribeSequentialMovementStates } from "../../services/sequentialMovementStates";
-import { driverPauseMessage, resolveLocoTaskStatus } from "../../services/locoTaskStatus";
+import { driverPauseMessage, resolveLocoTaskStatus, stationLegLabel, taskWaitReason } from "../../services/locoTaskStatus";
 import { ActionIcon, Badge, Button, Group, Paper, Stack, Text, Tooltip, Divider, SimpleGrid, ScrollArea } from "@mantine/core";
-import { IconX, IconPlayerStop, IconPlayerPlay, IconFlag } from "@tabler/icons-react";
+import { IconX, IconPlayerStop, IconPlayerPlay } from "@tabler/icons-react";
+import SequenceTaskActions from "./SequenceTaskActions";
+import { currentSequenceLeg, SequenceBlockBadge } from "./SequenceProgress";
+import "./MovementTaskManager.css";
+import SequenceStatusBadges from "./SequenceStatusBadges";
 import { useEffect, useState } from "react";
 import type { MovementDocument } from "../../domain/movement";
 import type { Loco } from "../../domain/domainTypes";
@@ -13,7 +16,7 @@ import { BlockElement } from "../../models/editor/elements/BlockElement";
 import LocoImage from "../loco/LocoImage";
 import { wsClient } from "../../services/wsClient";
 import {
-  abortAllMovements, abortMovement, getMovementTaskStates, stopMovement, subscribeMovementTaskStates,
+  abortAllMovements, abortMovement, getMovementTaskStates, stopAllMovements, stopMovement, subscribeMovementTaskStates,
   type MovementEngineState,
 } from "../../services/movementEngine";
 
@@ -28,6 +31,7 @@ type Props = { document: MovementDocument; locos: Loco[]; layout: LayoutView };
 function routeTypeForOwner(owner: Pick<Lease, "ownerId" | "ownerName">): "QR" | "SR" | "S2S" | null {
   const ownerId = owner.ownerId.toLowerCase();
   const ownerName = owner.ownerName.toLowerCase();
+  if (ownerId.includes("sequence-step-") && ownerId.includes("-station-")) return "S2S";
   if (ownerId.includes("sequence-step-") || ownerName.includes("sequential movement"))
     return "SR";
   if (ownerId.includes("quick-route-loco-")) {
@@ -39,6 +43,14 @@ function routeTypeForOwner(owner: Pick<Lease, "ownerId" | "ownerName">): "QR" | 
   if (ownerName.includes("quick route")) return "QR";
   return null;
 }
+
+const driverLabels = {
+  created: "ui.taskDriverCreated",
+  running: "ui.movementStatusRunning",
+  waiting: "ui.waiting",
+  paused: "ui.driverPausedShort",
+  stopping: "ui.movementStatusStopping",
+} as const;
 
 export default function MovementTaskManager({ document, locos, layout }: Props) {
   const { t } = useTranslation();
@@ -133,13 +145,13 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
       (task.state.status === "running" || task.state.status === "stopping"))
     .sort((a, b) => (a.state.startedAt ?? 0) - (b.state.startedAt ?? 0));
 
-  const activeSequences = sequences.filter(state =>
-    ["running", "waiting", "finishing"].includes(state.status));
-  const commandSequence = (action: "sequenceStop" | "sequenceAbort" | "sequenceFinish", sequenceId: string) =>
-    wsClient.send({ type: "movementCommand", data: {
-      requestId: `taskman-sequence-${action}-${Date.now()}`, action, sequenceId,
-    } });
-
+  const activeSequences = sequences
+    .filter(state => ["running", "waiting", "finishing"].includes(state.status))
+    .map(state => {
+      const task = state.locoAddress == null ? null : resolveLocoTaskStatus(state.locoAddress, tasks, [state], drivers);
+      const movement = task?.movement?.pageId.startsWith("sequence-step-") ? task.movement : null;
+      return { state, movement };
+    });
   const blockNames = new Map(
     layout.getAllElements()
       .filter((element): element is BlockElement => element instanceof BlockElement)
@@ -155,34 +167,32 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
   const paused = new Map(drivers.filter(driver => driver.status === "paused").map(driver => {
     return [driver.movementId, driverPauseMessage(driver, t)] as const;
   }));
-  const waiting = active.filter(({ pageId, state }) => paused.has(pageId) || /wait|hold|block|lock|authority|sensor/i.test(state.info || ""));
+  // The counter and the explanation list must represent the same runs, once each.
+  const waiting = [
+    ...active.map(({ pageId, state }) => ({
+      key: pageId, address: state.locoAddress,
+      reason: paused.get(pageId) ?? taskWaitReason(null, state, blockLabel, t),
+    })),
+    ...activeSequences.map(({ state, movement }) => ({
+      key: `sequence:${state.sequenceId}`, address: state.locoAddress,
+      reason: taskWaitReason(state, movement?.state, blockLabel, t),
+    })),
+  ].filter(item => item.reason);
 
   return (
     <Stack h="100%" gap="xs" p="xs" style={{ minHeight: 0, overflow: "hidden" }}>
-      <Group justify="space-between">
-        <Text fw={600}>Task Manager</Text>
-        <BrakeDiagnostics />
+      <Group justify="space-between" gap="xs">
+        <Group gap="xs">
+          <Text fw={600}>{t("ui.taskManagerTitle")}</Text>
+          <Badge variant="light" color={active.length + activeSequences.length ? "green" : "gray"}>{active.length + activeSequences.length} {t("ui.active")}</Badge>
+        </Group>
         <Group gap="xs" wrap="wrap">
-          <Badge variant="light" color={active.length + activeSequences.length ? "green" : "gray"}>{active.length + activeSequences.length} active</Badge>
           <Button size="xs" color="yellow" variant="light" leftSection={<IconPlayerStop size={14} />}
-            disabled={!active.length && !activeSequences.length} onClick={() => {
-              const managed = drivers.filter(driver => ["created", "running", "waiting", "paused"].includes(driver.status));
-              for (const driver of managed) {
-                if (driver.status !== "paused") wsClient.send({ type: "trainDriverCommand", data: {
-                  requestId: `driver-pause-all-${Date.now()}-${driver.taskId}`,
-                  action: "stop", taskId: driver.taskId,
-                } });
-              }
-              const owned = new Set(managed.map(driver => driver.movementId));
-              for (const task of active.filter(task => !owned.has(task.pageId)))
-                stopMovement(task.pageId);
-              for (const sequence of activeSequences) commandSequence("sequenceStop", sequence.sequenceId);
-            }}>Stop All</Button>
+            disabled={!active.length && !activeSequences.length} onClick={() => stopAllMovements()}>
+            {t("ui.movementStopAll")}
+          </Button>
           <Button size="xs" color="red" variant="light" leftSection={<IconX size={14} />}
-            disabled={!active.length && !activeSequences.length} onClick={() => {
-              abortAllMovements();
-              for (const sequence of activeSequences) commandSequence("sequenceAbort", sequence.sequenceId);
-            }}>Abort All</Button>
+            disabled={!active.length && !activeSequences.length} onClick={() => abortAllMovements()}>{t("ui.movementAbortAll")}</Button>
         </Group>
       </Group>
 
@@ -190,28 +200,53 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
         <Stack gap="xs" pr="xs">
           <Paper withBorder p="sm" radius="sm">
         <Group justify="space-between" mb="xs">
-          <Text size="sm" fw={600}>Traffic control</Text>
-          <Badge size="xs" color={liveTraffic ? "green" : "gray"}>{liveTraffic ? "Live backend" : "Awaiting state"}</Badge>
+          <Text size="sm" fw={600}>{t("ui.taskTrafficControl")}</Text>
+          {!liveTraffic && <Badge size="xs" color="gray">{t("ui.taskAwaitingState")}</Badge>}
         </Group>
         <SimpleGrid cols={4} spacing="xs">
-          <Stack gap={0}><Text size="lg" fw={700}>{active.length + activeSequences.length}</Text><Text size="xs" c="dimmed">Movements</Text></Stack>
-          <Stack gap={0}><Text size="lg" fw={700}>{waiting.length + activeSequences.filter(item => item.status === "waiting").length}</Text><Text size="xs" c="dimmed">Waiting</Text></Stack>
-          <Stack gap={0}><Text size="lg" fw={700}>{loaded.dispatcher ? reservations.length : "—"}</Text><Text size="xs" c="dimmed">Leases</Text></Stack>
-          <Stack gap={0}><Text size="lg" fw={700}>{loaded.locks ? traffic.locks.length : "—"}</Text><Text size="xs" c="dimmed">Locks</Text></Stack>
+          {[
+            { label: t("ui.taskMovements"), value: active.length + activeSequences.length },
+            { label: t("ui.taskWaiting"), value: waiting.length },
+            { label: t("ui.taskReservations"), value: loaded.dispatcher ? reservations.length : "—" },
+            { label: t("ui.taskLocks"), value: loaded.locks ? traffic.locks.length : "—" },
+          ].map(({ label, value }) => (
+            <Stack key={label} gap={0} miw={0}>
+              <Text size="lg" fw={700}>{value}</Text>
+              <Text size="xs" c="dimmed" truncate title={label}>{label}</Text>
+            </Stack>
+          ))}
         </SimpleGrid>
         <Divider my="xs"/>
         <Text size="sm" fw={600}>Dispatcher</Text>
-        {loaded.dispatcher && reservations.length === 0 && <Text size="xs" c="dimmed">No active reservations.</Text>}
-        {reservations.map((lease, index) => {
-          const routeType = routeTypeForOwner(lease);
-          return <Group key={lease.ownerId + index} justify="space-between" gap="xs" wrap="nowrap">
-            <Text size="xs" truncate style={{ minWidth: 0 }}>Loco #{lease.locoAddress}: {blockLabel(lease.fromBlockId ?? lease.sourceBlockId)} → {blockLabel(lease.toBlockId ?? lease.destinationBlockId)}</Text>
-            {routeType && <Text size="xs" c="dimmed" fw={600}>{routeType}</Text>}
-          </Group>;
-        })}
+        {loaded.dispatcher && reservations.length === 0 && <Text size="xs" c="dimmed">{t("ui.taskNoReservations")}</Text>}
+        <Stack className="taskman-dispatcher" gap={3}>
+          {reservations.map((lease, index) => {
+            const loco = locos.find(item => item.address === lease.locoAddress);
+            const name = loco?.name?.trim() || t("ui.taskLoco");
+            const from = blockLabel(lease.fromBlockId ?? lease.sourceBlockId);
+            const to = blockLabel(lease.toBlockId ?? lease.destinationBlockId);
+            const route = `${from} → ${to}`;
+            const routeType = routeTypeForOwner(lease);
+            return <Group key={lease.ownerId + index} gap={6} wrap="nowrap">
+              {loco?.image && (
+                <div className="taskman-dispatcher-image" aria-hidden="true">
+                  <LocoImage locoId={loco.id} image={loco.image} name={name} width={52} height={18} />
+                </div>
+              )}
+              <Text size="xs" fw={600} c="blue" truncate title={name}>{name}</Text>
+              <Text size="xs" fw={600} c="blue" style={{ flexShrink: 0 }}>#{lease.locoAddress}</Text>
+              <Text size="xs" title={route} maw="42%" style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                <Text span inherit truncate>{from}</Text>
+                {" → "}
+                <Text span inherit truncate>{to}</Text>
+              </Text>
+              {routeType && <Text size="xs" c="dimmed" fw={600} ml="auto">{routeType}</Text>}
+            </Group>;
+          })}
+        </Stack>
         <Divider my="xs"/>
         <Text size="sm" fw={600}>SwitchMan</Text>
-        {loaded.locks && traffic.locks.length === 0 && <Text size="xs" c="dimmed">No locked turnouts.</Text>}
+        {loaded.locks && traffic.locks.length === 0 && <Text size="xs" c="dimmed">{t("ui.taskNoLocks")}</Text>}
         {traffic.locks.map(lock => {
           const routeType = routeTypeForOwner(lock);
           // SwitchMan and Dispatcher share the exact same owner ID for a
@@ -220,7 +255,7 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
           const lease = reservations.find(item => item.ownerId === lock.ownerId);
           const address = lease?.locoAddress;
           const name = address ? locos.find(loco => loco.address === address)?.name?.trim() : null;
-          const owner = address ? `${name || "Loco"} #${address}` : null;
+          const owner = address ? `${name || t("ui.taskLoco")} #${address}` : null;
           const fromId = lease?.fromBlockId ?? lease?.sourceBlockId;
           const toId = lease?.toBlockId ?? lease?.destinationBlockId;
           const route = fromId != null && toId != null
@@ -231,7 +266,7 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
             <Group gap={6} style={{ flex: 1, minWidth: 0, rowGap: 0 }}>
               {owner && <Text size="xs" fw={600} c="blue" truncate title={owner} maw="100%">{owner}</Text>}
               <Text size="xs" c={route ? "inherit" : "dimmed"} truncate maw="100%">
-                {route ?? (routeType ? "Awaiting route…" : lock.ownerName)}
+                {route ?? (routeType ? t("ui.taskAwaitingRoute") : lock.ownerName)}
               </Text>
             </Group>
             {routeType && <Text size="xs" c="dimmed" fw={600}>{routeType}</Text>}
@@ -239,56 +274,52 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
         })}
         {waiting.length > 0 && <>
           <Divider my="xs"/>
-          <Text size="sm" fw={600}>Why waiting?</Text>
-          {waiting.map(({ pageId, state }) => (
-            <Text key={pageId} size="xs">Loco #{state.locoAddress ?? "?"}: {paused.get(pageId) ?? state.info}</Text>
+          <Text size="sm" fw={600}>{t("ui.taskWhyWaiting")}</Text>
+          {waiting.map(({ key, address, reason }) => (
+            <Text key={key} size="xs">#{address ?? "?"} · {reason}</Text>
           ))}
         </>}
       </Paper>
 
-          {!active.length && !activeSequences.length && <Text c="dimmed" size="sm">No running movements.</Text>}
-          {activeSequences.map(state => {
+          {!active.length && !activeSequences.length && <Text c="dimmed" size="sm">{t("ui.taskNoMovements")}</Text>}
+          {activeSequences.map(({ state, movement }) => {
             const definition = document.sequences.find(item => item.id === state.sequenceId);
             const loco = locos.find(item => item.address === state.locoAddress);
-            const route = definition?.steps.map(step => blockLabel(step.blockId)).join(" → ");
-            const taskStatus = state.locoAddress == null ? null : resolveLocoTaskStatus(
-              state.locoAddress, tasks, sequences, drivers,
-              id => blockLabel(id),
-            );
-            const formattedInfo = taskStatus?.message ??
-              (state.info ?? "").replace(/\bblock\s+#(\d+)\b/gi,
-                (_match, id: string) => blockLabel(Number(id)));
-            return <Paper key={state.sequenceId} withBorder p="sm" radius="sm">
-              <Group justify="space-between" align="center" wrap="nowrap">
-                <Stack gap={2} align="center" style={{ width: 110, flexShrink: 0 }}>
+            const leg = currentSequenceLeg(definition, state, movement, layout);
+            const reason = taskWaitReason(state, movement?.state, blockLabel, t, "card");
+            const target = leg.target == null ? null : blockLabel(leg.target, movement?.state.targetBlockName);
+            const stationLeg = stationLegLabel(state);
+            return <Paper key={state.sequenceId} className="taskman-sequence" withBorder p="sm" radius="sm">
+              <div className="taskman-sequence-content">
+                <Stack gap={2} align="center" miw={0}>
                   <LocoImage locoId={loco?.id ?? ""} image={loco?.image} name={loco?.name} width={110} height={40}/>
-                  <Text size="xs" fw={600} ta="center" lineClamp={2}>{loco?.name || "Locomotive"}</Text>
+                  <Text size="xs" fw={600} maw="100%" truncate title={loco?.name}>{loco?.name || t("ui.locomotive")}</Text>
                   <Text size="xs" c="dimmed">#{state.locoAddress ?? "?"}</Text>
                 </Stack>
-                <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
-                  <Text fw={600} size="sm" truncate>{state.name}</Text>
-                  <Group gap="xs">
-                    <Badge size="xs" color={state.status === "waiting" ? "orange" :
-                      state.status === "finishing" ? "teal" : "green"}>{state.status}</Badge>
-                    <Text size="xs" c="dimmed">{state.stepIndex} / {state.stepCount} blocks</Text>
+                <Stack className="taskman-sequence-info" gap={5} miw={0}>
+                  <Text fw={600} size="sm" truncate title={state.name}>{state.name}</Text>
+                  {stationLeg && <Text size="xs" truncate title={stationLeg}>{stationLeg}</Text>}
+                  <Group className="taskman-sequence-status" gap={3}>
+                    <SequenceStatusBadges state={state} />
                   </Group>
-                  {route && <Text size="xs" lineClamp={2}>{route}</Text>}
-                  {formattedInfo && <Text size="xs" fw={500}>{formattedInfo}</Text>}
-                  {taskStatus?.progress && <Text size="xs" c="dimmed">({taskStatus.progress})</Text>}
+                  <Group gap={6} wrap="nowrap" mih={20}>
+                    {leg.current != null && <SequenceBlockBadge waiting={state.status === "waiting"}
+                      block={blockLabel(leg.current, state.status === "waiting" ? null : movement?.state.currentBlockName)} />}
+                    {target && <Text size="sm" truncate title={target}>→ {target}</Text>}
+                    {leg.seconds && <Text size="sm" style={{ whiteSpace: "nowrap" }}>
+                      {t("ui.sequenceWaitDuration", { seconds: leg.seconds })}
+                    </Text>}
+                    {leg.current == null && !target && !leg.seconds &&
+                      <Text size="xs" truncate>{t(state.info === "Approaching sequence start block" ? "ui.locoApproachStart" : "ui.locoPreparing")}</Text>}
+                  </Group>
                 </Stack>
-                <Group gap={5} wrap="nowrap">
-                  <Tooltip label="Finish at next block"><ActionIcon color="teal" variant="light"
-                    aria-label="Finish sequential task" disabled={state.status === "finishing"}
-                    onClick={() => commandSequence("sequenceFinish", state.sequenceId)}>
-                    <IconFlag size={17}/></ActionIcon></Tooltip>
-                  <Tooltip label="Stop sequence"><ActionIcon color="yellow" variant="light"
-                    aria-label="Stop sequential task" onClick={() => commandSequence("sequenceStop", state.sequenceId)}>
-                    <IconPlayerStop size={17}/></ActionIcon></Tooltip>
-                  <Tooltip label="Abort sequence (E-STOP)"><ActionIcon color="red" variant="light"
-                    aria-label="Abort sequential task" onClick={() => commandSequence("sequenceAbort", state.sequenceId)}>
-                    <IconX size={17}/></ActionIcon></Tooltip>
-                </Group>
-              </Group>
+                <div className="taskman-sequence-actions">
+                  <SequenceTaskActions size="md" state={state} />
+                </div>
+              </div>
+              <Text size="xs" fw={500} mt="xs" h="1lh" truncate title={reason || undefined}>
+                {reason}
+              </Text>
             </Paper>;
           })}
           {active.map(({ pageId, state }) => {
@@ -297,18 +328,19 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
         const driver = [...drivers]
           .filter(item => item.movementId === pageId)
           .sort((a, b) => b.createdAt - a.createdAt)
-          .find(item => ["created", "running", "waiting", "paused", "stopping"].includes(item.status));
+          .find((item): item is TrainDriverStatePayload & { status: keyof typeof driverLabels } =>
+            Object.hasOwn(driverLabels, item.status));
         const isQuickRoute = pageId.startsWith("quick-route-loco-");
         const fullName = state.movementName || page?.name || (isQuickRoute
-          ? "Quick route"
-          : `Movement · ${pageId}`);
+          ? t("ui.taskQuickRoute")
+          : `${t("ui.taskMovement")} · ${pageId}`);
         // Existing quick routes use "Quick route · #12 · A1 → B1".
         // Keep the locomotive identity under its image, and show the path separately.
         const quickRouteMatch = isQuickRoute
           ? /^Quick route\\s*·\\s*(?:#\\d+\\s*·\\s*)?(.*)$/i.exec(fullName)
           : null;
-        const isStationRoute = isQuickRoute && fullName.startsWith("Station Route ·");
-        const title = isStationRoute ? fullName : isQuickRoute ? "Quick route" : fullName;
+        const isStationRoute = isQuickRoute && (pageId.includes("-station-") || fullName.startsWith("Station Route ·"));
+        const title = isStationRoute ? fullName : isQuickRoute ? t("ui.taskQuickRoute") : fullName;
         const route = state.routeDescription?.trim() || quickRouteMatch?.[1]?.trim() || null;
         const taskStatus = state.locoAddress == null ? null : resolveLocoTaskStatus(
           state.locoAddress, tasks, sequences, drivers,
@@ -320,7 +352,7 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
               <Stack gap={2} align="center" style={{ width: 110, flexShrink: 0 }}>
                 <LocoImage locoId={loco?.id ?? ""} image={loco?.image} name={loco?.name} width={110} height={40} />
                 <Text size="xs" fw={600} ta="center" style={{ maxWidth: "100%" }} lineClamp={2}>
-                  {loco?.name || "Locomotive"}
+                  {loco?.name || t("ui.locomotive")}
                 </Text>
                 {state.locoAddress !== null && (
                   <Text size="xs" c="dimmed" ta="center">#{state.locoAddress}</Text>
@@ -329,10 +361,12 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
               <Stack gap={3} style={{ minWidth: 0, flex: 1 }}>
                 <Text size="sm" fw={600} truncate>{title}</Text>
                 <Group gap={6} wrap="wrap">
-                  <Badge color={state.status === "stopping" ? "yellow" : "green"} size="xs">{state.status}</Badge>
-                  {driver && <Badge size="xs" variant="light" color={driver.status === "paused" ? "yellow" : "blue"}>Train Driver · {driver.status}</Badge> }
-                  <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-                    Speed {state.desiredSpeed}
+                  <Badge color={state.status === "stopping" ? "yellow" : "green"} size="xs">{t(state.status === "stopping" ? "ui.movementStatusStopping" : "ui.movementStatusRunning")}</Badge>
+                  {driver && <Badge size="xs" variant="light" color={driver.status === "paused" ? "yellow" : "blue"}>
+                    {t("ui.taskTrainDriver")} · {t(driverLabels[driver.status])}
+                  </Badge> }
+                  <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                    {t("ui.movementSpeed")} {state.desiredSpeed}
                     {state.currentBlockId != null && (
                       <> · {blockLabel(state.currentBlockId, state.currentBlockName)}
                         {state.targetBlockId != null && <> → {blockLabel(state.targetBlockId, state.targetBlockName)}</>}
@@ -344,20 +378,20 @@ export default function MovementTaskManager({ document, locos, layout }: Props) 
               </Stack>
               <Group gap={5} wrap="nowrap">
                 {driver?.status === "paused" && (
-                  <Tooltip label="Resume train driver">
-                    <ActionIcon aria-label="Resume train driver" variant="light" color="green"
+                  <Tooltip label={t("ui.taskResumeDriver")}>
+                    <ActionIcon aria-label={t("ui.taskResumeDriver")} variant="light" color="green"
                       onClick={() => wsClient.send({ type: "trainDriverCommand", data: {
                         requestId: `driver-resume-${Date.now()}`, action: "resume", taskId: driver.taskId,
                       } })}><IconPlayerPlay size={17} /></ActionIcon>
                   </Tooltip>
                 )}
-                <Tooltip label={driver ? "Pause train driver (speed 0)" : "Stop movement"}>
-                  <ActionIcon aria-label="Stop movement" variant="light" color="yellow"
-                    disabled={state.status === "stopping" || driver?.status === "paused"}
+                <Tooltip label={t("ui.movementStop")}>
+                  <ActionIcon aria-label={t("ui.movementStop")} variant="light" color="yellow"
+                    disabled={state.status === "stopping"}
                     onClick={() => driver ? wsClient.send({type:"trainDriverCommand", data:{requestId:`driver-stop-${Date.now()}`,action:"stop",taskId:driver.taskId}}) : stopMovement(pageId)}><IconPlayerStop size={17} /></ActionIcon>
                 </Tooltip>
-                <Tooltip label="Abort movement (E-STOP)">
-                  <ActionIcon aria-label="Abort movement (E-STOP)" variant="light" color="red"
+                <Tooltip label={t("ui.movementAbortEstop")}>
+                  <ActionIcon aria-label={t("ui.movementAbortEstop")} variant="light" color="red"
                     onClick={() => driver ? wsClient.send({type:"trainDriverCommand", data:{requestId:`driver-abort-${Date.now()}`,action:"abort",taskId:driver.taskId}}) : abortMovement(pageId)}><IconX size={17} /></ActionIcon>
                 </Tooltip>
               </Group>

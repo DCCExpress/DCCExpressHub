@@ -1,5 +1,6 @@
 import {
   NumberInput,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Switch,
@@ -42,7 +43,7 @@ export default function LocoPanelSettingsDialog({
         onClose
       }
       title={t(
-        "locopanel.counter_settings_title"
+        "locopanel.settings_title"
       )}
       centered
       draggable
@@ -50,6 +51,23 @@ export default function LocoPanelSettingsDialog({
       size="md"
     >
       <Stack gap="md">
+        <Stack gap={6}>
+          <Text fw={700}>{t("locopanel.speed_display")}</Text>
+          <SegmentedControl
+            fullWidth
+            color="blue"
+            aria-label={t("locopanel.speed_display")}
+            value={settings.speedUnit}
+            data={[
+              { value: "kmh", label: t("locopanel.unit_kmh") },
+              { value: "dcc", label: t("locopanel.dcc_step") },
+            ]}
+            onChange={value => {
+              if (value === "kmh" || value === "dcc") onChange({ speedUnit: value });
+            }}
+          />
+          <Text size="xs" c="dimmed">{t("locopanel.speed_display_hint")}</Text>
+        </Stack>
         <Stack gap="xs">
           <Text fw={700}>
             {t(

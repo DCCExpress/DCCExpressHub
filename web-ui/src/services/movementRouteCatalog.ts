@@ -40,6 +40,7 @@ export type MovementRouteCandidate = {
     | "forward"
     | "reverse";
   turnoutCount: number;
+  turnoutIds: number[];
   turnoutStates: Array<{ address: number; closed: boolean }>;
   intermediateArrivalDefaults:
     MovementIntermediateArrivalDefault[];
@@ -479,7 +480,7 @@ export function buildMovementRouteCandidates(
       Array.isArray(raw.edgePath) ? raw.edgePath : [],
     );
 
-    const turnoutCount =
+    const turnoutIds =
       new Set(
         (
           Array.isArray(
@@ -507,7 +508,7 @@ export function buildMovementRouteCandidates(
             id >
               0
         )
-      ).size;
+      );
 
     // Use the route's required turnout positions, not the current live
     // state. Multi-motor turnouts therefore show each motor address.
@@ -581,7 +582,8 @@ export function buildMovementRouteCandidates(
         routeDirection(
           raw.locoDirection
         ),
-      turnoutCount,
+      turnoutCount: turnoutIds.size,
+      turnoutIds: [...turnoutIds],
       turnoutStates,
       intermediateArrivalDefaults,
       used:
@@ -725,13 +727,10 @@ export async function loadMovementRouteCandidates(
   layoutOverride?:
     SerializedLayoutDto
 ): Promise<MovementRouteCandidate[]> {
-  if (layoutOverride) {
-    return buildMovementRouteCandidates(
-      layoutOverride,
-      document
-    );
-  }
+  return buildMovementRouteCandidates(layoutOverride ?? await loadMovementLayout(), document);
+}
 
+export async function loadMovementLayout(): Promise<SerializedLayoutDto> {
   const response =
     await fetch(
       "/api/layout",
@@ -749,12 +748,5 @@ export async function loadMovementRouteCandidates(
     );
   }
 
-  const layout =
-    await response.json() as
-      SerializedLayoutDto;
-
-  return buildMovementRouteCandidates(
-    layout,
-    document
-  );
+  return response.json();
 }

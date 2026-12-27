@@ -110,7 +110,7 @@ public sealed class PrecisionStopPlanner
             return Result("stop_error");
         var row = Result(null, hold.Seconds);
         return row with { Plan = new StopPlan(row.Loco, row.Block, direction, step,
-            length, target, last.ApproachMillimetersPerSecond, ImmediateFront(last)!.Value, hold.Seconds) };
+            length, target, last.CoastMmS, ImmediateFront(last)!.Value, hold.Seconds) };
     }
 
     public (string? Error, Dictionary<int,StopPlan>? Holds) Plan(MovementPlanModel plan, int address, bool forward, int step)

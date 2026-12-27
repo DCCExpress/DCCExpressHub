@@ -199,7 +199,24 @@ function normalizeBlockEventConfig(
 }
 
 export class BlockElement extends TrackElement {
-  static reedDetectionMode = false;
+  private static reedMode = false;
+  private static readonly detectionListeners = new Set<() => void>();
+
+  static get reedDetectionMode(): boolean {
+    return BlockElement.reedMode;
+  }
+
+  static set reedDetectionMode(reed: boolean) {
+    if (BlockElement.reedMode === reed) return;
+    BlockElement.reedMode = reed;
+    for (const listener of BlockElement.detectionListeners) listener();
+  }
+
+  static subscribeDetectionMode(listener: () => void) {
+    BlockElement.detectionListeners.add(listener);
+    return () => { BlockElement.detectionListeners.delete(listener); };
+  }
+
   text: string = "HELLO";
   textColor: string = "black";
   locoAddress: number = 0;

@@ -1,0 +1,84 @@
+.station-editor-fields {
+  container: station-editor / inline-size;
+}
+
+.station-name-row,
+.station-endpoints {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+.station-endpoints {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.station-editor-fields .station-field {
+  display: grid;
+  grid-template-columns: min(8.5rem, 35cqi) minmax(0, 1fr);
+  column-gap: var(--mantine-spacing-xs);
+  align-items: center;
+}
+
+.station-field > :not(label) {
+  grid-column: 2;
+  min-width: 0;
+}
+
+@container station-editor (max-width: 700px) {
+  .station-endpoints {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container station-editor (max-width: 490px) {
+  .station-name-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.station-via-panel {
+  container: station-via / inline-size;
+}
+
+.station-via-row {
+  display: grid;
+  grid-template-columns: 22px 115px minmax(0, 1fr) 380px auto;
+  grid-template-areas: "number type target wait actions";
+  align-items: center;
+  gap: 6px;
+}
+
+.station-via-target {
+  grid-area: target;
+  min-width: 0;
+}
+
+.station-via-wait {
+  grid-area: wait;
+  max-width: 380px;
+}
+
+.station-via-actions {
+  grid-area: actions;
+}
+
+@container station-via (max-width: 780px) {
+  .station-via-row {
+    grid-template-columns: 22px 115px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "number type target actions"
+      ".      wait wait   wait";
+  }
+}
+
+@container station-via (max-width: 410px) {
+  .station-via-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "number type   actions"
+      ".      target target"
+      ".      wait   wait";
+  }
+}

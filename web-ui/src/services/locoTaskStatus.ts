@@ -14,6 +14,7 @@ export function driverPauseMessage(driver: TrainDriverStatePayload, t: TFunction
 export type LiveMovementTask = { pageId: string; state: MovementEngineState };
 
 export type LocoTaskStatus = {
+  mode: "automatic" | "semiAutomatic";
   /** Most useful live message for this locomotive, without route-counter clutter. */
   message: string;
   /** Lower priority sequence progress, e.g. "route 4/10". */
@@ -24,8 +25,25 @@ export type LocoTaskStatus = {
   driver: TrainDriverStatePayload | null;
 };
 
+export function quickRouteBlockReason(task: LocoTaskStatus | null, speed: number | undefined) {
+  return task ? "quickRouteManaged" : speed ? "quickRouteMoving" : null;
+}
+
+export function quickRouteError(message: string, t: TFunction): string {
+  if (message === "locomotive_moving") return t("ui.quickRouteMoving");
+  if (["locomotive_already_managed", "locomotive_reserved_by_sequence",
+       "train_driver_movement_already_managed", "movement_already_running"].includes(message))
+    return t("ui.quickRouteManaged");
+  return message;
+}
+
 const LIVE_SEQUENCES = new Set(["running", "waiting", "finishing"]);
 const LIVE_DRIVERS = new Set(["created", "running", "waiting", "paused", "stopping"]);
+
+export function stationLegLabel(state: SequentialMovementStatePayload | null): string {
+  return state?.stationRouteId && state.stationFrom && state.stationTo
+    ? `${state.stationFrom} → ${state.stationTo}` : "";
+}
 
 export function resolveLocoTaskStatus(
   locoAddress: number,
@@ -48,8 +66,8 @@ export function resolveLocoTaskStatus(
   if (!sequence && !movement && !driver) return null;
 
   const sequenceInfo = sequence?.info?.trim() || "";
-  const movementInfo = movement?.state.info?.trim() || "";
   const driverInfo = driver?.info?.trim() || "";
+  const movementInfo = movement?.state.info?.trim() || (sequence ? driverInfo : "");
   const routeMatch = /\bRunning route\s+(\d+\s*\/\s*\d+)\b/i.exec(sequenceInfo);
   const progress = routeMatch ? `route ${routeMatch[1]!.replace(/\s/g, "")}` : null;
 
@@ -88,7 +106,81 @@ export function resolveLocoTaskStatus(
         blockName(Number(id)))
     : rawMessage;
 
-  return { message, progress, sequence, movement, driver };
+  // Quick Route and operator-started Station Routes share the same ID
+  // convention. A sequence owns the whole run, including any approach.
+  const movementId = movement?.pageId ?? driver?.movementId;
+  const mode = !sequence && movementId?.startsWith("quick-route-loco-") ? "semiAutomatic" : "automatic";
+  return { mode, message, progress, sequence, movement, driver };
+}
+
+/** The sequence already displays its own progress, dwell and finish messages. */
+export function sequenceLegDetail(
+  sequence: SequentialMovementStatePayload | undefined,
+  movements: readonly LiveMovementTask[],
+  blockName: (id: number) => string,
+  t: TFunction,
+): string {
+  if (sequence?.status !== "running" || sequence.locoAddress == null) return "";
+  const task = resolveLocoTaskStatus(sequence.locoAddress, movements, [sequence], [], blockName);
+  if (!task?.movement?.pageId.startsWith("sequence-step-") || !task.movement.state.info) return "";
+  return locoTaskDetail(task, t);
+}
+
+export function locoTaskDetail(task: LocoTaskStatus, t: TFunction): string {
+  if (task.driver?.status === "paused") return driverPauseMessage(task.driver, t);
+  return formatTaskMessage(task.message, t);
+}
+
+/** A sequence owns the wait between legs. During a leg, only a stopped
+ * movement is waiting for authority; a moving train also reports arrival feedback. */
+export function taskWaitReason(
+  sequence: SequentialMovementStatePayload | null,
+  movement: MovementEngineState | undefined,
+  blockName: (id: number) => string,
+  t: TFunction,
+  scope: "traffic" | "card" = "traffic",
+): string {
+  const scheduled = sequence?.status === "waiting";
+  const info = (scheduled ? sequence.info : movement?.info ?? sequence?.info)?.trim() ?? "";
+  // The card also shows the next expected sensor while the train is moving.
+  if (!scheduled && scope === "traffic" && movement?.moving) return "";
+  if (!scheduled && !/^(?:Waiting\b|Movement held at\b)/i.test(info)) return "";
+  const text = info.replace(/\bblock\s+#(\d+)\b/gi, (_, id: string) => blockName(Number(id)));
+  return formatTaskMessage(text, t) || t("ui.waiting");
+}
+
+function formatTaskMessage(text: string, t: TFunction): string {
+  const section = /^Waiting at (.+) for a clear route to the next stop$/.exec(text);
+  if (section) return t("ui.stationSectionWait", { block: section[1] });
+  const platform = /^Waiting for an available platform at (.+)$/.exec(text);
+  if (platform) return t("ui.stationPlatformWait", { station: platform[1] });
+  const dwell = /^(Stopped|Restart) at (.+) · waiting (\d+) s$/.exec(text);
+  if (dwell) return t(dwell[1] === "Restart" ? "ui.locoRestartWait" : "ui.locoDwell",
+    { block: dwell[2], seconds: dwell[3] });
+  const start = /^Waiting before departure · (\d+) s$/.exec(text);
+  if (start) return t("ui.locoDepartureWait", { seconds: start[1] });
+  if (text === "Finishing at next safe block") return t("ui.sequenceFinishNextBlock");
+  if (text === "Preparing movement") return t("ui.locoPreparing");
+  if (text === "Waiting for next route") return t("ui.waiting");
+  if (text === "Approaching sequence start block") return t("ui.locoApproachStart");
+  if (text === "Waiting for turnout lock") return t("ui.locoTurnoutWait");
+  if (text === "Waiting for route authority" || text === "Waiting for held route safety before departure")
+    return t("ui.locoRouteWait");
+  const from = /^Starting from (.+)$/.exec(text);
+  if (from) return t("ui.locoStartingFrom", { block: from[1] });
+  const safety = /^Waiting for safety sensor (#\d+)/.exec(text);
+  if (safety) return t("ui.movementRuntimeWaitSafety", { sensors: safety[1] });
+  const leave = /^Waiting to leave (.+)$/.exec(text);
+  if (leave) return t("ui.movementRuntimeWaitLeave", { block: leave[1] });
+  const departure = /^Waiting for departure condition at (.+)$/.exec(text);
+  if (departure) return t("ui.movementRuntimeWaitDeparture", { block: departure[1] });
+  const arrival = /^Waiting for arrival at (.+)$/.exec(text);
+  if (arrival) return t("ui.movementRuntimeWaitArrival", { block: arrival[1] });
+  const waiting = /^Waiting for (.+)$/.exec(text);
+  if (waiting) return t("ui.locoWaitingFor", { target: waiting[1] });
+  if (/^(Running sequence|Movement started|Movement running|Stopping|Stopping Movement\.\.\.|Train Driver: \w+)$/.test(text))
+    return "";
+  return text;
 }
 
 /** Resolve a block label from the last backend Movement snapshots, including

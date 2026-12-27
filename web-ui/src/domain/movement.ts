@@ -154,10 +154,18 @@ export type SequentialMovementDefinition = {
   speed: number;
   waitBeforeStart?: boolean;
   steps: SequentialMovementStep[];
-  /** Restart after the final block; valid only for a closed path. */
+  /** Save only the outbound rows. The Hub resolves the exact inverse on start. */
+  shuttle?: boolean;
+  /** Restart after a closed route or a complete shuttle round trip. */
   repeat?: boolean;
   segments: SequentialMovementSegment[];
 };
+
+/** Display and current-block selection share the runtime's round-trip indices. */
+export function sequenceCheckpoints(sequence: SequentialMovementDefinition) {
+  const { steps } = sequence;
+  return sequence.shuttle ? [...steps, ...steps.slice(0, -1).reverse()] : steps;
+}
 
 export type MovementDocument = {
   version: typeof MOVEMENT_DOCUMENT_VERSION;
@@ -1077,6 +1085,7 @@ function normalizeSequentialMovements(raw: unknown): SequentialMovementDefinitio
       steps,
       ...(candidate.waitBeforeStart === true ? { waitBeforeStart: true } : {}),
       repeat: candidate.repeat === true,
+      shuttle: candidate.shuttle === true,
       segments,
     }];
   });

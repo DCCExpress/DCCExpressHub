@@ -1411,6 +1411,22 @@ export function createCurrentClientLayoutSnapshot(
       SerializedLayoutDto;
 }
 
+// Read the same table as the editor without serializing an entire layout per card.
+export function currentRouteTable(layout: LayoutView): PersistedRouteTableEntry[] {
+  try {
+    ensureClientRouteGraph(layout);
+    const topology = cache.get(layout)?.persisted;
+    if (topology?.graph.ready && topology.routeTable.every(route =>
+      Array.isArray(route?.blockPath) && route.blockPath.length >= 2 &&
+      route.blockPath.every(block => Number.isInteger(block?.id)) &&
+      Array.isArray(route.edgePath) && Array.isArray(route.nodes)))
+      return topology.routeTable;
+  } catch {
+    // An incomplete layout must never fall back to a previously cached table.
+  }
+  return [];
+}
+
 export function attachClientRouteTopologyToLayoutJson(
   layout: LayoutView,
   plainLayout:

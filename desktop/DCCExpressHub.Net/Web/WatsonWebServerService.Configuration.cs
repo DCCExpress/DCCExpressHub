@@ -172,6 +172,18 @@ public sealed partial class WatsonWebServerService
             using var input = await ReadBodyStreamAsync(ctx);
             await SendAsync(ctx, await history.SaveAsync(input, ctx.Token));
         });
+        Add(server, WatsonHttpMethod.DELETE, "/api/decoder-history", async ctx =>
+        {
+            await SendAsync(ctx, await history.DeleteAsync(Query(ctx, "locoId"), Query(ctx, "id"), ctx.Token));
+        });
+        Add(server, WatsonHttpMethod.POST, "/api/decoder-history/baseline", async ctx =>
+        {
+            await SendAsync(ctx, await history.SetBaselineAsync(Query(ctx, "locoId"), Query(ctx, "id"), false, ctx.Token));
+        });
+        Add(server, WatsonHttpMethod.DELETE, "/api/decoder-history/baseline", async ctx =>
+        {
+            await SendAsync(ctx, await history.SetBaselineAsync(Query(ctx, "locoId"), Query(ctx, "id"), true, ctx.Token));
+        });
 
         Add(
             server,

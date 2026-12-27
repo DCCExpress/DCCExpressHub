@@ -1,7 +1,7 @@
 import RouteDirectionBadge from "@/components/routes/RouteDirectionBadge";
 import { useRef, useState } from "react";
-import { ActionIcon, Alert, Badge, Button, Group, NumberInput, Paper, ScrollArea,
-  Select, Stack, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Group, Paper, ScrollArea,
+  Stack, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { IconArrowRight, IconEdit,
   IconPlus, IconRoute, IconTrash } from "@tabler/icons-react";
 import AppModal from "@/components/common/AppModal";
@@ -11,13 +11,16 @@ import type { MovementDocument, SequentialMovementDefinition as Sequence, Sequen
 import type { LayoutView } from "@/models/editor/core/LayoutView";
 import type { PersistedRouteTableEntry } from "@/services/clientRouteGraphCache";
 import SelectMovementRouteDialog from "./SelectMovementRouteDialog";
-import { removeLast, selectLeg } from "./sequenceRouteRows";
+import { removeLast, resolveRoute, selectLeg, sequencePaths } from "./sequenceRouteRows";
+import { RouteIssue, useRouteStartCheck } from "./RouteIssue";
+import RouteWaitFields from "./RouteWaitFields";
 
-type Props = {
+export type SequenceEditorProps = {
   draft: Sequence | null;
   busy: boolean;
   error: string | null;
   validationIssue: string | null;
+  rowIssues: Map<number, string>;
   layout: LayoutView;
   movements: MovementDocument;
   table: PersistedRouteTableEntry[];
@@ -27,32 +30,12 @@ type Props = {
   onSave: () => void;
 };
 
-function Wait({ step, start, final, update }: {
-  step: Step; start?: boolean; final?: boolean; update: (patch: Partial<Step>) => void;
-}) {
-  const mt = useMovementTranslation();
-  const number = (field: "waitSeconds" | "minSeconds" | "maxSeconds", label: string) =>
-    <NumberInput w={87} size="xs" min={0} max={86400} allowDecimal={false} suffix=" s"
-      aria-label={label} value={step[field]} clampBehavior="strict"
-      onChange={value => update({ [field]: Number(value) || 0 })}/>;
-  return <Group gap={6}>
-    <Select size="xs" w={140} allowDeselect={false} value={step.waitMode}
-      aria-label={mt(start ? "sequenceDeparture" : "sequenceArrival")}
-      data={[
-        ...(!final || step.waitMode === "pass" ? [{ value: "pass", label: mt(start ? "sequenceNow" : final ? "sequenceStop" : "sequencePass") }] : []),
-        { value: "fixed", label: mt("sequenceFixed") },
-        { value: "random", label: mt("sequenceRandom") },
-      ]} onChange={value => update({ waitMode: value as Step["waitMode"] })}/>
-    {step.waitMode === "fixed" && number("waitSeconds", mt("sequenceFixed"))}
-    {step.waitMode === "random" && <>{number("minSeconds", mt("sequenceMin"))}–{number("maxSeconds", mt("sequenceMax"))}</>}
-  </Group>;
-}
-
 export default function SequentialMovementEditorDialog({
-  draft, busy, error, validationIssue, layout, movements, table, blockName, onChange, onClose, onSave,
-}: Props) {
+  draft, busy, error, validationIssue, rowIssues, layout, movements, table, blockName, onChange, onClose, onSave,
+}: SequenceEditorProps) {
   const mt = useMovementTranslation();
   const viewport = useRef<HTMLDivElement>(null);
+  const checkStart = useRouteStartCheck(layout);
   const [picker, setPicker] = useState<"add" | "replace" | null>(null);
   if (!draft) return null;
   const { steps, segments } = draft;
@@ -64,7 +47,7 @@ export default function SequentialMovementEditorDialog({
   const patch = (change: Partial<Sequence>) => onChange({ ...draft, ...change });
   const update = (index: number, change: Partial<Step>) =>
     patch({ steps: steps.map((step, i) => i === index ? { ...step, ...change } : step) });
-  const issue = error || (!table.length ? mt("sequenceRefreshRoutes") : validationIssue);
+  const issue = error || (!table.length ? mt("routeGraphMissing") : validationIssue);
   const action = (label: string, icon: React.ReactNode, click: () => void, color = "blue") =>
     <Tooltip label={label}><ActionIcon aria-label={label} color={color} variant="light" onClick={click}>{icon}</ActionIcon></Tooltip>;
   return <>
@@ -86,7 +69,7 @@ export default function SequentialMovementEditorDialog({
               <Group justify="space-between">
                 <Group gap="xs"><Badge variant="light">{mt("sequenceDeparture")}</Badge>
                   <Text fw={600}>{blockName(origin.blockId)}</Text></Group>
-                <Wait step={origin} start update={change => update(0, change)}/>
+                <RouteWaitFields step={origin} start update={change => update(0, change)}/>
               </Group>
             </Paper>}
             {!last && <Stack align="center" py="xl" gap="xs">
@@ -95,8 +78,11 @@ export default function SequentialMovementEditorDialog({
             </Stack>}
             {segments.map(({ routeRef: ref, endStepIndex: end }, index) => {
               const final = index === segments.length - 1;
+              const route = resolveRoute(table, ref);
               const step = steps[end];
-              return <Paper key={index} withBorder radius="md" p="sm">
+              return <Paper key={index} withBorder radius="md" p="sm"
+                style={rowIssues.has(index) ? { borderColor: "var(--mantine-color-red-6)" } : undefined}>
+                {rowIssues.has(index) && <Text size="xs" fw={600} c="red">{rowIssues.get(index)}</Text>}
                 <Group justify="space-between" gap="xs">
                   <Group gap="xs">
                     <Badge circle variant="filled">{index + 1}</Badge>
@@ -112,12 +98,20 @@ export default function SequentialMovementEditorDialog({
                 <Text size="sm" c="dimmed" mt={4} style={{ overflowWrap: "anywhere" }}>
                   {mt("path")} · {[ref.fromBlockId, ...ref.viaBlockIds, ref.toBlockId].map(blockName).join(" → ")}
                 </Text>
+                {route && <RouteIssue message={checkStart(route)}/>}
                 {step && <Group mt="xs" justify="space-between" gap="xs">
                   <Text size="sm" c="dimmed">{mt("sequenceArrival")} · {blockName(ref.toBlockId)}</Text>
-                  <Wait step={step} final={final} update={change => update(end, change)}/>
+                  <RouteWaitFields step={step} final={final} update={change => update(end, change)}/>
                 </Group>}
               </Paper>;
             })}
+            {draft.shuttle && last && origin && <Paper withBorder p="sm" radius="md">
+              <Badge color="teal" variant="light">{mt("sequenceShuttle")}</Badge>
+              <Text size="sm" fw={600} mt={6} style={{ overflowWrap: "anywhere" }}>
+                {[origin.blockId, ...sequencePaths(draft).flatMap(path => path.slice(1))].map(blockName).join(" → ")}
+              </Text>
+              <Text size="sm" c="dimmed" mt={4}>{mt("sequenceShuttleHelp")}</Text>
+            </Paper>}
           </Stack>
         </ScrollArea>
         {issue && <Alert color="orange" py="xs" role="alert" mah={96} style={{ overflowY: "auto" }}>{issue}</Alert>}
@@ -126,7 +120,11 @@ export default function SequentialMovementEditorDialog({
             <Button size="xs" leftSection={<IconPlus size={15}/>} variant="light"
               disabled={steps.length >= 64 || !!draft.repeat || !table.length || busy}
               onClick={() => setPicker("add")}>{mt("sequenceAdd")}</Button>
-            <Switch size="xs" color="teal" label={mt("sequenceRepeat")} disabled={!closed && !draft.repeat}
+            <Switch size="xs" color="teal" label={mt("sequenceShuttle")}
+              disabled={(!last || closed) && !draft.shuttle} checked={!!draft.shuttle}
+              onChange={e => patch({ shuttle: e.currentTarget.checked,
+                repeat: !!draft.repeat && (closed || e.currentTarget.checked) })}/>
+            <Switch size="xs" color="teal" label={mt("sequenceRepeat")} disabled={!closed && !draft.shuttle && !draft.repeat}
               checked={!!draft.repeat} onChange={e => patch({ repeat: e.currentTarget.checked })}/>
           </Group>
           <Group gap="xs">

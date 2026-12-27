@@ -1,16 +1,17 @@
 import type { MovementRouteRef, SequentialMovementDefinition as Sequence, SequentialMovementStep as Step } from "@/domain/movement";
 import type { PersistedRouteTableEntry as Route } from "@/services/clientRouteGraphCache";
+import { advanceRouteDirection } from "@/domain/railway/graph";
 import { movementText as mt } from "@/components/movement/movementI18n";
-import { compileSegments, routeSegment } from "./sequentialRouteSelection";
+import { compileSegments, hasUniqueReference, routeSegment } from "./sequentialRouteSelection";
 
-function step(blockId: number, direction: Step["direction"]): Step {
+export function sequenceStep(blockId: number, direction: Step["direction"]): Step {
   return { blockId, direction, waitMode: "fixed", waitSeconds: 0, minSeconds: 5, maxSeconds: 20 };
 }
 
 export function resolveRoute(table: Route[], ref: MovementRouteRef) {
   const matches = table.filter(r => r.fromBlockId === ref.fromBlockId && r.toBlockId === ref.toBlockId &&
-    r.locoDirection === ref.direction && (ref.variantId ? r.variantId === ref.variantId :
-      !r.referenceOnly && r.blockPath.slice(1, -1).map(b => b.id).join() === ref.viaBlockIds.join()));
+    r.locoDirection === ref.direction && (ref.variantId ? r.variantId === ref.variantId : !r.referenceOnly) &&
+    r.blockPath.map(b => b.id).join() === [ref.fromBlockId, ...ref.viaBlockIds, ref.toBlockId].join());
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -20,7 +21,8 @@ export function removeLast(draft: Sequence): Sequence {
   const steps = last ? draft.steps.slice(0, last.endStepIndex + 1) : [];
   const end = steps.at(-1);
   if (end?.waitMode === "pass") steps[steps.length - 1] = { ...end, waitMode: "fixed", waitSeconds: 0 };
-  return { ...draft, steps, segments, repeat: false };
+  return { ...draft, steps, segments, repeat: false,
+    shuttle: !!draft.shuttle && !!end && steps[0]?.blockId !== end.blockId };
 }
 
 export function selectLeg(draft: Sequence, ref: MovementRouteRef, replace: boolean): Sequence {
@@ -28,11 +30,13 @@ export function selectLeg(draft: Sequence, ref: MovementRouteRef, replace: boole
   const steps = base.steps.slice();
   const from = (replace ? draft.steps[steps.length - 1] : steps.at(-1)) ?? steps.at(-1);
   if (from && from.blockId !== ref.fromBlockId) throw new Error(mt("sequenceBroken"));
-  const origin = from ?? (replace ? draft.steps[0] : undefined) ?? step(ref.fromBlockId, ref.direction);
+  const origin = from ?? (replace ? draft.steps[0] : undefined) ?? sequenceStep(ref.fromBlockId, ref.direction);
   steps[Math.max(0, steps.length - 1)] = { ...origin, blockId: ref.fromBlockId, direction: ref.direction };
   const last = replace ? draft.steps.at(-1) : undefined;
-  steps.push({ ...(last ?? step(ref.toBlockId, ref.direction)), blockId: ref.toBlockId, direction: ref.direction });
-  return { ...base, steps, repeat: !!draft.repeat && steps[0]?.blockId === ref.toBlockId,
+  steps.push({ ...(last ?? sequenceStep(ref.toBlockId, ref.direction)), blockId: ref.toBlockId, direction: ref.direction });
+  const closed = steps[0]?.blockId === ref.toBlockId;
+  const shuttle = !!draft.shuttle && !closed;
+  return { ...base, steps, shuttle, repeat: !!draft.repeat && (closed || shuttle),
     segments: [...base.segments, { routeRef: ref, endStepIndex: steps.length - 1 }] };
 }
 
@@ -52,7 +56,7 @@ export function openRows(sequence: Sequence, table: Route[]): Sequence {
   for (const segment of source) {
     const route = resolveRoute(table, segment.routeRef);
     const parts: Sequence["segments"] = [];
-    if (route && segment.endStepIndex > start + 1) {
+    if (route && segment.endStepIndex < sequence.steps.length && segment.endStepIndex > start + 1) {
       for (let i = start; i < segment.endStepIndex; i++) {
         const a = sequence.steps[i]!, b = sequence.steps[i + 1]!;
         const left = route.blockPath.find(p => p.id === a.blockId);
@@ -72,6 +76,12 @@ export function openRows(sequence: Sequence, table: Route[]): Sequence {
   return { ...sequence, segments };
 }
 
+export class SequenceRouteError extends Error {
+  constructor(readonly endStepIndex: number, message: string, readonly returning = false) {
+    super(message);
+  }
+}
+
 export function compileRows(draft: Sequence, table: Route[], name: (id: number) => string) {
   const invalid = draft.steps.find(s => s.waitMode === "random" && s.minSeconds > s.maxSeconds);
   if (invalid) throw new Error(mt("sequenceWaitRange", { block: name(invalid.blockId) }));
@@ -89,22 +99,70 @@ export function compileRows(draft: Sequence, table: Route[], name: (id: number) 
     previous = end;
     if (end < draft.steps.length - 1 && destination.waitMode === "pass") {
       if ((route.arrivalDirection ?? origin.direction) !== destination.direction)
-        throw new Error(mt("sequenceTurnStop", { block: name(destination.blockId) }));
+        throw new SequenceRouteError(end, mt("sequenceTurnStop", { block: name(destination.blockId) }));
       continue;
     }
     const first = draft.steps[start]!;
-    if (first.blockId === destination.blockId) throw new Error(mt("sequenceCannotPass"));
+    if (first.blockId === destination.blockId) throw new SequenceRouteError(end, mt("sequenceCannotPass"));
     const key = pathKey(edges);
     const matches = single ? [route] : table.filter(r =>
       r.fromBlockId === first.blockId && r.toBlockId === destination.blockId &&
       r.locoDirection === first.direction && pathKey(r.edgePath) === key);
-    if (matches.length !== 1) throw new Error(mt("sequenceCannotPass"));
+    if (matches.length !== 1) throw new SequenceRouteError(end, mt("sequenceCannotPass"));
     combined.push(routeSegment(matches[0]!, end, first.direction));
     edges = [];
     start = end;
   }
   if (start !== draft.steps.length - 1) throw new Error(mt("sequenceBroken"));
-  return compileSegments(table, draft.steps, name, combined);
+  const segments = compileSegments(table, draft.steps, name, combined);
+  if (draft.shuttle) {
+    if (draft.steps[0]!.blockId === draft.steps.at(-1)!.blockId)
+      throw new Error(mt("sequenceShuttleOpen"));
+    for (const { routeRef, endStepIndex } of segments) {
+      const route = resolveRoute(table, routeRef);
+      if (!route || !hasShuttleReturn(route, table))
+        throw new SequenceRouteError(endStepIndex, mt("sequenceShuttleMissing", {
+          from: name(routeRef.toBlockId), to: name(routeRef.fromBlockId),
+        }), true);
+    }
+  }
+  return segments;
+}
+
+// Keep the editor check aligned with ShuttleRoute.cs. The Hub independently
+// resolves the inverse from its saved topology before granting a start.
+function shuttleKey(route: Route, inverse: boolean): string | null {
+  const states = (items: Route["turnoutStates"]) =>
+    (items ?? []).map(t => [t.address, t.closed]).sort();
+  const ordered = <T,>(items: T[]) => inverse ? [...items].reverse() : items;
+  const count = route.edgePath.length;
+  const departure = route.locoDirection;
+  if (!count || departure === "unknown" || route.nodes?.length !== count + 1) return null;
+  const directions = [departure];
+  for (const edge of route.edgePath) {
+    if (edge.referenceDirections && edge.referenceDirections.departure !== edge.locoDirection) return null;
+    const next = advanceRouteDirection({ departure, current: directions.at(-1)! }, edge, true);
+    if (!next || next.current === "unknown") return null;
+    directions.push(next.current);
+  }
+  if (route.edgePath.some(edge => edge.referenceDirections) && route.arrivalDirection !== directions.at(-1))
+    return null;
+  return JSON.stringify([
+    ordered(route.nodes),
+    ordered(route.blockPath).map(b => [b.id, inverse ? count - b.nodeIndex : b.nodeIndex]),
+    ordered(directions).map(d => inverse ? (d === "forward" ? "reverse" : "forward") : d),
+    states(route.turnoutStates),
+    ordered(route.edgePath).map(e => [inverse ? e.to : e.from, inverse ? e.from : e.to,
+      states(e.turnoutStates), ordered(e.turnoutPath).map(t => [t.elementId, states(t.turnoutStates)])]),
+  ]);
+}
+
+function hasShuttleReturn(route: Route, table: Route[]) {
+  const inverse = shuttleKey(route, true);
+  if (!inverse || !hasUniqueReference(table, route)) return false;
+  const matches = table.filter(r => r.fromBlockId === route.toBlockId &&
+    r.toBlockId === route.fromBlockId && shuttleKey(r, false) === inverse);
+  return matches.length === 1 && hasUniqueReference(table, matches[0]!);
 }
 
 // A continuous runtime segment can contain several editor rows joined by Pass.
@@ -125,5 +183,5 @@ export function sequencePaths(sequence: Sequence): number[][] {
     }
     start = end;
   }
-  return paths;
+  return sequence.shuttle ? [...paths, ...[...paths].reverse().map(path => [...path].reverse())] : paths;
 }

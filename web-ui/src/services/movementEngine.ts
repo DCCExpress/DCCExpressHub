@@ -1,3 +1,5 @@
+import i18next from "i18next";
+import { quickRouteError } from "./locoTaskStatus";
 import type {
   MovementPage,
 } from "../domain/movement";
@@ -35,6 +37,7 @@ export type MovementEngineState = {
   stoppedAt: number | null;
   locoAddress: number | null;
   desiredSpeed: number;
+  moving?: boolean | undefined;
   currentBlockId?: number | null;
   targetBlockId?: number | null;
   currentResourceKey: string | null;
@@ -173,6 +176,7 @@ function applyBackendState(
       state.locoAddress,
     desiredSpeed:
       state.desiredSpeed,
+    moving: state.moving,
     currentBlockId: state.currentBlockId ?? null,
     targetBlockId: state.targetBlockId ?? null,
     currentResourceKey:
@@ -505,7 +509,7 @@ export async function startTransientMovement(page: MovementPage): Promise<void> 
     10000
   );
   if (!response.ok) {
-    const message = response.message || "Quick route could not be started.";
+    const message = quickRouteError(response.message || "Quick route could not be started.", i18next.t);
     publishMovementStartRejection(page, message);
     throw new Error(message);
   }
@@ -576,11 +580,7 @@ export function stopMovement(
   return sent;
 }
 
-export function abortMovement(
-  pageId: string,
-  requestEmergencyStop =
-    true
-): boolean {
+export function abortMovement(pageId: string): boolean {
   installTracking();
 
   const current =
@@ -604,8 +604,7 @@ export function abortMovement(
     "abort",
     {
       pageId,
-      emergencyStop:
-        requestEmergencyStop,
+      emergencyStop: true,
     }
   );
 }

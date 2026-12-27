@@ -1,4 +1,5 @@
 import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
+import { movementText } from "@/components/movement/movementI18n";
 import { Alert, Badge, Button, Group, Modal, Select, Slider, Stack, Text } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 import type { Loco } from "@domain/types";
@@ -8,7 +9,16 @@ import { createMovementPage } from "../../domain/movement";
 import { loadAutomationMovement } from "../../services/automationApi";
 import { startTransientMovement } from "../../services/movementEngine";
 import { getTrainTrackingState, subscribeTrainTrackingState } from "../../services/trainTrackingRuntime";
-import { loadMovementRouteCandidates, applyMovementRouteCandidate, type MovementRouteCandidate } from "../../services/movementRouteCatalog";
+import { loadMovementLayout, buildMovementRouteCandidates, applyMovementRouteCandidate, type MovementRouteCandidate } from "../../services/movementRouteCatalog";
+import { LayoutView } from "@/models/editor/core/LayoutView";
+import { routeStartCheck } from "@/components/routes/routeValidation";
+import { RouteIssue } from "@/components/routes/RouteIssue";
+
+async function loadTargets() {
+  const [document, data] = await Promise.all([loadAutomationMovement(), loadMovementLayout()]);
+  const check = routeStartCheck(LayoutView.fromJSON(data));
+  return buildMovementRouteCandidates(data, document).map(route => ({ ...route, issue: check(route) }));
+}
 
 type Props = { loco: Loco; opened: boolean; onClose: () => void };
 
@@ -26,7 +36,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
     }
     setBlockLocos(next);
   }), []);
-  const [candidates, setCandidates] = useState<MovementRouteCandidate[]>([]);
+  const [candidates, setCandidates] = useState<Awaited<ReturnType<typeof loadTargets>>>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const speed = Math.min(loco.cruisingSpeed ?? 20, loco.maxSpeed || 126);
   const [loading, setLoading] = useState(false);
@@ -48,7 +58,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
     setSelectedKey(null);
     if (!validSource) return;
     setLoading(true);
-    void loadAutomationMovement().then(document => loadMovementRouteCandidates(document))
+    void loadTargets()
       .then(routes => {
         if (cancelled) return;
         setCandidates(routes.filter(route =>
@@ -97,10 +107,15 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
   const close = () => { if (!starting) onClose(); };
 
   const start = async () => {
-    if (!selected || !validSource || selected.fromBlockId !== sourceId || starting) return;
+    if (!selected || selected.issue || !validSource || selected.fromBlockId !== sourceId || starting) return;
     setStarting(true);
     setError(null);
     try {
+      const refreshed = await loadTargets();
+      const matches = refreshed.filter(candidate => candidate.key === selected.key &&
+        candidate.variantId === selected.variantId);
+      if (matches.length !== 1) throw new Error(movementText("routeUnavailable"));
+      if (matches[0]!.issue) throw new Error(matches[0]!.issue);
       // Re-check the train's live location before committing a route.
       const live = getTrainTrackingState();
       const tracked = live.locos.find(item => item.locoAddress === loco.address);
@@ -108,7 +123,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
           tracked?.confidence !== "certain" || tracked.currentBlockId !== sourceId) {
         throw new Error("The locomotive's current block changed. Reopen the dialog.");
       }
-      const page = applyMovementRouteCandidate(createMovementPage(), selected);
+      const page = applyMovementRouteCandidate(createMovementPage(), matches[0]!);
       if (!page.routeRef) throw new Error("Selected route has no valid direction.");
       // One-off execution: never persist Drive to block under Saved Movements.
       page.id = `quick-route-loco-${loco.address}`;
@@ -148,6 +163,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
           onChange={setSelectedKey}
           disabled={!validSource || loading || starting}
         />
+        <RouteIssue message={selected?.issue} />
         {selected && <Group gap="xs" align="center">
           <Text size="xs" c="dimmed">Route: {routeLabel(selected)} · {selected.locoDirection}</Text>
           {routeWarnings(selected).length > 0 &&
@@ -158,7 +174,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
         </div>
         <Group justify="flex-end">
           <Button variant="default" onClick={close} disabled={starting}>Cancel</Button>
-          <Button color="teal" onClick={() => void start()} loading={starting} disabled={!selected || !validSource || loading}>Start</Button>
+          <Button color="teal" onClick={() => void start()} loading={starting} disabled={!selected || !!selected.issue || !validSource || loading}>Start</Button>
         </Group>
       </Stack>
     </Modal>

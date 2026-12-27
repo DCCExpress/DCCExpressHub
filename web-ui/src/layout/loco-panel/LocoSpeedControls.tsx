@@ -2,6 +2,8 @@ import { Button, SimpleGrid, Slider } from "@mantine/core";
 
 type LocoSpeedControlsProps = {
   speed: number;
+  speedLabel: string;
+  speedText: (step: number) => string;
   maxSpeed: number;
   disabled?: boolean;
   onSpeedChange: (speed: number) => void;
@@ -20,6 +22,8 @@ const SPEED_PRESETS = [
 
 export default function LocoSpeedControls({
   speed,
+  speedLabel,
+  speedText,
   maxSpeed,
   disabled = false,
   onSpeedChange,
@@ -33,6 +37,8 @@ export default function LocoSpeedControls({
           min={0}
           max={maxSpeed}
           value={speed}
+          thumbLabel={speedLabel}
+          thumbValueText={speedText}
           onChange={onSpeedChange}
           onChangeEnd={onSpeedChangeEnd}
           label={null}

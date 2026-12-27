@@ -23,6 +23,7 @@ import {
 } from "@tabler/icons-react";
 
 import AppModal from "@/components/common/AppModal";
+import BrakeDiagnostics from "@/components/movement/BrakeDiagnostics";
 
 import BasicAccessoryDebugTab from "./BasicAccessoryDebugTab";
 import SystemDiagnosticsTab from "./SystemDiagnosticsTab";
@@ -62,14 +63,17 @@ export default function DebugDialog({ opened, onClose, standalone = false }: Pro
           <Text size="xs" c={runtime.layoutMetadataStatus.startsWith("Loaded") ? "dimmed" : "orange"}>{runtime.layoutMetadataStatus}</Text>
         </Group>
 
-        <Button
-          variant="light"
-          leftSection={<IconRefresh size={16} />}
-          disabled={!runtime.connected}
-          onClick={runtime.refresh}
-        >
-          Refresh snapshot
-        </Button>
+        <Group gap="xs">
+          <BrakeDiagnostics />
+          <Button
+            variant="light"
+            leftSection={<IconRefresh size={16} />}
+            disabled={!runtime.connected}
+            onClick={runtime.refresh}
+          >
+            Refresh snapshot
+          </Button>
+        </Group>
       </Group>
 
       <Tabs

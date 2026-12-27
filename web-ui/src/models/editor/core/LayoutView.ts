@@ -364,7 +364,8 @@ function matchesReservation(track: TrackElement, states: Map<number, boolean>): 
 }
 
 // Resolve a future leg without changing the displayed or physical switch position.
-function plannedPairs(rail: TrackElement, states: Map<number, boolean>): NeighborPointPair[] {
+function plannedPairs(rail: TrackElement, states: Map<number, boolean>,
+  previewBranches?: ReadonlyMap<number, boolean>): NeighborPointPair[] {
   if (isMultiMotorTurnout(rail)) {
     const first = states.get(rail.turnout1Address);
     const second = states.get(rail.turnout2Address);
@@ -374,7 +375,10 @@ function plannedPairs(rail: TrackElement, states: Map<number, boolean>): Neighbo
     }]]));
   }
   if (!isTurnoutElement(rail)) return getActiveConnectionPairs(rail);
-  const closed = states.get(rail.turnoutAddress);
+  // Only a static preview can supply a branch for an unaddressed turnout.
+  // It is keyed by element ID, never by a shared address of zero.
+  const closed = rail.turnoutAddress <= 0 && previewBranches
+    ? previewBranches.get(rail.id) : states.get(rail.turnoutAddress);
   if (closed === undefined) return [];
   if (rail instanceof TrackTurnoutDoubleSingleElement) return rail.getActiveConnectionPairs(closed);
   const c = rail.getConnections();
@@ -412,9 +416,9 @@ export class LayoutView
     this.checkRoutes();
   }
 
-  private highlightReservations(): void {
-    const reserved = this.showReservedRoutes ? this.reservedPaths : [];
-    if (!reserved.length && !this.plannedPaths.length) return;
+  // Capture the rail lookup once for a static preview. Tracing itself does
+  // not set route flags, operate turnouts or consult occupancy.
+  createPathTracer() {
     const key = (p: { x: number; y: number }) => p.x + "," + p.y;
     const rails = new Map<string, TrackElement[]>();
     for (const rail of this.track.elements) {
@@ -435,8 +439,9 @@ export class LayoutView
     // Trace each direction from the block anchor. Keep the entry port at
     // crossings, stop at the very next block and only paint complete paths.
     type Step = { rail: TrackElement; index: number };
-    const trace = (start: string, end: string, states: Map<number, boolean>, planned: boolean) => {
-      const pairs = (rail: TrackElement) => planned ? plannedPairs(rail, states) : getActiveConnectionPairs(rail);
+    const trace = (start: string, end: string, states: Map<number, boolean>, planned: boolean,
+      previewBranches?: ReadonlyMap<number, boolean>) => {
+      const pairs = (rail: TrackElement) => planned ? plannedPairs(rail, states, previewBranches) : getActiveConnectionPairs(rail);
       const paths: Step[][] = [];
       for (const source of rails.get(start) ?? []) {
         if (!planned && !matchesReservation(source, states)) continue;
@@ -472,20 +477,28 @@ export class LayoutView
       return paths.length === 1 ? paths[0] : null;
     };
 
+    return (ids: number[], states: Map<number, boolean>, planned: boolean,
+      previewBranches?: ReadonlyMap<number, boolean>) => {
+      const path: Step[] = [];
+      for (let i = 1; i < ids.length; i++) {
+        const from = blocks.get(ids[i - 1]!);
+        const to = blocks.get(ids[i]!);
+        const leg = from && to && trace(from, to, states, planned, previewBranches);
+        if (!leg) return [];
+        path.push(...leg);
+      }
+      return path;
+    };
+  }
+
+  private highlightReservations(): void {
+    const reserved = this.showReservedRoutes ? this.reservedPaths : [];
+    if (!reserved.length && !this.plannedPaths.length) return;
+    const trace = this.createPathTracer();
     for (const group of [this.plannedPaths, reserved]) {
       const planned = group === this.plannedPaths;
       for (const { blocks: ids, states } of group) {
-        const path: Step[] = [];
-        for (let i = 1; i < ids.length; i++) {
-          const from = blocks.get(ids[i - 1]!);
-          const to = blocks.get(ids[i]!);
-          const leg = from && to && trace(from, to, states, planned);
-          if (!leg) {
-            path.length = 0;
-            break;
-          }
-          path.push(...leg);
-        }
+        const path = trace(ids, states, planned);
         for (const { rail, index } of path) {
           if (planned) {
             if (!matchesReservation(rail, states)) {

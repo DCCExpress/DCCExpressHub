@@ -99,7 +99,7 @@ type AutomationPanelProps = {
   stationRoutes: StationRouteDefinition[];
   layout: LayoutView;
   stationNames: Array<{ id: string; name: string }>;
-  onOpenStationRoutes: (routeId: string) => void;
+  onOpenStationRoutes: (routeId: string, clone?: boolean) => void;
   onPersistRouteTopology?: (() => Promise<void>) | undefined;
   /** Tablet may operate running scripts/flows without opening their editors. */
   editorsEnabled?: boolean;

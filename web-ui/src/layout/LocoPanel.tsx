@@ -15,7 +15,9 @@ import { showErrorMessage } from "../helpers";
 import { wsApi } from "../services/wsApi";
 import { wsClient } from "../services/wsClient";
 import LocoControlCard from "./loco-panel/LocoControlCard";
+import LocoEmergencyButton from "./loco-panel/LocoEmergencyButton";
 import LocoCardsView from "./loco-panel/LocoCardsView";
+import { handleTaskThrottle, useLocoTasks } from "./loco-panel/useLocoTasks";
 import { subscribeDriveToBlockLoco } from "../services/driveToBlockSelection";
 import LocoPanelSettingsDialog from "./loco-panel/LocoPanelSettingsDialog";
 import {
@@ -32,6 +34,7 @@ type LocoPanelProps = {
   selectedLocoStorageKey?: string;
   mobileViewport?: boolean;
   tabletMode?: boolean;
+  hasLayoutEmergency?: boolean;
 };
 
 const SELECTED_LOCO_STORAGE_KEY =
@@ -56,6 +59,7 @@ export default function LocoPanel({
   selectedLocoStorageKey = SELECTED_LOCO_STORAGE_KEY,
   mobileViewport = false,
   tabletMode = false,
+  hasLayoutEmergency = false,
 }: LocoPanelProps) {
   const { t } = useTranslation();
   const [panelView, setPanelView] = useState<"control" | "cards">(() =>
@@ -137,6 +141,7 @@ export default function LocoPanel({
     useCommandCenter();
 
   const controlsDisabled = !alive;
+  const emergencyActive = powerInfo?.emergencyStop ?? false;
 
   const fitContainerRef = useRef<HTMLDivElement>(null);
   const fitContentRef = useRef<HTMLDivElement>(null);
@@ -358,6 +363,17 @@ export default function LocoPanel({
 
   speedLimitRef.current = Math.min(126, currentLoco?.maxSpeed ?? 126);
   const currentLocoAddress = currentLoco?.address ?? null;
+  const taskFor = useLocoTasks();
+  const currentTask = currentLocoAddress === null ? null : taskFor(currentLocoAddress);
+  const managed = currentTask !== null;
+
+  // A manual drag or pending echo must never mask a driver's speed or brake.
+  useEffect(() => {
+    if ((!managed && !emergencyActive) || currentLocoAddress === null) return;
+    clearSpeedControlState();
+    const live = wsClient.getLatestLocoState(currentLocoAddress);
+    if (live) setSpeed(live.speed);
+  }, [managed, emergencyActive, currentLocoAddress, clearSpeedControlState]);
 
   useEffect(() => {
     currentAddressRef.current = currentLocoAddress;
@@ -497,12 +513,17 @@ export default function LocoPanel({
   const setLocoSpeed = (
     nextSpeed: number
   ) => {
-    if (!currentLoco || controlsDisabled) {
+    if (!currentLoco || controlsDisabled || (emergencyActive && nextSpeed > 0)) {
       return;
     }
 
     speedDraggingRef.current = false;
     cancelQueuedSpeedSend();
+
+    if (currentTask) {
+      handleTaskThrottle(currentTask, nextSpeed, currentLoco.address, direction);
+      return;
+    }
 
     setSpeed(nextSpeed);
     sendSpeedCommand(nextSpeed);
@@ -511,31 +532,13 @@ export default function LocoPanel({
   const handleSliderSpeedChange = (
     nextSpeed: number
   ) => {
-    if (!currentLoco || controlsDisabled) {
+    if (!currentLoco || controlsDisabled || emergencyActive || currentTask) {
       return;
     }
 
     speedDraggingRef.current = true;
     setSpeed(nextSpeed);
     scheduleThrottledSpeedSend(nextSpeed);
-  };
-
-  const handleSliderSpeedChangeEnd = (
-    nextSpeed: number
-  ) => {
-    if (!currentLoco || controlsDisabled) {
-      return;
-    }
-
-    speedDraggingRef.current = false;
-    cancelQueuedSpeedSend();
-
-    setSpeed(nextSpeed);
-
-    // Always send the final slider position immediately.
-    // This guarantees that the command station receives the exact
-    // value shown by the UI even if the last throttled update was older.
-    sendSpeedCommand(nextSpeed);
   };
 
   const setLocoSpeedByPercent = (
@@ -563,7 +566,7 @@ export default function LocoPanel({
   };
 
   const handleForward = () => {
-    if (!currentLoco || controlsDisabled) {
+    if (!currentLoco || controlsDisabled || emergencyActive || managed) {
       return;
     }
 
@@ -578,7 +581,7 @@ export default function LocoPanel({
   };
 
   const handleReverse = () => {
-    if (!currentLoco || controlsDisabled) {
+    if (!currentLoco || controlsDisabled || emergencyActive || managed) {
       return;
     }
 
@@ -763,7 +766,7 @@ export default function LocoPanel({
       observer.disconnect();
       window.removeEventListener("resize", schedule);
     };
-  }, [tabletMode, currentLoco]);
+  }, [tabletMode, currentLoco, managed, panelView]);
 
   useGamepadAction(
     "speedUp",
@@ -891,12 +894,12 @@ export default function LocoPanel({
 
         <Tooltip
           label={t(
-            "locopanel.counter_settings_title"
+            "locopanel.settings_title"
           )}
         >
           <ActionIcon
             aria-label={t(
-              "locopanel.counter_settings_title"
+              "locopanel.settings_title"
             )}
             size="sm"
             variant="subtle"
@@ -977,6 +980,9 @@ export default function LocoPanel({
 
         <div className={mobileViewport ? "mobile-loco-cards-region" : undefined} style={{ display: panelView === "cards" ? "block" : "none", height: "100%" }}>
           {panelView === "cards" && <LocoCardsView locos={locos} selectedLocoId={selectedLocoId}
+            taskFor={taskFor}
+            hasLayoutEmergency={hasLayoutEmergency}
+            speedUnit={counterDisplaySettings.speedUnit}
             onSelect={loco => selectLocoId(loco.id)} disabled={controlsDisabled}
             emergencyStop={powerInfo?.emergencyStop ?? false} onEmergencyToggle={handleEmergencyToggle} />}
         </div>
@@ -1005,8 +1011,14 @@ export default function LocoPanel({
               <>
                 <div className="mobile-throttle-controls" ref={tabletControlRef}>
                   <div ref={tabletControlContentRef} className="tablet-throttle-control-inner">
+                  {managed && !hasLayoutEmergency && (
+                    <div style={{ textAlign: "center", paddingBottom: 4 }}>
+                      <LocoEmergencyButton compact emergencyStop={emergencyActive} onToggle={handleEmergencyToggle} />
+                    </div>
+                  )}
                   <LocoControlCard
                     loco={currentLoco}
+                    taskStatus={currentTask}
                     speed={speed}
                     direction={direction}
                     alive={alive}
@@ -1022,7 +1034,7 @@ export default function LocoPanel({
                       handleSliderSpeedChange
                     }
                     onSpeedChangeEnd={
-                      handleSliderSpeedChangeEnd
+                      setLocoSpeed
                     }
                     onSpeedPercentChange={
                       setLocoSpeedByPercent

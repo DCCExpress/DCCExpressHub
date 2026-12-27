@@ -2,7 +2,11 @@ export type CvAction = "readCv" | "writeCv" | "pomReadCv" | "pomWriteCv";
 export type CvRequest = (
   action: CvAction,
   args: { cv: number; address?: number; value?: number },
-) => Promise<{ ok: boolean; value?: number | null; message?: string | null }>;
+) => Promise<{ ok: boolean; value?: number | null; message?: string | null;
+  serviceRead?: { reason: "missingAck" | "noDecoder" };
+  pomRead?: { reason: "timeout" | "busy" } }>;
+
+class MissedBatchRead extends Error {}
 
 export async function decoderSession(
   address: number,
@@ -26,10 +30,17 @@ export async function decoderSession(
       !Number.isInteger(v) ||
       v < 0 ||
       v > 255
-    )
-      throw Error(
-        "CV" + cv + " · " + (result.ok ? noReply : result.message || noReply),
-      );
+    ) {
+      const message = "CV" + cv + " · " + (result.ok ? noReply : result.message || noReply);
+      if (!pom && !result.ok && result.serviceRead && result.message) {
+        // The localized diagnostic already identifies the failed CV.
+        if (result.serviceRead.reason === "missingAck") throw new MissedBatchRead(result.message);
+        throw Error(result.message);
+      }
+      if (pom && !result.ok && result.pomRead?.reason === "timeout")
+        throw new MissedBatchRead(message);
+      throw Error(message);
+    }
     return v;
   };
   if (!pom) {
@@ -86,9 +97,24 @@ export async function readCvSeries(
   read: (cv: number) => Promise<number>,
   progress: (cv: number, index: number) => void,
   received: (cv: number, value: number) => void,
+  batch?: { pause: () => Promise<void>; missed: (cv: number, message: string) => void },
 ) {
+  let consecutiveMisses = 0;
   for (const [index, cv] of cvs.entries()) {
+    if (index && batch) await batch.pause();
     progress(cv, index);
-    received(cv, await read(cv));
+    let value: number;
+    try {
+      value = await read(cv);
+    } catch (error) {
+      // Only an isolated PoM timeout or exhausted PROG read ACK may be skipped.
+      // Address verification and write verification never use batch recovery.
+      if (!batch || !(error instanceof MissedBatchRead)) throw error;
+      batch.missed(cv, error.message);
+      if (++consecutiveMisses >= 2) throw error;
+      continue;
+    }
+    consecutiveMisses = 0;
+    received(cv, value);
   }
 }

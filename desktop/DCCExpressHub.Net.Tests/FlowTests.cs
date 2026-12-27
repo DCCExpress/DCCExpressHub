@@ -120,6 +120,57 @@ internal static class FlowTests
         Check(station.Commands.SequenceEqual(new[]{"10:True","10:False"}),"pulse");
         await RunGraph(Graph([trigger,new {kind="setVpin",accessoryAddress=10,outputMode="toggle"}],"0:1"));
         Check(station.Commands.Last()=="10:True","toggle");
+
+        // A turnout sets two relay outputs. The exit sensor clears both.
+        // Replaying the turnout state must never energize them again.
+        var loop = Graph([
+            new {kind="turnoutInput",turnoutElementId=1,turnoutAddresses=new[]{7},turnoutTriggerState="closed"},
+            new {kind="setVpin",accessoryAddress=10,accessoryActive=true},
+            new {kind="setVpin",accessoryAddress=11,accessoryActive=true},
+            new {kind="sensorInput",sensorAddress=812,sensorState=true},
+            new {kind="setVpin",accessoryAddress=10,accessoryActive=false},
+            new {kind="setVpin",accessoryAddress=11,accessoryActive=false}
+        ],"0:1","1:2","3:4","4:5");
+        station.Commands.Clear();
+        await RunGraph(loop, () => layout.SetDccExTurnoutState(7, false, fromFeedback:true));
+        await RunGraph(loop, () => layout.SetSensor(812, true));
+        Check(station.Commands.SequenceEqual(["10:True","11:True","10:False","11:False"]), "relay sequence");
+
+        void NoTrigger(JsonElement graph, Action publish, string reason)
+        {
+            var file = Path.Combine(env.ConfigRootPath, "automations.json");
+            File.WriteAllText(file, JsonSerializer.Serialize(new {visualFlow=graph}));
+            // EVENT is logged synchronously before the asynchronous script starts.
+            int triggers = 0;
+            void Watch(FlowRuntimeLog entry)
+            {
+                if (entry.Values.FirstOrDefault() is string line && line.StartsWith("EVENT ")) triggers++;
+            }
+            flow.LogChanged += Watch;
+            try { publish(); }
+            finally { flow.LogChanged -= Watch; File.WriteAllText(file, "{}"); }
+            Check(triggers == 0, reason);
+        }
+        NoTrigger(loop, () => layout.SetDccExTurnoutState(7, false, fromFeedback:true),
+            "repeated DCC-EX feedback reactivated the relay after sensor OFF");
+        NoTrigger(loop, () => layout.SetAccessory(7, true), "unrelated accessory triggered native turnout");
+        NoTrigger(loop, () => layout.SetSensor(813, true), "unrelated sensor triggered relay");
+        NoTrigger(loop, () => layout.SetDccExTurnoutState(7, true), "wrong turnout position");
+        await RunGraph(loop, () => layout.SetDccExTurnoutState(7, false));
+        Check(station.Commands.Count == 6, "next real turnout transition must still run once");
+        var anyTurnout = Graph([new {kind="turnoutInput",turnoutAddress=7},yes],"0:1");
+        NoTrigger(anyTurnout, () => layout.InvalidateDccExTurnoutStates(), "invalidation started a Flow");
+        NoTrigger(anyTurnout, () => layout.SetDccExTurnoutState(7, false, fromFeedback:true, isSnapshot:true),
+            "startup <jT> response started a Flow");
+        Check(layout.TryGetTurnoutClosed(7, out var closed) && closed, "refresh lost the canvas state");
+        await RunGraph(anyTurnout, () => layout.SetDccExTurnoutState(7, true, fromFeedback:true));
+        Check(Seen("YES"), "legacy address-only input missed a live transition");
+        NoTrigger(anyTurnout, () => layout.SetAccessory(7, true), "unchanged accessory retriggered a Flow");
+        NoTrigger(Graph([new {kind="turnoutInput",turnoutAddresses=new[]{3001},turnoutAddress=7},yes],"0:1"),
+            () => layout.SetDccExTurnoutState(7, false), "stale address overrode selected channels");
+        NoTrigger(Graph([new {kind="vpinInput",accessoryAddress=10,accessoryActive=false},yes],"0:1"),
+            () => layout.SetVPin(10, false, restored:true), "restoring a VPin started a Flow");
+
         var cooldown=Graph([trigger,new {kind="cooldown",delayMs=60000},yes],"0:1","1:2");
         await RunGraph(cooldown);
         Check(Seen("YES"),"cooldown first edge");

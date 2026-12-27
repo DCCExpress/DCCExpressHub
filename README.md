@@ -20,9 +20,9 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Version: 0.1.0-alpha.14**
+**[Alpha 15 · 0.1.0-alpha.15](https://github.com/DCCExpress/DCCExpressHub/releases/tag/alpha15)** · [Raspberry Pi installation](#raspberry-pi-64-bit)
 
-**User guide · v0.1.0-alpha.14** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
+**User guide · v0.1.0-alpha.15** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
 
 🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
@@ -56,7 +56,7 @@ You can also control your railway from a computer, tablet, or phone on the same 
 >
 The full route stays green while a Movement is running, including sections already released. A dashed green line shows a planned turnout branch that is not yet set. Use “Show planned routes” to hide the plan independently. The layout highlights reserved track in lime green once the Dispatcher has set the turnouts. The highlight follows each held section and clears on release. Lime green takes precedence over the yellow route button highlight. Occupied tracks stay red. The color alone does not confirm that the track is clear. Turn off “Show reserved routes” in the layout visibility settings to hide the highlight without changing reservations.
 
-If the Resume safety check fails, the train stays paused. Traffic control and the locomotive card show the blocking sensor address when available. Once the condition clears, request Resume again.
+If a train stops between blocks, check the whole train’s position, the block assignment and any occupancy reports before starting a new run.
 
 > **Automatic Movements and train tracking work in both Occupancy and Reed / Point mode — no scripts required.** Occupancy sensors provide continuous block feedback. In **Reed / Point** mode, the Hub uses momentary contacts together with the saved route graph, locomotive assignments and block reservations to run built-in automatic movements and track train arrivals. A reed pulse does **not** continuously prove that a block is free: correct sensor-to-block mapping, turnout states, direction and logical reservations remain essential. Test routes and safety behavior carefully before unattended operation.
 
@@ -79,23 +79,68 @@ If the Resume safety check fails, the train stays paused. Traffic control and th
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
 
+## Alpha 15
+
+Plan a sequence [on the track diagram](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#sequential-step-2) or [run two station shuttles](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station). Back up your workspace before upgrading. See [Releases](https://github.com/DCCExpress/DCCExpressHub/releases) for packages and [build instructions](README-INSTALL.txt) for source builds.
+
+**Choosing a movement.** Under **Movements**, choose **Station Routes** for a shuttle between stations or **Sequential** for a specific path. For a [single saved trip](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#traffic-step-15), add one route under **Sequential** and leave **Shuttle** and **Repeat sequence** off. Use **Quick Route** to drive to a destination without saving a plan. The former **Movement** tab is hidden. Existing runs and timetable references are preserved.
+
+**Station-to-Station shuttles.** One task runs one assigned locomotive from its current end station to the other and back. Turn **Repeat** on for more round trips. Both paths must work without reversing en route. See [Chapter 17 · Station-to-Station](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station).
+
+1. Select a platform block in edit mode. Open **Track Block → Station → …**, [create or select a station](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-2) and save. On the [example layout](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station), assign A1 and A2 to Central, B1 and B2 to Junction, and C1 and C2 to Riverside. Save the layout.
+2. Open **Movements → Station Routes → New**. In [Station-to-Station settings](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-4), assign Szergej #12, select Central and Riverside, and add Junction as a VIA station with a fixed 15 s wait. Mirror it for the return. **Auto** uses the lowest-cost viable path. **Random** chooses among eligible free tracks up to the next stop. A specific VIA block always stays fixed.
+3. Check that tracking places the stationary locomotive at either end. [Play](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-7) starts the task directly. A free B1 lets the train leave A1 even if both C1 and C2 are occupied. After [15 s at Junction](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-9) it waits for a clear path to either C1 or C2 and permission to proceed. [TaskMan → Why waiting?](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-10) shows the reason. A fixed 0 s wait still requires a stop. With **Pass through**, a path to a free track at Riverside must already be clear before departure.
+4. The first flag finishes at the next safe block. [Last cycle](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-13) completes the round trip without restarting. **Stop** cancels the task even during a wait. **Abort** also requests E-STOP.
+
+**Prevent a deadlock.** If C2 is unavailable and the first train holds B1 waiting for C1 and the second holds C1 waiting for B1, neither can leave. For opposing trains, [use separate tasks and passing tracks](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-15). Clone the task, assign another locomotive and specify B1 for one train and B2 for the other. Alternatively, [assign tracks by direction](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-18). Turn off mirroring and use B1 from Central to Riverside and B2 from Riverside to Central in both tasks. Schedule a stop on each track so the trains can meet even when each occupies the other’s destination. Check that both trains fit clear of shared turnouts and can exit in both directions. Stagger departures over shared single-track sections. The Hub cannot clear a deadlock automatically.
+
+**Shuttle** lets a sequential movement retrace its route. Choose the outward journey between two different blocks, then enable **Shuttle**. For `A → B → C`, the train stops at C and returns via B to A. Intermediate stops and pass-through points apply in both directions. Enable **Repeat sequence** to keep running round trips. The departure wait at A applies once before each trip.
+
+The editor and Hub check the saved route graph for a unique return path over the same track and turnouts. If you start from an intermediate block, choose the occurrence that leads to the desired next block.
+
+TaskMan shows the current block in green and the next block alongside it. During a scheduled stop, the current block turns orange and the time shown is the planned wait duration. Open the sequential movement card to see the full route with the current visit highlighted.
+
+The badge beside **Task Manager** counts active runs. Under **Traffic control**, **Reservations** counts active route reservations and **Locks** counts locked turnouts. One reserved section can require several turnout locks.
+
+While [**Awaiting state**](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#traffic-step-36) is visible, the Hub is waiting for data from Dispatcher or SwitchMan. A dash (—) means that count is still unknown. A zero means the corresponding service has reported no reservations or locks.
+
+The bottom line of each TaskMan sequence card shows what the train is waiting for, including the next sensor while moving. **Traffic control → Why waiting?** lists only stopped trains and explains each wait.
+
+**Ending a repeating sequence** — Use the second, forked flag on the sequence card, in the table or in Task Manager. [**Last cycle**](doc/images/sequence-last-cycle.png) confirms that the train will finish its planned stops and return to the start without departing again. A shuttle completes both directions. If the train is already waiting to restart, the run ends there. The saved **Repeat sequence** option stays on for the next manual start. The first flag still finishes at the next safe block.
+
+Open [**LocoPanel settings**](doc/images/loco-settings.png) with the gear icon to choose **km/h** (default) or **DCC speed step** for the main panel and all locomotive cards. The browser remembers your choice. With a maximum step of 100 and a calibrated maximum of 120 km/h, step 20 reads **24 km/h** or **20 DCC**. Changing the unit only changes the display.
+
+**Automatic and semi-automatic driving.** A blue **Automatic** badge identifies a [running sequence](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#loco-panel-step-4). A purple **Semi-automatic** badge identifies a [Quick Route](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#quick-route-step-4). The route and run status replace the slider, percentage presets and direction buttons. The Hub controls cruising speed, braking and waits. The speed display and function buttons remain visible.
+
+**Each locomotive has its own controls.** In [card view](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#loco-panel-step-5) you can still drive other locomotives manually. The name, route and progress have fixed rows so Stop and Abort stay in place during [waits at zero speed](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#sequential-step-18). Expand the sequence card under **Movements** to see details such as which sensor the train is waiting for. Manual controls return when the Hub ends the run and releases that locomotive.
+
+**Stop ends the run.** Press the yellow **Stop** button on the panel or card, or the square on the run’s row in [TaskMan](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#traffic-step-10) or [Movements](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#sequential-step-20). This halts the locomotive and cancels all remaining legs, shuttle returns and repeats, even during a wait. The saved plan stays available.
+
+**Abort also requests E-STOP.** The red **Abort** button cancels the selected run and requests a station-wide emergency stop. Other trains are affected too. The global E-STOP remains in the layout status bar or above the active run on [mobile](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#loco-panel-step-8) and the programming page. Once the danger has passed, [Resume](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#loco-panel-step-7) releases the station’s emergency stop. Start a new run separately.
+
+**Stop All and Abort All.** In the Task Manager header, Stop All stops all active movements and sequences. Abort All also requests E-STOP once at the command station. To stop just one run, use the square on its own row.
+
+**Why this matters for precision braking.** Precision braking uses the stopping distance measured at cruising speed. After a stop between blocks, the train may have too little track left to reach that speed before braking begins. It could then stop short of or beyond the intended position. Check the train’s actual location and block assignment before starting a new run.
+
+**Checking brake timing.** Open **Debug** and select [**Brake log**](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#stopping-step-14) beside **Refresh snapshot**. The Hub keeps the last 30 precision stops until it restarts. The log estimates extra travel from command timing. Check the actual stopping position on the layout.
+
 ## What's new in Alpha14
 
 - Build a sequence by choosing each route from the graph. The next leg starts at the previous destination. Check the full block path to distinguish routes with the same endpoints.
-- In the timetable, add a From–To action even if the workspace has no scripts or saved Movements.
+- In the timetable, add a From–To action even if the workspace has no scripts or saved sequences.
 
 - In Flow Editor, select Train Event → `enter` and a specific block or the Block resource type to detect entry into a controlled movement's destination. This fires once per leg, independently of any extra Arrived conditions or delay. Use `arrived` for confirmed arrival. Unscoped inputs keep their previous behavior.
 
-- Precision braking uses calibrated cruising speeds and direction-specific stopping positions. Check train lengths, block lengths and calibration before automatic movements.
+- The [precision braking trial](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-precision-braking) measures speed on every pass. Enter the distance travelled from start block OFF to destination ON. Choose a route where those events occur in that order in both directions. The trial runs on a supervised, isolated track and does not use a saved speed calibration.
 - SwitchMan shows the locomotive holding a turnout reservation. The flow editor supports dragging event and action nodes onto the canvas.
-- The locomotive decoder dialog supports CV ranges, saved readings and bit editing. Main-track reads require compatible feedback.
+- The locomotive decoder dialog supports CV ranges, saved readings and bit editing. In [Read history](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-decoder-cv), star a reading to set the baseline for that locomotive. Compare another reading to see which values increased or decreased. Main-track reads require compatible feedback.
 - The home page includes credits and offline license notices.
 
 ## Games introduced in Alpha13
 
 ### Choosing a game
 
-Open the **gamepad** in the layout toolbar and select **City Economy**, **Shunting puzzle** or **Timetable**. In **Layout visibility**, toggle **Show labels** and **Show City Economy cards** independently of buildings without stopping the game. The Games tab in the side panel shows the selected controls. Use **Choose game** to switch. The browser remembers your selection locally. Switching panels does not stop a running timetable.
+Open the **Games** tab (gamepad icon) in the right panel. Click **Choose game** and select **City Economy**, **Shunting puzzle** or **Timetable**. In **Layout visibility**, toggle **Show labels** and **Show City Economy cards** independently of buildings without stopping the game. The browser remembers your selection locally. Switching panels does not stop a running timetable.
 
 ### Playing the shunting puzzle
 
@@ -111,7 +156,9 @@ profile. Reload the workspace version if another client has saved a newer round.
 
 ### Running a timetable
 
-In **Games → Timetable**, use **Edit timetable** on a PC to schedule a From–To route, a sequence or a script. You can add a row without an existing script or Movement. For From–To, click **…** to select a route. For a test, jump to just before the first departure, start the timetable and check that FastClock is advancing. A departure at `08:15` follows FastClock. A delay of `+00:02:00` fires two real minutes after starting the timetable, even if FastClock is paused.
+In **Games → Timetable**, stop the timetable and click **Edit timetable** on a PC. The [schedule table](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#timetable-step-1) opens directly. Click **Add row** and choose **From–To**, **Sequential Movement** or **Script**. For **From–To**, click **…** to select a route. Enable the row and save.
+
+For a test, jump to just before the first departure, start the timetable and check that FastClock is advancing. A departure at `08:15` follows FastClock. A delay of `+00:02:00` fires two real minutes after starting the timetable, even if FastClock is paused.
 
 **Finish** stops new scheduled departures for all clients. Check running scripts, movements and the clock separately.
 
@@ -124,6 +171,18 @@ On the same local network, open the Hub's server address including its port in a
 Assign the locomotive to its starting block and select its orientation relative to the block's Forward direction. Save the route graph after changing track directions. If a route enters the next block with the opposite reference direction, the Hub updates the locomotive's orientation on confirmed arrival. The decoder can keep driving in the same direction. Two successive reference changes restore the original orientation.
 
 For manual driving, enable train tracking and check the [detection mode](#occupancy-vs-reed--point). In Reed / Point mode, the destination pulse must identify a unique block and a matching locomotive. Check the starting assignment, direction and turnout positions if tracking cannot identify the train. A repeated pulse at the current block should leave its orientation unchanged.
+
+### Reading the train tracking table
+
+Assign each locomotive to its actual starting block, then open **Automation → Tracking**. Check that the saved graph is ready and tracking is active. Without RailCom, an occupancy sensor tells the Hub that a section is occupied. A point contact only reports a passing train. The Hub matches events to locomotives using the starting assignment, track connections, turnout positions and direction. An ambiguous event is logged for review.
+
+**Block** is the tracked block. **Next block** is a prediction. **Active sensors** and **Section parts** show the feedback associated with the locomotive. **Last sensor** and **Path** help trace recent events. **Confidence** describes this inference. A known block gives **certain**, a likely route match gives **likely**, and competing matches give **ambiguous**.
+
+**RailCom position** independently lists the detectors currently reporting this DCC address. For example, as #3 leaves C1, a report from S6.2 · #12 can show it between blocks while Block still reads C1. A detector without a known location appears by number alone. A dash means no current address report. The track may still be occupied.
+
+**Verification** compares the tracked locomotive with the detector of its current RailCom-enabled block. **Pending** allows two seconds for reports to settle. A single matching address gives green **Verified**. A single different address gives **Mismatch**. Check the actual train, its address and detector mapping. **Unverified** means the block lacks RailCom or the detector reports zero or several addresses. **Disabled** means tracking is inactive. A report elsewhere can help locate a misplaced train without changing its block assignment or issuing movement commands.
+
+**F / R** beside the loco address shows the orientation reported relative to the detector. Reversing travel can leave this unchanged. **?** means orientation is missing or conflicting. If reports are unexpected, compare **Debug → RailCom live sensors** with the track plan and check the D0 sense setting against the detector configuration.
 
 ### Playing City Economy
 
@@ -151,7 +210,29 @@ For manual driving, enable train tracking and check the [detection mode](#occupa
 
 Reversing-loop support is under development. Electrical polarity switching remains the responsibility of the layout hardware. A continuous route back to the same block still requires an intermediate stop. Test all routes and safety behavior before unattended operation.
 
+### Checking saved routes
+
+**CHECK** counts broken saved route references, missing block sensor bindings and address problems on turnouts, signals, level crossings and standalone sensors. Orange indicates address warnings. Red takes priority when a block or saved route reference is broken. Open the report to find the affected elements and routes.
+
+On the main track plan, a yellow triangle marks a missing or invalid output address on a turnout, signal or level crossing, a missing or invalid standalone sensor address, or a block without a valid sensor binding. Hover over the triangle for details. Correct the address in the editor and the marker disappears. Ordinary track sections may have no sensor address. Temporarily unknown feedback from a configured sensor appears under **CHECK** without a missing-address marker.
+
+In **Layout visibility**, use **Show layout warnings** just below **Show grid** to hide or restore the triangles on the main plan and the sequential movement map. The setting is on by default and saved in this browser. **CHECK** and route warning messages remain active either way.
+
+**Start blocked** identifies the affected route and element. If a turnout on the selected path has no motor address, or a block on that path lacks a valid detector binding, the plan can still be saved and edited. The normal start button and the three-dot menu stay disabled. Correct the addresses in the layout editor, save the layout and check the card again. Missing signal outputs remain warnings. Address errors outside the chosen path do not disable it.
+
+The Hub checks the actual route variant, including intermediate blocks, before departure. This also applies to Quick Route, station routes, saved movements and timetable actions. The server checks every leg of a sequence, including the approach and shuttle return, even with precision braking off. Hiding triangles does not bypass these checks. Stop and Abort remain available during an active run.
+
+For a stale or missing route, open the editor and locate the highlighted route. Remove later rows if necessary, select the correct path again, restore the remaining rows and save. For a shuttle, check that the return follows the same track.
+
 ### Sequential route selection
+
+The two **New** buttons open different editors. **+ New** keeps the original **Add route** workflow. **New** with the teal route icon opens the experimental track plan. Both save the same sequence format. Use the existing pencil button to edit a saved sequence in the original editor.
+
+On the map, click a green-outlined starting block and then a green-outlined destination. The outline means a saved route is available. Actual occupancy and departure checks still apply at runtime. If several paths or directions match, the **Choose an alternative route** panel is highlighted in orange. Hover over the choices to preview each path and click one to confirm. Scroll to zoom, drag to pan and use the fit button to see the whole layout.
+
+A yellow triangle on a turnout or block identifies an address problem. The red message in the route list explains why the train cannot start. A separate message identifies any path the preview cannot draw in full.
+
+Each selected visit gets a number, including a return to the same block. Intermediate blocks on a route do not get numbers. Click a number or a list row to edit that visit's wait. A fixed wait of zero still stops the train. Use **Undo** or the trash icon on the last manually added card to remove that selection. **Shuttle** adds the return in purple and shares intermediate waits with the outbound visits. **Repeat** is available for closed sequences and shuttles.
 
 Choose **Add route** to select a complete route. Each subsequent picker locks the origin to the previous destination. Each row shows the full path, including the origin, intermediate blocks and destination. Replace or delete the last route to correct the path. Waiting times can be changed at any stop. Expand the saved sequence to see each full path. Lime marks the current route, orange marks a wait, and earlier routes fade as the train progresses.
 
@@ -233,6 +314,26 @@ Connect to the **YaMoRC YD7010 LocoNet LBServer** over TCP (typically port **123
 
 The HUB supports locomotive control and functions, turnouts, basic accessories, extended signal aspects, LocoNet sensor feedback, and native LocoNet CV programming. The Programming page includes the **Decoder Profile** reader. Service-mode programming requires the decoder to be connected to the command station's **isolated programming-track output**. Reading many CVs can take several minutes.
 
+**LocoNet PROG reads** retry the same CV once by default if the station reports a missing read acknowledgement (ACK) or no decoder. The retry waits 1.2 seconds and shares the original 18-second response budget. The configuration key `LocoNet:ServiceReadAttempts` sets the total attempts per CV from 1 to 3. A timeout, abort or rejected command ends that request. Writes are never repeated automatically. If errors persist, check wheel-to-rail contact and the PROG wiring, then try the affected CV individually.
+
+In the locomotive editor, a PROG batch waits 500 ms between requested CVs. It lists a missing ACK and continues after an isolated failure. Two consecutive missing ACKs or a missing decoder stop the scan. The address check must succeed before any requested operation starts. Only received values are saved.
+
+Open **Read history** in the locomotive editor to search saved readings by date, filename, DCC address or mode. Each entry shows how many requested CVs were received. Select **Compare** to display the saved values alongside the current readings, or download the complete record as JSON. Deleting a record requires confirmation and leaves the decoder and its profile unchanged. History follows the locomotive even after an address change.
+
+Star one reading to set the **Stored baseline** for that locomotive. The Hub remembers the selection by locomotive ID across restarts and DCC address changes. New reads and **Compare** leave the star in place. The selected and live columns show orange ↑ for higher values and teal ↓ for lower ones. A missing value appears as a dash and is excluded from comparison. Partial readings supply only their own CVs.
+
+Click the star again to clear the selection. Deleting the starred reading also clears it. Without a star, the editor uses the saved profile for the current address if available. Otherwise it compares live values with the selected reading. Setting a baseline never writes to the decoder.
+
+**Identify decoder** in the locomotive editor or the **Profile** tab reads CV8, CV7, CV65 and CV250. In the locomotive editor select PoM or PROG first. The Profile tab uses the isolated programming track and starts a fresh scan. Individual reads also update identification. The Hub looks up CV8 offline using the [NMRA manufacturer assignments](https://www.nmra.org/sites/default/files/standards/sandrp/DCC/S/appendix_a_s-9_2_2.pdf). The locomotive editor labels stored identification data and uses readings for the current address. Identify the decoder again after replacing it.
+
+For ZIMO (CV8 = 145), the Hub combines CV7 and CV65 and looks up supported MS, MN and MX models by CV250. For example, CV250 = 2 and CV7/CV65 = 4/241 identify an MS480 running 4.241. The model code does not distinguish connector variants. On supported newer MS/MN firmware, reading CV839 separately adds the patch version. The linked [MS/MN manual](https://www.zimo.at/web2010/documents/MS-MN-Decoders_EN.pdf) and [MX reference](https://www.zimo.at/web2010/documents/cvliste_5.2021_EN.pdf) require internet access. Other manufacturers retain generic CV help and their raw CV7 version.
+
+The locomotive CV editors protect CV7 and CV8 against writes, including special commands such as a CV8 factory reset. Once ZIMO is identified, they also protect CV65 and CV250–253, plus CV248/249 and CV839 where supported. The single-CV tools keep PoM and PROG identification separate. Read CV8 first when changing decoders. Accessory programming is independent.
+
+**LocoNet PoM reads** require CV feedback on the main track. Seeing a locomotive address in RailCom live sensors confirms identification only. The Hub waits for the requested address and CV in programmer slot 124. It can repeat a missing read once or retry a busy response twice within a shared time limit. Writes are never retried automatically. If a batch stops, the error shows the attempt count and available ACK or unmatched RX frame. For a complete trace, open **Debug → Protocol Monitor** in a separate window before reading, select **LocoNet**, then use **Export JSON**.
+
+In the locomotive editor, **Read multiple CVs** waits 750 ms between LocoNet PoM reads. A single missing CV is listed and the scan continues. Two consecutive timeouts, a final rejection, or a connection loss stop the scan. History keeps the values actually received. If a write times out, check the decoder before repeating it. A change to CV1 may already have taken effect.
+
 **YaMoRC YD7010:** Choose **Z21 + R-BUS**, **native LocoNet TCP**, or **LocoNet Serial** according to the available interface and feedback bus. The LocoNet Serial implementation still requires end-to-end hardware verification. Their connection settings and sensor offsets are independent; do not enable both profiles for one connection unless you intentionally configured a supported arrangement.
 
 
@@ -266,7 +367,29 @@ DCCExpressHub runs on Linux as a server. Open its interface from a browser on th
 
 **Prebuilt server (experimental)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
 
-**Building from source** requires Linux (x64 or ARM64), Git, .NET 10 SDK, Node.js 20.19+ or 22.12+, and npm. Debian 12 (x64) is a tested environment for the source installation.
+#### Raspberry Pi (64-bit)
+
+On Debian or Raspberry Pi OS, check that `dpkg --print-architecture` prints `arm64`. Stop any previous Hub instance. The prebuilt server runs without a separate .NET SDK, Node.js, npm or Git installation.
+
+```bash
+cd "$HOME"
+wget https://github.com/DCCExpress/DCCExpressHub/releases/download/alpha15/DCCExpressHub-0.1.0-alpha.15-linux-arm64.tar.gz
+tar -xzf DCCExpressHub-0.1.0-alpha.15-linux-arm64.tar.gz
+cd DCCExpressHub-0.1.0-alpha.15-linux-arm64
+mkdir -p "$HOME/dccexpress-workspace"
+DCCEXPRESS_CONTENT_ROOT="$HOME/dccexpress-workspace" bash start-hub.sh
+```
+
+1. Install `dialog` if prompted. Select your command station and connection. For a first check without hardware, leave DCC-EX TCP at `127.0.0.1:2560`. A disconnected station is expected in this case.
+2. Choose **Web server → Mode → Server** for access on your trusted LAN. Keep port **5174**. Check **Workspace** and select **Save settings**, then **Exit**.
+3. Keep the terminal open. Run `hostname -I` in another terminal to find the Pi's address. Open `http://<Pi-IP>:5174` on the same network, replacing `<Pi-IP>` with that address.
+4. Stop the Hub with Ctrl+C. For later starts, run `bash start-hub.sh` in the extracted folder. Use `bash start-hub.sh --configure` to change settings.
+
+On a Linux x64 PC, replace `linux-arm64` with `linux-x64` in the download, extraction and directory names. A 32-bit OS cannot run these packages.
+
+#### Build from source
+
+Building requires Linux (x64 or ARM64), Git, .NET 10 SDK, Node.js 20.19+ or 22.12+, and npm. Debian 12 (x64) is a tested environment for the source installation.
 
 #### Quick Start
 
@@ -395,15 +518,6 @@ Route generation requires exactly one **Direction** element across the entire la
 - [Project website](https://dccexpress.github.io/DCCExpressHubWeb/?lang=en)
 - [DCC-EX](https://dcc-ex.com/)
 - [DCCExpress S88 Adapter](https://github.com/DCCExpress/DCCExpress-S88Adapter)
-
-## Contributors
-
-| [![Ervin Jung](https://avatars.githubusercontent.com/u/10694715?s=64&v=4)](https://github.com/jungervin) | [![Codex](https://avatars.githubusercontent.com/u/267193182?s=64&v=4)](https://github.com/codex) |
-| :---: | :---: |
-| [Ervin Jung](https://github.com/jungervin) | [OpenAI Codex](https://github.com/codex) |
-| Project maintainer · Railway design and testing | AI coding assistant · Implementation, tests and documentation |
-
-[View the contribution history](https://github.com/DCCExpress/DCCExpressHub/graphs/contributors)
 
 ## Credits & acknowledgements
 

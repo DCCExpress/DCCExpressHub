@@ -28,9 +28,16 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
     // A short fixed service-track spacing replaces the previous adaptive
     // 0.9-2.0 second penalty that slowed later successful reads.
     private const int ServiceTrackSpacingMs = 100;
-    // An explicit opt-in enables retries for stations that occasionally miss ACKs.
-    // One read attempt by default: surface the first real NO DECODER response.
+    // A RailCom value can arrive before the station is ready for the next
+    // programmer-slot request. Only wait out the remaining gap on the next read.
+    // JMRI SlotManager uses a 100 ms ops-mode reply delay and an 8 s short timer.
+    private const int PomReadSpacingMs = 100;
+    private static readonly TimeSpan PomReplyTimeout = TimeSpan.FromSeconds(8);
+    private const int PomBusyRetries = 2;
+    private long? _lastPomReadEnd; // protected by _programmingGate
+    // One extra read by default, only after an explicit service-track ACK failure.
     private readonly int _serviceReadAttempts;
+    private int _connectionGeneration;
     private readonly int _sensorOffset;
     private readonly RailComSenseSettings _railComSense;
     private readonly object _programmingSync = new();
@@ -38,7 +45,16 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
     private int _pendingProgrammingCv;
     private int _pendingProgrammingAddress;
     private bool _pendingProgrammingWrite;
-    private sealed record ProgrammingReply(bool Ok, int Value, string Message, string Raw);
+    private PomReadState? _pomRead;
+    private sealed class PomReadState
+    {
+        public readonly TaskCompletionSource Accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string? LastAck;
+        public int? AckStatus;
+        public string? UnmatchedSlot;
+    }
+    private sealed record ProgrammingReply(bool Ok, int Value, string Message, string Raw,
+        bool Busy = false, int Status = 0);
     private TaskCompletionSource<(int Address, int Slot, byte Status, byte Speed, byte Dirf, byte Snd)>? _pendingSlot;
     private int _pendingAddress;
 
@@ -52,7 +68,7 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
         _railComSense = railComSense;
         _log = log;
         _serviceReadAttempts = Math.Clamp(
-            config.GetValue("LocoNet:ServiceReadAttempts", 1), 1, 3);
+            config.GetValue("LocoNet:ServiceReadAttempts", 2), 1, 3);
         // Both native transports publish the same offset-adjusted Hub addresses.
         _sensorOffset = Math.Clamp(
             config.GetValue("LocoNet:SensorOffset", 0),
@@ -95,6 +111,7 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
 
     private void OnConnectionChanged(bool connected)
     {
+        Interlocked.Increment(ref _connectionGeneration);
         _connected = connected;
         _standardTelemetry.Reset();
         if (connected)
@@ -321,9 +338,11 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
             cv, address, pcmd, packet[4], value);
         lock (_programmingSync)
         {
-            if (_pendingProgramming is null ||
-                cv != _pendingProgrammingCv || address != _pendingProgrammingAddress)
+            if (_pendingProgramming is null) return;
+            if (cv != _pendingProgrammingCv || address != _pendingProgrammingAddress ||
+                (_pomRead != null && (pcmd & 0x40) != 0))
             {
+                if (_pomRead != null) _pomRead.UnmatchedSlot = raw;
                 _log.LogDebug("Ignored unsolicited LocoNet programming-slot reply: CV {Cv}, address {Address}", cv, address);
                 return;
             }
@@ -333,7 +352,7 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                     : (error & 0x02) != 0 ? "Decoder did not acknowledge CV write."
                     : (error & 0x04) != 0 ? "Decoder did not acknowledge CV read."
                     : "Programming was aborted.";
-                _pendingProgramming.TrySetResult(new ProgrammingReply(false, -1, reason, raw));
+                _pendingProgramming.TrySetResult(new ProgrammingReply(false, -1, reason, raw, Status: error));
             }
             else
             {
@@ -349,9 +368,23 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
         lock (_programmingSync)
         {
             if (_pendingProgramming is null) return;
+            if (_pomRead is { } pom)
+            {
+                // LONG_ACK carries no slot, CV or loco address. Once accepted,
+                // only the matching slot reply can complete this read. A blind
+                // ACK can still be followed by an external detector's reply.
+                if (pom.Accepted.Task.IsCompleted) return;
+                pom.LastAck = raw;
+                pom.AckStatus = response;
+                if (response is 1 or 0x23 or 0x2B or 0x6B or 0x40)
+                {
+                    pom.Accepted.TrySetResult();
+                    return;
+                }
+            }
             if (response == 0)
                 _pendingProgramming.TrySetResult(new ProgrammingReply(false, -1,
-                    "Command station programmer is busy or rejected the request.", raw));
+                    "Command station programmer is busy or rejected the request.", raw, Busy: true));
             else if (response == 0x40 && _pendingProgrammingWrite)
             {
                 // The command station accepted the request, but that is not a
@@ -365,6 +398,22 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
         }
     }
 
+    private static async Task<ProgrammingReply> WaitForPomAsync(
+        PomReadState state, Task<ProgrammingReply> result,
+        System.Diagnostics.Stopwatch timer, TimeSpan budget, CancellationToken ct)
+    {
+        TimeSpan Remaining()
+        {
+            var left = budget - timer.Elapsed;
+            return left <= TimeSpan.Zero ? TimeSpan.Zero : left < PomReplyTimeout ? left : PomReplyTimeout;
+        }
+
+        // A detector may return E7 directly. If there is a LONG_ACK first,
+        // restart the short timer, keeping the whole operation bounded.
+        await Task.WhenAny(state.Accepted.Task, result).WaitAsync(Remaining(), ct);
+        return await result.WaitAsync(Remaining(), ct);
+    }
+
     private async Task<CommandCenterProgrammingResult> ProgramCvAsync(
         int address, int cv, int value, int pcmd, bool write, CancellationToken ct)
     {
@@ -373,12 +422,24 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
             address is < 0 or > 10239)
             return new(false, cv, -1, "Invalid CV number, decoder address or value.");
 
+        var generation = Volatile.Read(ref _connectionGeneration);
         var totalTimer = System.Diagnostics.Stopwatch.StartNew();
-        await _programmingGate.WaitAsync(ct);
+        // Never queue another request behind a pending read or its retry.
+        // It could otherwise execute long after the caller left.
+        if (!await _programmingGate.WaitAsync(0, ct))
+            return new(false, cv, -1, "LocoNet programmer busy. No command sent.")
+                { PomError = "pending" };
         var queueMs = totalTimer.ElapsedMilliseconds;
+        bool pomRead = !write && address != 0;
         int attemptCount = 0;
         try
         {
+            if (pomRead && _lastPomReadEnd is long last)
+            {
+                var remaining = TimeSpan.FromMilliseconds(PomReadSpacingMs) -
+                    System.Diagnostics.Stopwatch.GetElapsedTime(last);
+                if (remaining > TimeSpan.Zero) await Task.Delay(remaining, ct);
+            }
             var cvZero = cv - 1;
             var command = new byte[]
             {
@@ -388,18 +449,35 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                     ((cvZero & 0x80) >> 7) | ((value & 0x80) >> 6)),
                 (byte)(cvZero & 0x7F), (byte)(value & 0x7F), 0x7F, 0x7F
             };
-            // Retries are opt-in. CV writes are never retried automatically.
-            // The default single read lets the UI report real YD7010 errors
-            // without hiding them behind 3 station cycles and two delays.
+            // Never retry a write. All attempts for one service CV share a deadline.
+            bool serviceRead = !write && address == 0;
             int attempts = !write && address == 0 ? _serviceReadAttempts : 1;
+            if (pomRead) attempts += PomBusyRetries;
+            bool retriedTimeout = false;
+            TaskCompletionSource<ProgrammingReply>? lateReply = null;
+            var readBudget = TimeSpan.FromSeconds(18);
+            var readTimer = System.Diagnostics.Stopwatch.StartNew();
             for (int attempt = 1; attempt <= attempts; attempt++)
             {
+                ct.ThrowIfCancellationRequested();
+                if (serviceRead && (!_connected || generation != Volatile.Read(ref _connectionGeneration)))
+                    return new(false, cv, -1, "LocoNet connection was lost during programming.");
+                if (serviceRead && readTimer.Elapsed >= readBudget)
+                    return new(false, cv, -1, "No programming result from YD7010 (timeout).");
                 attemptCount = attempt;
                 var attemptTimer = System.Diagnostics.Stopwatch.StartNew();
-                var completion = new TaskCompletionSource<ProgrammingReply>(
+                var completion = lateReply ?? new TaskCompletionSource<ProgrammingReply>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
+                lateReply = null;
+                var pom = pomRead ? new PomReadState() : null;
                 lock (_programmingSync)
                 {
+                    if (pom != null && _pomRead != null)
+                    {
+                        pom.LastAck = _pomRead.LastAck;
+                        pom.UnmatchedSlot = _pomRead.UnmatchedSlot;
+                    }
+                    _pomRead = pom;
                     _pendingProgramming = completion;
                     _pendingProgrammingCv = cv;
                     _pendingProgrammingAddress = address;
@@ -410,18 +488,46 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                     write ? "write" : "read", address == 0 ? "service" : "POM",
                     address, cv, attempt, attempts);
 
-                if (!await SendPacketAsync(command, ct))
+                if (!completion.Task.IsCompleted && !await SendPacketAsync(command, ct))
                     return new(false, cv, -1, "Failed to send LocoNet programmer command.");
 
                 ProgrammingReply reply;
                 try
                 {
-                    reply = await completion.Task.WaitAsync(TimeSpan.FromSeconds(18), ct);
+                    var remaining = serviceRead ? readBudget - readTimer.Elapsed : readBudget;
+                    reply = pom == null
+                        ? await completion.Task.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, ct)
+                        : await WaitForPomAsync(pom, completion.Task, readTimer, readBudget, ct);
                 }
                 catch (TimeoutException)
                 {
-                    return new(false, cv, -1,
-                        "No programming result from YD7010 (timeout). Check PROG TRACK / decoder ACK.");
+                    if (pom == null)
+                    {
+                        if (write && address != 0)
+                            return new(false, cv, -1, "PoM write sent, result unknown. Verify the CV before retrying.")
+                                { PomError = "unconfirmedWrite" };
+                        return new(false, cv, -1, "No programming result from YD7010 (timeout). Check PROG TRACK / decoder ACK.");
+                    }
+
+                    // Retry a lost read once, never a decoder error. Keep listening
+                    // for the original slot up to the point of retransmission.
+                    lock (_programmingSync)
+                    {
+                        if (completion.Task.IsCompletedSuccessfully)
+                            reply = completion.Task.Result;
+                        else
+                        {
+                            var diagnostic = new PomReadDiagnostic("timeout", attempt, pom.LastAck, pom.UnmatchedSlot);
+                            _log.LogWarning("LocoNet PoM #{Address} CV{Cv} timeout: {Diagnostic}", address, cv, diagnostic);
+                            if (retriedTimeout || attempt == attempts || readBudget - readTimer.Elapsed < PomReplyTimeout ||
+                                pom.AckStatus == 0x7F)
+                                return new(false, cv, -1, "POM read timed out.", pom.UnmatchedSlot ?? pom.LastAck ?? "")
+                                    { PomRead = diagnostic };
+                            retriedTimeout = true;
+                            lateReply = completion;
+                            continue;
+                        }
+                    }
                 }
 
                 var responseMs = attemptTimer.ElapsedMilliseconds;
@@ -436,33 +542,53 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                         $"{reply.Message} (response {responseMs} ms; attempts {attempt}).",
                         reply.Raw);
 
-                bool noDecoder = reply.Message.StartsWith(
-                    "YD7010 reports NO DECODER", StringComparison.Ordinal);
-                if (!noDecoder || attempt == attempts)
+                // Never retry an abort or write failure, even with other PSTAT bits set.
+                string? failure = serviceRead ? reply.Status switch
                 {
-                    var reason = noDecoder && attempt > 1
-                        ? $"YD7010 reported NO DECODER after {attempt} read attempts. Check PROG TRACK contacts and ACK current."
+                    0x04 => "missingAck",
+                    0x01 or 0x05 => "noDecoder",
+                    _ => null
+                } : null;
+                var retryDelay = TimeSpan.FromMilliseconds(pomRead ? 500 * attempt : 1200);
+                bool retry = pomRead
+                    ? reply.Busy && readTimer.Elapsed + retryDelay < readBudget
+                    : failure != null && readTimer.Elapsed + retryDelay + TimeSpan.FromSeconds(2) < readBudget;
+                if (!retry || attempt == attempts)
+                {
+                    var reason = failure == "missingAck"
+                        ? "Decoder did not acknowledge CV read. Check wheel-to-rail contact and PROG TRACK wiring."
                         : reply.Message;
                     return new(false, cv, -1,
                         $"{reason} (response {responseMs} ms; total {totalTimer.ElapsedMilliseconds} ms; attempts {attempt}).",
-                        reply.Raw);
+                        reply.Raw)
+                    {
+                        ServiceRead = failure == null ? null :
+                            new ServiceReadDiagnostic(failure, attempt, responseMs, totalTimer.ElapsedMilliseconds),
+                        PomRead = pom != null && reply.Busy
+                            ? new PomReadDiagnostic("busy", attempt, reply.Raw, pom.UnmatchedSlot) : null
+                    };
                 }
 
                 _log.LogWarning(
-                    "LocoNet service-mode CV{Cv} returned NO DECODER on attempt {Attempt}. Retrying after recovery delay.",
-                    cv, attempt);
+                    "LocoNet CV{Cv} read, address {Address}, attempt {Attempt}: {Reason} Retrying in {DelayMs} ms.",
+                    cv, address, attempt, reply.Message, retryDelay.TotalMilliseconds);
                 lock (_programmingSync)
                 {
                     if (ReferenceEquals(_pendingProgramming, completion))
                         _pendingProgramming = null;
                 }
-                await Task.Delay(1200, ct);
+                await Task.Delay(retryDelay, ct);
             }
             return new(false, cv, -1, "LocoNet CV read retries exhausted.");
         }
         finally
         {
-            lock (_programmingSync) _pendingProgramming = null;
+            lock (_programmingSync)
+            {
+                _pendingProgramming = null;
+                _pomRead = null;
+            }
+            if (pomRead && attemptCount > 0) _lastPomReadEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             // Keep only a bounded 100 ms programming-track settle interval;
             // failed reads must not penalize the next successful read by seconds.
             if (address == 0 && _connected && !ct.IsCancellationRequested)

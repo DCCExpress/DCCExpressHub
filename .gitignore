@@ -19,6 +19,8 @@
 *.sln.docstates
 
 # Local secrets / machine config
+/.local-notes/
+/web-ui/*.tsbuildinfo
 src/config.h
 include/config.h
 .env

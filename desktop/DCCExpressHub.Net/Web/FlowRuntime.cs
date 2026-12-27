@@ -922,6 +922,9 @@ public sealed class FlowRuntime : BackgroundService
                 JsonSerializer.SerializeToElement(
                     data);
 
+            if (type is "turnoutChanged" or "vpinChanged" && !B(payload, "stateChanged", true))
+                return;
+
             switch (type)
             {
                 case "vpinChanged":
@@ -1090,10 +1093,8 @@ public sealed class FlowRuntime : BackgroundService
     void HandleTurnoutEvent(
         JsonElement data)
     {
-        var address =
-            I(
-                data,
-                "address");
+        var address = I(data, "address");
+        var elementId = I(data, "turnoutElementId");
 
         // LayoutRuntime publishes both the physical output bit (closed)
         // and the configured turnout position (logicalClosed).
@@ -1109,26 +1110,15 @@ public sealed class FlowRuntime : BackgroundService
                 var stateFilter = S(node.Data, "turnoutTriggerState");
                 if (stateFilter == "closed" && !closed) return false;
                 if (stateFilter == "thrown" && closed) return false;
-                if (I(
-                        node.Data,
-                        "turnoutAddress") ==
-                    address)
-                    return true;
+                var selected = I(node.Data, "turnoutElementId");
+                if (selected > 0 && selected != elementId) return false;
 
-                if (!node.Data.TryGetProperty(
-                        "turnoutAddresses",
-                        out var raw) ||
-                    raw.ValueKind !=
-                        JsonValueKind.Array)
-                    return false;
-
-                return raw
-                    .EnumerateArray()
-                    .Any(value =>
-                        value.TryGetInt32(
-                            out var candidate) &&
-                        candidate ==
-                            address);
+                // The editor stores the selected channels as a list. A stale
+                // single-address field must not add another trigger.
+                var addresses = IntArray(node.Data, "turnoutAddresses");
+                return addresses.Length > 0
+                    ? addresses.Contains(address)
+                    : I(node.Data, "turnoutAddress") == address;
             },
             ObjectPayload(
                 new

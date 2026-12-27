@@ -35,6 +35,7 @@ function loadIntegrity() {
   class TrackSignalElement {}
   class TrackLevelCrossingElement extends TrackSignalElement {}
   const dependencies = {
+    "i18next": { default: { t: key => key } },
     "@domain/layout/layoutDto": { INVALID_LAYOUT_ELEMENT_ID: 0 },
     "@domain/signalLogic": { validateSignalLogicDocument: () => [] },
     "@domain/layout/elementTypes": { ELEMENT_TYPES },

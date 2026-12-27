@@ -2,12 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { load } from "./editor-test-runtime.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 function read(relativePath) {
   return fs.readFileSync(path.join(ROOT, relativePath), "utf8");
 }
+
+test("panel and card convert DCC steps with the same per-loco calibration and legacy defaults", async () => {
+  const { locoSpeedKmh } = await load("domain/locoCounterSettings");
+  const loco = { maxSpeed: 80, counterSettings: { maxScaleSpeedKmh: 160 } };
+  assert.equal(locoSpeedKmh(loco, 0), 0);
+  assert.equal(locoSpeedKmh(loco, 24), 48);
+  assert.equal(locoSpeedKmh(loco, 80), 160);
+  assert.equal(locoSpeedKmh(loco, 126), 160);
+  assert.equal(locoSpeedKmh(loco, -1), 0);
+  assert.equal(locoSpeedKmh({ maxSpeed: 126 }, 24), 23);
+  assert.equal(locoSpeedKmh({ maxSpeed: 0 }, 50), 60);
+  assert.equal(locoSpeedKmh({ maxSpeed: 80, counterSettings: { maxScaleSpeedKmh: 800 } }, 80), 400);
+});
 
 test("mechanical counter renders configurable rolling drums", () => {
   const source = read("src/components/MechanicalCounter.tsx");
@@ -111,25 +125,17 @@ test("LocoPanel uses global visibility and one Daily-or-Total value per counter"
     /counterDisplaySettings\.daily[\s\S]*\? dailyHours[\s\S]*: totalHours/
   );
 
-  assert.match(
-    card,
-    /resolveLocoCounterSettings/
-  );
-
-  assert.match(
-    card,
-    /targetSpeedKmh/
-  );
-
-  assert.match(
-    card,
-    /displayedSpeedKmh/
-  );
-
-  assert.match(
-    card,
-    /requestAnimationFrame/
-  );
+  const cards = read("src/layout/loco-panel/LocoCardsView.tsx");
+  const display = read("src/layout/loco-panel/useDisplayedLocoSpeed.ts");
+  assert.match(card, /displayedSpeed = useDisplayedLocoSpeed\(loco, speed, speedUnit\)/);
+  assert.match(cards, /useDisplayedLocoSpeed\(loco, step, unit\)/);
+  assert.match(panel, /speedUnit=\{counterDisplaySettings.speedUnit\}/);
+  assert.match(dialog, /value=\{settings.speedUnit\}/);
+  assert.match(cards, /label=\{speedLabel\} thumbValueText=\{speedLabel\}/);
+  assert.match(cards, /onChangeEnd=\{value => command\(loco, value, state.direction\)\}/);
+  assert.match(display, /targetSpeedKmh = locoSpeedKmh\(loco, step\)/);
+  assert.match(display, /requestAnimationFrame/);
+  assert.match(read("src/domain/locoCounterSettings.ts"), /resolveLocoCounterSettings\(loco.counterSettings\)/);
 
   assert.match(
     card,
@@ -141,10 +147,38 @@ test("LocoPanel uses global visibility and one Daily-or-Total value per counter"
     /digitHeight=\{30\}/
   );
 
-  assert.match(
-    card,
-    /unit="km\/h"/
-  );
+  assert.match(card, /unit=\{t\(speedUnit === "dcc" \? "locopanel.unit_dcc" : "locopanel.unit_kmh"\)\}/);
+  assert.match(card, /animate=\{speedUnit === "kmh"\}/);
+});
+
+test("speed unit is shared, persisted and defaults to km/h for older panel settings", async t => {
+  const key = "dcc-express.loco-panel.counter-display-settings.v2";
+  const events = new EventTarget();
+  window.addEventListener = events.addEventListener.bind(events);
+  t.after(() => {
+    delete window.addEventListener;
+    window.localStorage.removeItem(key);
+  });
+  const previous = { daily: true, digitHeight: 18, digits: 3, showKm: false };
+  window.localStorage.setItem(key, JSON.stringify(previous));
+  const settings = await load("services/locoPanelCounterDisplaySettings");
+  const get = settings.getLocoPanelCounterDisplaySettings;
+  assert.equal(get().speedUnit, "kmh");
+  const changes = [];
+  const unsubscribe = settings.subscribeLocoPanelCounterDisplaySettings(s => changes.push(s.speedUnit));
+  settings.setLocoPanelCounterDisplaySettings({ speedUnit: "dcc" });
+  assert.deepEqual(JSON.parse(window.localStorage.getItem(key)), {
+    ...settings.DEFAULT_LOCO_PANEL_COUNTER_DISPLAY_SETTINGS, ...previous, speedUnit: "dcc"
+  });
+  settings.setLocoPanelCounterDisplaySettings({ showWorktime: false });
+  assert.equal(get().speedUnit, "dcc");
+  settings.setLocoPanelCounterDisplaySettings({ speedUnit: "invalid" });
+  assert.equal(get().speedUnit, "kmh");
+  unsubscribe();
+  assert.deepEqual(changes, ["dcc", "dcc", "kmh"]);
+  window.localStorage.setItem(key, JSON.stringify({ ...previous, speedUnit: "dcc" }));
+  events.dispatchEvent(Object.assign(new Event("storage"), { key }));
+  assert.equal(get().speedUnit, "dcc");
 });
 
 

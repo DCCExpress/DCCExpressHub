@@ -145,6 +145,11 @@ export async function executeExtendedRouteButton(
       return;
     }
 
+    if (!graph.findRouteBetweenBlocks(routeButton.fromBlockId, routeButton.toBlockId)) {
+      showWarningMessage(t("common.error"), t("ui.routeUnavailable"));
+      return;
+    }
+
     wsApi.reserveRoute(
       fromBlock.name,
       toBlock.name

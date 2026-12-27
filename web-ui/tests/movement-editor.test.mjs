@@ -1291,12 +1291,12 @@ test("Movement direction marker is hidden on idle empty blocks but shown on acti
 });
 
 
-test("Movement final ARRIVED blocking sequences run before the automatic stop", () => {
+test("Movement final and station VIA ARRIVED sequences run before the automatic stop", () => {
   const backend =
     read("../desktop/DCCExpressHub.Net/Web/MovementRuntime.cs");
 
   const finalLeg =
-    backend.indexOf("if (finalLeg)");
+    backend.indexOf("if (finalLeg || execution.Page.StationViaWaits?.ContainsKey(leg.Index) == true)");
   const arrived =
     backend.indexOf('"arrived"', finalLeg);
   const stop =
@@ -1309,7 +1309,7 @@ test("Movement final ARRIVED blocking sequences run before the automatic stop", 
     arrived > finalLeg &&
     stop > arrived &&
     applyStop > stop,
-    "final ARRIVED actions must run before automatic stop"
+    "final and station VIA ARRIVED actions must run before automatic stop"
   );
 });
 
@@ -1640,63 +1640,20 @@ test("Automation panel remembers the active Scripts Flows Movement tab", () => {
 });
 
 
-test("Movement keeps contextual event help inline and loads general help from localized static HTML", () => {
-  const actionEditor =
-    read(
-      "src/components/movement/MovementActionEditor.tsx"
-    );
+test("Movement keeps inline event help and uses the shared online guide", () => {
+  const actionEditor = read("src/components/movement/MovementActionEditor.tsx");
+  assert.match(actionEditor, /eventHelpKey\(\s*selectedWhen/);
+  assert.doesNotMatch(actionEditor, /IconQuestionMark/);
 
-  const editorDialog =
-    read(
-      "src/components/movement/MovementEditorDialog.tsx"
-    );
-
-  assert.match(
-    actionEditor,
-    /eventHelpKey\(\s*selectedWhen/
-  );
-
+  const layout = read("src/LiteLayoutPage.tsx");
+  assert.ok(layout.includes("https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang="));
   assert.doesNotMatch(
-    actionEditor,
-    /IconQuestionMark/
+    read("src/components/movement/MovementEditorDialog.tsx"),
+    /\/help\/movement\.|movementGeneralHelp/
   );
-
-  assert.match(
-    editorDialog,
-    /movement-editor-header-help/
-  );
-
-  assert.match(
-    editorDialog,
-    /\/help\/movement\.\$\{helpLanguage\}\.html/
-  );
-
-  assert.match(
-    editorDialog,
-    /movement-help-frame/
-  );
-
-  for (
-    const language of
-    ["hu", "en", "de"]
-  ) {
-    const html =
-      read(
-        `public/help/movement.${language}.html`
-      );
-
-    assert.match(
-      html,
-      /<!doctype html>/i
-    );
-
-    assert.match(
-      html,
-      /Safety|Biztonsági|Sicherheit/i
-    );
-  }
+  const helpFiles = fs.readdirSync(path.join(webUiRoot, "public", "help"));
+  assert.deepEqual(helpFiles.filter(name => /^movement\..*\.html$/i.test(name)), []);
 });
-
 
 test("Movement supports random audio and DCC accessory actions", () => {
   const domain =

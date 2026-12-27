@@ -1,3 +1,4 @@
+import SequenceProgress, { currentSequenceStepIndex } from "@/components/movement/SequenceProgress";
 import SequencePathBadges from "./SequencePathBadges";
 import { compileRows, openRows } from "./sequenceRouteRows";
 import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
@@ -6,22 +7,28 @@ import {
   ActionIcon, Alert, Badge, Button, Collapse, Group, Menu, ScrollArea, Select,
   Paper, Stack, Table, Text, Tooltip,
 } from "@mantine/core";
-import { IconAlertTriangle, IconChevronDown, IconChevronUp, IconDotsVertical, IconEdit, IconFlag, IconPlayerPlay, IconPlayerStop, IconPlus, IconTrash, IconX, IconSquare, IconSquareCheck, IconRoute, IconCircleNumber1, IconRepeat } from "@tabler/icons-react";
+import { IconAlertTriangle, IconChevronDown, IconChevronUp, IconDotsVertical, IconEdit, IconPlayerPlay, IconPlayerStop, IconPlus, IconTrash, IconX, IconSquare, IconSquareCheck, IconRoute, IconCircleNumber1, IconRepeat } from "@tabler/icons-react";
+import SequenceFinishButtons from "@/components/movement/SequenceFinishButtons";
+import SequenceStatusBadges from "@/components/movement/SequenceStatusBadges";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
 import type { Loco } from "@/domain/domainTypes";
 import { BlockElement } from "@/models/editor/elements/BlockElement";
-import { createCurrentClientLayoutSnapshot } from "@/services/clientRouteGraphCache";
-import type { PersistedClientRouteTopology } from "@/services/clientRouteGraphCache";
+import { currentRouteTable } from "@/services/clientRouteGraphCache";
+import { reviewSequence, routeStartCheck } from "./routeValidation";
+import { RouteIssue, useRouteTable, useRouteStartCheck } from "./RouteIssue";
+import i18next from "i18next";
 import { saveAutomationMovement } from "@/services/automationApi";
 import { wsApi } from "@/services/wsApi";
 import { wsClient } from "@/services/wsClient";
-import type {
-  MovementDocument, SequentialMovementDefinition,
+import {
+  sequenceCheckpoints, type MovementDocument, type SequentialMovementDefinition,
 } from "@/domain/movement";
 import type { SequentialMovementStatePayload } from "@/domain/wsTypes";
 import { publishMovementStartRejection } from "@/services/movementEngine";
+import { sequenceLegDetail, type LiveMovementTask } from "@/services/locoTaskStatus";
 import AppModal from "@/components/common/AppModal";
 import SequentialMovementEditorDialog from "@/components/routes/SequentialMovementEditorDialog";
+import SequenceMapEditorDialog from "./SequenceMapEditorDialog";
 import LocoImage from "@/components/loco/LocoImage";
 import { useMovementTranslation } from "@/components/movement/movementI18n";
 import { MOVEMENT_CARD_ACTION_SIZE, MOVEMENT_CARD_ICON_SIZE } from "@/components/movement/movementCardActionSizing";
@@ -29,6 +36,7 @@ import { MOVEMENT_CARD_ACTION_SIZE, MOVEMENT_CARD_ICON_SIZE } from "@/components
 type Props = {
   layout: LayoutView;
   movements: MovementDocument;
+  liveTasks: readonly LiveMovementTask[];
   locos: Loco[];
   onMovementsChange: (next: MovementDocument) => void;
   onPersistRouteTopology?: (() => Promise<void>) | undefined;
@@ -36,48 +44,8 @@ type Props = {
   allowCreate?: boolean;
 };
 
-type SavedRoute = PersistedClientRouteTopology["routeTable"][number];
 
-/**
- * The server's stepIndex is 1-based: the last confirmed checkpoint.
- * During a non-stop leg the train may have reached a later block without
- * the sequence runtime advancing, so prefer the locomotive's actual layout
- * block assignment when it matches a checkpoint in the current leg.
- *
- * Repeated block IDs are disambiguated using the sequence's progress; an
- * earlier visit to B1 must not also highlight a later B1 in the same route.
- */
-function currentSequenceStepIndex(
-  sequence: SequentialMovementDefinition,
-  runtime: SequentialMovementStatePayload | undefined,
-  layout: LayoutView,
-): number | null {
-  if (!runtime || (runtime.status !== "running" && runtime.status !== "waiting" && runtime.status !== "finishing") ||
-      runtime.stepIndex < 1 || sequence.steps.length === 0)
-    return null;
-
-  const confirmedIndex = Math.min(runtime.stepIndex - 1, sequence.steps.length - 1);
-  if (runtime.status === "waiting") return confirmedIndex;
-
-  const locoAddress = runtime.locoAddress;
-  if (locoAddress == null || locoAddress <= 0) return confirmedIndex;
-
-  const occupiedBlockIds = new Set(
-    layout.blocks.elements
-      .filter((block): block is BlockElement =>
-        block instanceof BlockElement && block.locoAddress === locoAddress)
-      .map(block => block.id),
-  );
-  const currentLegEnd = sequence.segments.find(segment =>
-    segment.endStepIndex > confirmedIndex)?.endStepIndex ?? sequence.steps.length - 1;
-
-  const detectedIndex = sequence.steps.findIndex((step, index) =>
-    index >= confirmedIndex && index <= currentLegEnd && occupiedBlockIds.has(step.blockId));
-
-  return detectedIndex >= 0 ? detectedIndex : confirmedIndex;
-}
-
-export default function SequentialMovementsTab({ layout, movements, locos, onMovementsChange, onPersistRouteTopology, presentation = "table", allowCreate = true }: Props) {
+export default function SequentialMovementsTab({ layout, movements, liveTasks = [], locos, onMovementsChange, onPersistRouteTopology, presentation = "table", allowCreate = true }: Props) {
   const mt = useMovementTranslation();
   // Read the live layout on each render; its block names can be edited in place
   // without replacing the LayoutView instance.
@@ -90,7 +58,13 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
   // Runtime messages originate on the server with numeric block IDs.
   // Resolve every block reference against the current layout for display.
   const formatRuntimeMessage = (message: string | null | undefined): string =>
+    message === "movement_route_topology_missing" || message === "movement_route_topology_incomplete" ? mt("routeGraphMissing") :
+    message === "sequence_not_repeating" ? mt("sequenceNotRepeating") :
+    message === "sequence_shuttle_unavailable" ? mt("sequenceShuttleUnavailable") :
+    message === "sequence_shuttle_requires_open_path" ? mt("sequenceShuttleOpen") :
+    message === "sequence_partial_route_unavailable" ? mt("sequencePartialUnavailable") :
     (message ?? "")
+      .replace(/^Running route (\d+\/\d+)$/, (_, progress: string) => mt("sequenceRunningRoute", { progress }))
       .replace(/^invalid_sequence_segment:\s*/i, "Invalid sequence segment — ")
       .replace(/^sequence_segment_requires_stop:\s*/i, "Sequence stop required — ")
       .replace(/\bblock\s+#(\d+)\b/gi, (_match, id: string) => blockName(Number(id)));
@@ -102,37 +76,21 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
   const [startLoco, setStartLoco] = useState<string | null>(null);
   const [startStep, setStartStep] = useState<string | null>(null);
   const [draft, setDraft] = useState<SequentialMovementDefinition | null>(null);
+  const [mapEditor, setMapEditor] = useState(false);
+  const Editor = mapEditor ? SequenceMapEditorDialog : SequentialMovementEditorDialog;
   const [states, setStates] = useState<Record<string, SequentialMovementStatePayload>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const editorOpen = draft !== null;
-  const editorRouteTable = useMemo<SavedRoute[]>(() => {
-    if (!editorOpen) return [];
-    try {
-      const snapshot = createCurrentClientLayoutSnapshot(layout);
-      const topology = snapshot.routeTopology as PersistedClientRouteTopology | undefined;
-      return topology?.routeTable ?? [];
-    } catch {
-      return [];
-    }
-  }, [layout, editorOpen]);
-
-  // Read the same saved route topology that SequentialMovementRuntime uses
-  // to find a single Movement from a locomotive's block to the start block.
-  const approachRouteTable = useMemo<SavedRoute[]>(() => {
-    if (startDialog?.mode !== "approach") return [];
-    try {
-      const snapshot = createCurrentClientLayoutSnapshot(layout);
-      const topology = snapshot.routeTopology as PersistedClientRouteTopology | undefined;
-      return topology?.routeTable ?? [];
-    } catch {
-      return [];
-    }
-  }, [layout, startDialog]);
+  const editorRouteTable = useRouteTable(layout, !!draft || movements.sequences.length > 0);
+  const checkStart = useRouteStartCheck(layout);
+  const routeIssues = useMemo(() => new Map(movements.sequences.map(sequence =>
+    [sequence.id, reviewSequence(sequence, editorRouteTable, blockName, false, checkStart).issue])),
+    [movements.sequences, editorRouteTable, checkStart, i18next.language]);
 
   useEffect(() => {
-    const unsubscribe = wsClient.on("sequentialMovementStateChanged", state =>
-      setStates(current => ({ ...current, [state.sequenceId]: state })));
+    const unsubscribe = wsClient.on("sequentialMovementStateChanged", state => {
+      if (!state.stationRouteId) setStates(current => ({ ...current, [state.sequenceId]: state }));
+    });
     void wsApi.request("movementCommand",
       { requestId: `sequence-snapshot-${Date.now()}`, action: "sequenceSnapshot" },
       "movementResponse", response => response.action === "sequenceSnapshot", 10000)
@@ -140,7 +98,7 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
         const extra = response.extra as unknown as { states?: SequentialMovementStatePayload[] } | undefined;
         if (extra?.states) setStates(current => ({
           ...current,
-          ...Object.fromEntries(extra.states!.map(state => [state.sequenceId, state])),
+          ...Object.fromEntries(extra.states!.filter(state => !state.stationRouteId).map(state => [state.sequenceId, state])),
         }));
       })
       .catch(() => { /* Disconnected; the live subscription remains active. */ });
@@ -154,22 +112,15 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
   });
   const editSequence = (sequence: SequentialMovementDefinition) => {
     setError(null);
+    setMapEditor(false);
     try {
-      const snapshot = createCurrentClientLayoutSnapshot(layout);
-      const table = (snapshot.routeTopology as PersistedClientRouteTopology | undefined)?.routeTable ?? [];
-      setDraft(openRows(sequence, table));
+      setDraft(openRows(sequence, currentRouteTable(layout)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const draftReview = useMemo(() => {
-    if (!draft?.segments.length) return { issue: null, segments: [] };
-    try {
-      return { issue: null, segments: compileRows(draft, editorRouteTable, blockName) };
-    } catch (e) {
-      return { issue: e instanceof Error ? e.message : String(e), segments: [] };
-    }
-  }, [draft, editorRouteTable]);
+  const draftReview = useMemo(() => draft ? reviewSequence(draft, editorRouteTable, blockName, true) : null,
+    [draft, editorRouteTable, i18next.language]);
   const status = (id: string) => states[id];
   const active = (id: string) => ["running", "waiting", "finishing"].includes(status(id)?.status ?? "");
   const activeSequence = movements.sequences.find(sequence => sequence.id === startDialog?.sequenceId);
@@ -178,15 +129,16 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
     .map(block => ({ address: block.locoAddress, blockId: block.id }))
     .filter((item, index, all) => all.findIndex(other => other.address === item.address) === index);
   // In current-block mode the loco must stand at a runnable checkpoint.
+  const startCheckpoints = activeSequence ? sequenceCheckpoints(activeSequence) : [];
   const sequenceStartBlocks = new Set(
-    activeSequence?.steps.slice(0, -1).map(step => step.blockId) ?? [],
+    startCheckpoints.slice(0, -1).map(step => step.blockId),
   );
   // Go-to-start must be executable as ONE physical Movement, not a series of
   // guessed connections. Match the backend ApproachRoute() requirements;
   // temporarily occupied/locked routes remain selectable (Dispatcher waits).
   const firstBlockId = activeSequence?.steps[0]?.blockId;
   const approachSourceBlocks = new Set(
-    approachRouteTable
+    editorRouteTable
       .filter(route =>
         route.toBlockId === firstBlockId &&
         (route.locoDirection === "forward" || route.locoDirection === "reverse") &&
@@ -204,10 +156,16 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
   const selectedAssignment = startCandidates.find(item => String(item.address) === startLoco);
   const selectedLoco = locos.find(item => item.address === selectedAssignment?.address);
   const selectedLocoBlock = selectedAssignment?.blockId;
-  const startingSteps = activeSequence?.steps.flatMap((step, index) =>
-    step.blockId === selectedLocoBlock && index < activeSequence.steps.length - 1
-      ? [{ value: String(index), label: `#${index + 1} · ${blockName(step.blockId)} → ${blockName(activeSequence.steps[index + 1]!.blockId)}` }]
-      : []) ?? [];
+  const approachPaths = startDialog?.mode === "approach" && selectedLocoBlock && selectedLocoBlock !== firstBlockId
+    ? editorRouteTable.filter(route => route.fromBlockId === selectedLocoBlock && route.toBlockId === firstBlockId &&
+      route.locoDirection !== "unknown" && route.blockPath.length >= 2)
+    : [];
+  const approachIssue = approachPaths.length && approachPaths.every(checkStart)
+    ? checkStart(approachPaths[0]!) : undefined;
+  const startingSteps = startCheckpoints.flatMap((step, index) =>
+    step.blockId === selectedLocoBlock && index < startCheckpoints.length - 1
+      ? [{ value: String(index), label: `#${index + 1} · ${blockName(step.blockId)} → ${blockName(startCheckpoints[index + 1]!.blockId)}` }]
+      : []);
 
   const persist = async (next: MovementDocument) => {
     setBusy(true);
@@ -223,14 +181,13 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
   const save = async () => {
     if (!draft?.segments.length) return;
     if (!draft.name.trim()) { setError("Enter a sequence name."); return; }
-    if (draft.repeat && (!draft.steps[0]?.blockId || draft.steps[0].blockId !== draft.steps[draft.steps.length - 1]?.blockId)) {
+    if (draft.repeat && !draft.shuttle && (!draft.steps[0]?.blockId || draft.steps[0].blockId !== draft.steps[draft.steps.length - 1]?.blockId)) {
       setError("Restart Sequence requires the last block to match the first block."); return;
     }
-    if (draftReview.issue) { setError(draftReview.issue); return; }
+    if (draftReview?.issue) { setError(draftReview.issue); return; }
     try {
       // Recheck the selected physical variants against the latest graph at save time.
-      const snapshot = createCurrentClientLayoutSnapshot(layout);
-      const table = (snapshot.routeTopology as PersistedClientRouteTopology | undefined)?.routeTable ?? [];
+      const table = currentRouteTable(layout);
       const segments = compileRows(draft, table, blockName);
       const saved: SequentialMovementDefinition = { ...draft, name: draft.name.trim(), directionMode: "departure", waitBeforeStart: true, segments };
       await onPersistRouteTopology?.();
@@ -242,12 +199,21 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
   };
 
   const command = async (
-    action: "sequenceStart" | "sequenceStop" | "sequenceAbort" | "sequenceFinish",
+    action: "sequenceStart" | "sequenceStop" | "sequenceAbort" | "sequenceFinish" | "sequenceFinishAfterCycle",
     sequenceId: string,
     start?: { startMode: "current" | "approach"; locoAddress: number; startStepIndex?: number },
   ) => {
-    setBusy(true); setError(null);
+    // Keep Stop and Abort available while the server acknowledges either flag.
+    const blocking = action !== "sequenceFinishAfterCycle" && action !== "sequenceFinish";
+    if (blocking) setBusy(true);
+    setError(null);
     try {
+      if (action === "sequenceStart") {
+        const sequence = movements.sequences.find(item => item.id === sequenceId);
+        if (!sequence) throw new Error(mt("missingSequence"));
+        const issue = reviewSequence(sequence, currentRouteTable(layout), blockName, false, routeStartCheck(layout)).issue;
+        if (issue) throw new Error(issue);
+      }
       const requestId = `seq-${Date.now()}-${Math.random()}`;
       const response = await wsApi.request("movementCommand",
         { requestId, action, sequenceId, ...start }, "movementResponse",
@@ -259,18 +225,27 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (action === "sequenceStart") {
-        publishMovementStartRejection({ name: movements.sequences.find(item => item.id === sequenceId)?.name ?? "" }, message);
+        publishMovementStartRejection({ name: movements.sequences.find(item => item.id === sequenceId)?.name ?? "" }, formatRuntimeMessage(message));
       } else setError(message);
-    } finally { setBusy(false); }
+    } finally { if (blocking) setBusy(false); }
   };
 
-  const stepsText = (sequence: SequentialMovementDefinition) =>
-    sequence.steps.map(step => blockName(step.blockId)).join(" → ");
+  const shuttleBadge = (sequence: SequentialMovementDefinition) => {
+    if (!sequence.shuttle) return null;
+    const state = status(sequence.id);
+    const turn = sequence.steps.length;
+    const returning = state && (state.stepIndex > turn ||
+      (state.stepIndex === turn && state.status !== "waiting"));
+    return <Badge size="xs" variant="light" color="teal">
+      {mt("sequenceShuttle")}{state && active(sequence.id) &&
+        ` · ${mt(returning ? "sequenceReturn" : "sequenceOutbound")}`}
+    </Badge>;
+  };
 
   const enabledSequenceCount = movements.sequences.filter(sequence => sequence.enabled).length;
 
   const sequenceControls = (sequence: SequentialMovementDefinition) => (
-    <Group gap={4} wrap="nowrap">
+    <Group gap={4} wrap={presentation === "cards" ? "wrap" : "nowrap"}>
       <Tooltip label={sequence.enabled ? "Disable sequence" : "Enable sequence"}>
         <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE}
           aria-label={sequence.enabled ? "Disable sequence" : "Enable sequence"}
@@ -289,13 +264,13 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
       </Tooltip>
       <Tooltip label="Start normally from first block">
         <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="Start sequence normally" color="green" variant="light"
-          disabled={busy || !sequence.enabled || sequence.directionMode !== "departure" || active(sequence.id)}
+          disabled={busy || !sequence.enabled || !!routeIssues.get(sequence.id) || active(sequence.id)}
           onClick={() => void command("sequenceStart", sequence.id)}><IconPlayerPlay size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon>
       </Tooltip>
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
-          <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="More sequence start modes" color="green" variant="subtle"
-            disabled={busy || !sequence.enabled || sequence.directionMode !== "departure" || active(sequence.id)}>
+          <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="More sequence start modes" color="blue" variant="light"
+            disabled={busy || !sequence.enabled || !!routeIssues.get(sequence.id) || active(sequence.id)}>
             <IconDotsVertical size={MOVEMENT_CARD_ICON_SIZE}/>
           </ActionIcon>
         </Menu.Target>
@@ -308,11 +283,8 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      <Tooltip label="Finish at next block">
-        <ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="Finish sequence at next block" color="teal" variant="light"
-          disabled={busy || !active(sequence.id) || status(sequence.id)?.status === "finishing"}
-          onClick={() => void command("sequenceFinish", sequence.id)}><IconFlag size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon>
-      </Tooltip>
+      <SequenceFinishButtons state={status(sequence.id)} busy={busy}
+        onFinish={action => void command(action, sequence.id)} />
       <Tooltip label="Stop"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="Stop sequence" color="yellow" variant="light"
         disabled={busy || !active(sequence.id)}
         onClick={() => void command("sequenceStop", sequence.id)}><IconPlayerStop size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
@@ -341,7 +313,15 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
           {mt("movementEnabledCount", { count: enabledSequenceCount })}
         </Badge>
       </Group>
-      <Button size="xs" leftSection={<IconPlus size={14}/>} disabled={!allowCreate} onClick={() => { setError(null); setDraft(blank()); }}>{mt("movementNew")}</Button>
+      <Group gap={6} wrap="nowrap">
+        <Button size="xs" leftSection={<IconPlus size={14}/>} disabled={!allowCreate}
+          onClick={() => { setError(null); setMapEditor(false); setDraft(blank()); }}>{mt("movementNew")}</Button>
+        <Tooltip label={mt("sequenceMapNew")}>
+          <Button size="xs" color="teal" leftSection={<IconRoute size={16}/>} disabled={!allowCreate}
+            aria-label={mt("sequenceMapNew")}
+            onClick={() => { setError(null); setMapEditor(true); setDraft(blank()); }}>{mt("movementNew")}</Button>
+        </Tooltip>
+      </Group>
     </Group>
     {error && <Alert color="red" variant="light" title="Sequence cannot start or save" icon={<IconAlertTriangle size={17}/>}> <Text size="sm">{formatRuntimeMessage(error)}</Text> </Alert>}
     <ScrollArea style={{ flex: 1, minHeight: 0 }} type="always">
@@ -349,29 +329,21 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
         <Stack gap="sm">
           {movements.sequences.map(sequence => {
             const runtime = status(sequence.id);
+            const info = formatRuntimeMessage(runtime?.info);
+            const legDetail = expandedCards[sequence.id] && sequenceLegDetail(runtime, liveTasks, blockName, i18next.t);
             const currentStepIndex = currentSequenceStepIndex(sequence, runtime, layout);
             return <Paper key={sequence.id} withBorder radius="sm" p="sm"
               style={{ opacity: sequence.enabled ? 1 : 0.6 }}>
               <Stack gap="xs">
                 {/* Keep the sequence name readable independently of the action toolbar. */}
-                <Text fw={700} size="sm" style={{ overflowWrap: "anywhere" }}>
-                  <span title={sequence.repeat ? "Restart Sequence" : "Single run"} style={{ display: "inline-flex", verticalAlign: "middle", marginRight: 6, padding: 3, borderRadius: 5, backgroundColor: "var(--mantine-color-blue-6)", color: "white" }}>{sequence.repeat ? <IconRepeat size={15} stroke={2.5}/> : <IconCircleNumber1 size={15} stroke={2.5}/>}</span>{sequence.name}
-                </Text>
-                {/* Actions and live status remain visible even with details collapsed. */}
+                <Group gap="xs">
+                  <Text fw={700} size="sm" style={{ overflowWrap: "anywhere" }}>
+                    <span title={mt(sequence.repeat ? "sequenceRepeat" : "sequenceSingleRun")} style={{ display: "inline-flex", verticalAlign: "middle", marginRight: 6, padding: 3, borderRadius: 5, backgroundColor: "var(--mantine-color-blue-6)", color: "white" }}>{sequence.repeat ? <IconRepeat size={15} stroke={2.5}/> : <IconCircleNumber1 size={15} stroke={2.5}/>}</span>{sequence.name}
+                  </Text>
+                  <SequenceStatusBadges state={runtime} enabled={sequence.enabled} />
+                </Group>
                 <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
-                  <Group gap="xs" align="center" wrap="nowrap">
-                    {sequenceControls(sequence)}
-                      <Badge size="xs" variant="light"
-                        color={runtime?.status === "waiting" ? "orange" :
-                          runtime?.status === "finishing" ? "teal" :
-                          runtime?.status === "running" ? "green" :
-                            runtime?.status === "error" ? "red" : "gray"}>
-                        {runtime?.status === "waiting" ? "Waiting" :
-                          runtime?.status === "finishing" ? "Finishing" :
-                          runtime?.status === "running" ? "Running" :
-                            runtime?.status ?? (sequence.enabled ? "Idle" : "Disabled")}
-                      </Badge>
-                  </Group>
+                  {sequenceControls(sequence)}
                   <Tooltip label={expandedCards[sequence.id] ? "Hide details" : "Show details"}>
                     <ActionIcon
                       size={MOVEMENT_CARD_ACTION_SIZE}
@@ -385,28 +357,16 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
                     </ActionIcon>
                   </Tooltip>
                 </Group>
-                <Group gap={5} wrap="wrap" align="center" aria-label={`Route: ${stepsText(sequence)}`}>
-                  {sequence.steps.map((step, index) => (
-                    <Group key={index} gap={5} wrap="nowrap">
-                      {index > 0 && <Text size="xs" c="dimmed">→</Text>}
-                      {index === currentStepIndex ? (
-                        <Badge size="sm" color={runtime?.status === "waiting" ? "orange" : "lime"} variant="filled" radius="sm"
-                          aria-label={`${runtime?.status === "waiting" ? "Waiting at" : "Current block"}: ${blockName(step.blockId)}`}>
-                          {blockName(step.blockId)}
-                        </Badge>
-                      ) : (
-                        <Text size="xs" c="dimmed">{blockName(step.blockId)}</Text>
-                      )}
-                    </Group>
-                  ))}
-                </Group>
-                {sequence.directionMode !== "departure" &&
-                  <Text size="xs" c="orange">Previous direction format: edit and resave this sequence before starting.</Text>}
+                <SequenceProgress sequence={sequence} runtime={runtime} currentStepIndex={currentStepIndex} blockName={blockName}>
+                  {shuttleBadge(sequence)}
+                </SequenceProgress>
+                <RouteIssue message={routeIssues.get(sequence.id)} />
                 <Collapse expanded={Boolean(expandedCards[sequence.id])}>
                   <Stack gap="xs" pt="xs">
                     <SequencePathBadges sequence={sequence} blockName={blockName}
                       runtime={runtime} currentStepIndex={currentStepIndex} />
-                    {runtime?.info && <Text size="xs" c="blue">{formatRuntimeMessage(runtime.info)}</Text>}
+                    {info && <Text size="xs" c="blue">{info}</Text>}
+                    {legDetail && legDetail !== info && <Text size="xs">{legDetail}</Text>}
                     {runtime?.error && <Text size="xs" c="red">{formatRuntimeMessage(runtime.error)}</Text>}
                   </Stack>
                 </Collapse>
@@ -423,17 +383,17 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
         </Table.Tr></Table.Thead>
         <Table.Tbody>
           {movements.sequences.map(sequence => <Table.Tr key={sequence.id}>
-            <Table.Td><Text fw={600} size="sm">{sequence.name}</Text></Table.Td>
-            <Table.Td><Text size="xs">{stepsText(sequence)}</Text></Table.Td>
+            <Table.Td><Text fw={600} size="sm">{sequence.name}</Text>{shuttleBadge(sequence)}</Table.Td>
+            <Table.Td>
+              <SequenceProgress sequence={sequence} runtime={status(sequence.id)} blockName={blockName}
+                currentStepIndex={currentSequenceStepIndex(sequence, status(sequence.id), layout)} />
+              <RouteIssue message={routeIssues.get(sequence.id)} />
+            </Table.Td>
             <Table.Td><CruisingSpeedInfo compact /></Table.Td>
-            <Table.Td><Badge variant="light" color={status(sequence.id)?.status === "waiting" ? "orange" :
-              status(sequence.id)?.status === "finishing" ? "teal" :
-              active(sequence.id) ? "green" : status(sequence.id)?.status === "error" ? "red" : "gray"}>
-              {status(sequence.id)?.status === "waiting" ? "Waiting" :
-                status(sequence.id)?.status === "finishing" ? "Finishing" :
-                status(sequence.id)?.status === "running" ? "Running" :
-                  status(sequence.id)?.status ?? (sequence.enabled ? "Idle" : "Disabled")}
-            </Badge><Text size="xs" c="dimmed">{formatRuntimeMessage(status(sequence.id)?.info ?? status(sequence.id)?.error)}</Text></Table.Td>
+            <Table.Td>
+              <Group gap={4}><SequenceStatusBadges state={status(sequence.id)} enabled={sequence.enabled} /></Group>
+              <Text size="xs" c="dimmed">{formatRuntimeMessage(status(sequence.id)?.info ?? status(sequence.id)?.error)}</Text>
+            </Table.Td>
             <Table.Td>{sequenceControls(sequence)}</Table.Td>
           </Table.Tr>)}
           {!movements.sequences.length && <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed" ta="center">No sequential movements configured.</Text></Table.Td></Table.Tr>}
@@ -489,10 +449,12 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
             are listed (or those already there). A temporarily busy route can wait for Dispatcher authority.
             The sequence starts after arrival and the confirmed stop.
           </Text>}
+        <RouteIssue message={routeIssues.get(activeSequence.id)} />
+        <RouteIssue message={approachIssue} />
         <Group justify="flex-end">
           <Button variant="default" onClick={() => setStartDialog(null)} disabled={busy}>Cancel</Button>
           <Button loading={busy}
-            disabled={!startLoco || (startDialog.mode === "current" && startStep === null)}
+            disabled={!!routeIssues.get(activeSequence.id) || !!approachIssue || !selectedAssignment || (startDialog.mode === "current" && startStep === null)}
             onClick={() => void command("sequenceStart", activeSequence.id, {
               startMode: startDialog.mode,
               locoAddress: Number(startLoco),
@@ -501,7 +463,7 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
         </Group>
       </Stack>}
     </AppModal>
-    <SequentialMovementEditorDialog
+    {draft && <Editor
       draft={draft}
       busy={busy}
       error={error ? formatRuntimeMessage(error) : null}
@@ -509,10 +471,11 @@ export default function SequentialMovementsTab({ layout, movements, locos, onMov
       movements={movements}
       table={editorRouteTable}
       blockName={blockName}
-      validationIssue={draftReview.issue}
+      validationIssue={draftReview?.issue ?? null}
+      rowIssues={draftReview?.rows ?? new Map()}
       onChange={next => { setError(null); setDraft(next); }}
       onClose={() => setDraft(null)}
       onSave={() => void save()}
-    />
+    />}
   </Stack>;
 }

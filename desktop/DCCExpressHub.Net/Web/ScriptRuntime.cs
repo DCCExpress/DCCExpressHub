@@ -5137,6 +5137,8 @@ async function smartDispatcher(blocks, callback, options = {}) {
                 try
                 {
                     var json = JsonSerializer.SerializeToElement(payload);
+                    if (json.TryGetProperty("stateChanged", out var changed) && changed.ValueKind == JsonValueKind.False)
+                        return;
                     var address = json.GetProperty(type == "vpinChanged" ? "vpin" : "address").GetInt32();
                     bool subscribed;
                     lock (sensorGate)

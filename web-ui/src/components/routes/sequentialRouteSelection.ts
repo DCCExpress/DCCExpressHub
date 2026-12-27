@@ -10,12 +10,20 @@ export type RouteChoice = {
 };
 
 /** Ordered checkpoints must all occur on the SAME physical route. */
-function followsCheckpoints(route: SavedRoute, checkpoints: number[]): boolean {
+export function followsCheckpoints(route: SavedRoute, checkpoints: number[]): boolean {
   let pos = 0;
   for (const block of route.blockPath) {
     if (block.id === checkpoints[pos]) pos++;
   }
   return pos === checkpoints.length;
+}
+
+export function hasUniqueReference(table: SavedRoute[], route: SavedRoute): boolean {
+  const ids = route.blockPath.map(block => block.id);
+  return (!!route.variantId || !route.referenceOnly) && table.filter(other =>
+    (route.variantId ? other.variantId === route.variantId : !other.referenceOnly) &&
+    other.fromBlockId === route.fromBlockId && other.toBlockId === route.toBlockId &&
+    other.locoDirection === route.locoDirection && followsCheckpoints(other, ids)).length === 1;
 }
 
 function referenceDirectionAt(route: SavedRoute, blockId: number): "forward" | "reverse" | "unknown" {
@@ -96,14 +104,7 @@ export function compileSegments(
     // Older route tables have no physical ID. The server then matches ordered
     // checkpoints, excluding reference-only paths. Never save an ambiguous ref.
     if (candidates.some(route => !route.variantId)) {
-      const resolvable = candidates.filter(route => {
-        if (route.variantId) return true;
-        const ids = route.blockPath.map(block => block.id);
-        return !route.referenceOnly && routeTable.filter(other =>
-          !other.referenceOnly && other.fromBlockId === route.fromBlockId &&
-          other.toBlockId === route.toBlockId && other.locoDirection === direction &&
-          followsCheckpoints(other, ids)).length === 1;
-      });
+      const resolvable = candidates.filter(route => hasUniqueReference(routeTable, route));
       if (!resolvable.length || (selected && !resolvable.includes(selected)))
         throw new Error(movementText("sequenceRefreshRoutes"));
       candidates = resolvable;

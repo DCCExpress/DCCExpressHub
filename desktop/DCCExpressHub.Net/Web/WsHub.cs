@@ -318,8 +318,7 @@ public sealed class WsHub
                  * logical Movement/Timetable run alive to continue later from
                  * stale sensor/authority state when power returns.
                  */
-                SequentialMovement.StopAll(false);
-                Movement.StopAll(false);
+                TrainDriver.StopAllMovements(false);
                 Scripts.AbortManualOnPowerOff();
                 Timetable.StopScheduler();
 
@@ -346,8 +345,7 @@ public sealed class WsHub
                 ClearRailComPresence();
                 LocoCounters.SetTrackPower(false);
 
-                SequentialMovement.StopAll(false);
-                Movement.StopAll(false);
+                TrainDriver.StopAllMovements(false);
                 Scripts.AbortAll(
                     "Command center disconnected.");
                 Timetable.StopScheduler();
@@ -411,7 +409,12 @@ public sealed class WsHub
     {
         if (address is < 1 or > 10239 || speed is < 0 or > 126 || !CommandCenter.Connected)
             return false;
-        if (speed > 0 && Movement.IsLocoManaged(address)) return false;
+        if (speed == 0 && TrainDriver.StopLocomotive(address)) return true;
+        if (speed > 0 && (HubState.EmergencyStop || TrainDriver.IsLocoManaged(address)))
+        {
+            if (HubState.Locos.TryGetValue(address, out var managed)) await BroadcastLoco(managed);
+            return false;
+        }
         if (CommandCenter is DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter configured)
             speed = configured.LimitSpeed(address, speed);
         var ok = await CommandCenter.SetLocoAsync(address, speed, forward, ct);
@@ -491,8 +494,7 @@ public sealed class WsHub
                 if (!on)
                 {
                     ClearRailComPresence();
-                    SequentialMovement.StopAll(false);
-                    Movement.StopAll(false);
+                    TrainDriver.StopAllMovements(false);
                     Scripts.AbortManualOnPowerOff();
                     Timetable.StopScheduler();
                 }
@@ -974,6 +976,7 @@ public sealed class WsHub
 
         Clients[id] =
             ws;
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         try
         {
@@ -999,7 +1002,7 @@ public sealed class WsHub
                     id,
                     ws,
                     text,
-                    cancellationToken);
+                    session.Token);
             }
         }
         finally
@@ -1007,6 +1010,7 @@ public sealed class WsHub
             Clients.TryRemove(
                 id,
                 out _);
+            session.Cancel();
 
             await RemoveAudioClient(
                 id);
@@ -1202,7 +1206,7 @@ public sealed class WsHub
                     {
                         var command = S(data, "command");
                         ok = (CommandCenter is not DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter rawCenter ||
-                              rawCenter.AllowsThrottle(command, Movement.IsLocoManaged)) &&
+                              rawCenter.AllowsThrottle(command, TrainDriver.IsLocoManaged)) &&
                             await CommandCenter.SendRawAsync(command, true, ct);
                         if (ok)
                         {
@@ -1228,9 +1232,20 @@ public sealed class WsHub
                     {
                         int a = I(data, "locoAddress"), s = Math.Clamp(I(data, "speed"), 0, 126);
                         bool f = S(data, "direction") != "reverse";
+                        if (s == 0 && TrainDriver.StopLocomotive(a))
+                        {
+                            ok = true;
+                            break;
+                        }
+                        if (s > 0 && (HubState.EmergencyStop || TrainDriver.IsLocoManaged(a)))
+                        {
+                            if (HubState.Locos.TryGetValue(a, out var managed)) await BroadcastLoco(managed);
+                            ok = false;
+                            break;
+                        }
                         if (CommandCenter is DCCExpressHub.Net.CommandCenter.ConfiguredCommandCenter configured)
                             s = configured.LimitSpeed(a, s);
-                        ok = (s == 0 || !Movement.IsLocoManaged(a)) && await CommandCenter.SetLocoAsync(a, s, f, ct);
+                        ok = await CommandCenter.SetLocoAsync(a, s, f, ct);
                         if (ok)
                         {
                             var old = HubState.Locos.GetValueOrDefault(a, new(a, 0, true, 0));
@@ -1265,7 +1280,10 @@ public sealed class WsHub
                             });
                         }
 
-                        ok = await CommandCenter.RequestLocoAsync(address, ct);
+                        // A managed slider snaps back to the driver's last command.
+                        // A refresh must never enqueue work ahead of braking.
+                        ok = (cached is not null && TrainDriver.IsLocoManaged(address)) ||
+                            await CommandCenter.RequestLocoAsync(address, ct);
                         break;
                     }
                 case "setLocoFunction":
@@ -1507,6 +1525,14 @@ public sealed class WsHub
                         await Send(ws, item.Type, item.Data);
                     return;
                 case "programmingCommand":
+                    // The receive loop must still accept STOP and heartbeats while
+                    // waiting for a PoM reply or a service-track ACK retry.
+                    if (CommandCenter.Type == "loconet" &&
+                        S(data, "action") is "pomReadCv" or "pomWriteCv" or "readCv" or "readAddress")
+                    {
+                        _ = RunLocoNetProgrammingAsync(data.Clone(), ct);
+                        return;
+                    }
                     await Programming(data, ct);
                     return;
                 default:
@@ -2460,6 +2486,21 @@ public sealed class WsHub
                     });
                     return;
                 }
+            case "startStationShuttle":
+                {
+                    SequentialMovementRuntime.StationShuttle? shuttle = null;
+                    if (data.TryGetProperty("shuttle", out var json) && json.ValueKind == JsonValueKind.Object)
+                    {
+                        try { shuttle = json.Deserialize<SequentialMovementRuntime.StationShuttle>(Json); }
+                        catch (JsonException) { }
+                    }
+                    var result = SequentialMovement.StartStationShuttle(S(data, "taskId"), shuttle,
+                        TrainTracking.IsCertainAt);
+                    await Send(ws, "trainDriverResponse", new {
+                        requestId, action, ok = result.Ok, error = result.Error
+                    });
+                    return;
+                }
             case "startStation":
                 {
                     var taskId = S(data, "taskId");
@@ -2556,6 +2597,13 @@ public sealed class WsHub
                     return;
                 }
 
+            case "sequenceFinishAfterCycle":
+                {
+                    var ok = SequentialMovement.FinishAfterCycle(S(data, "sequenceId"));
+                    await Reply(ok, ok ? null : "sequence_not_repeating");
+                    return;
+                }
+
             case "sequenceFinish":
                 {
                     var ok = SequentialMovement.Finish(S(data, "sequenceId"));
@@ -2643,7 +2691,7 @@ public sealed class WsHub
             case "stop":
                 {
                     var pageId = S(data, "pageId");
-                    var ok = Movement.Stop(pageId);
+                    var ok = SequentialMovement.StopMovement(pageId, false);
                     await Reply(
                         ok,
                         ok ? null : "movement_not_running",
@@ -2659,16 +2707,7 @@ public sealed class WsHub
             case "abort":
                 {
                     var pageId = S(data, "pageId");
-                    var emergency =
-                        !data.TryGetProperty(
-                            "emergencyStop",
-                            out var emergencyElement) ||
-                        emergencyElement.ValueKind != JsonValueKind.False;
-
-                    var ok =
-                        Movement.Abort(
-                            pageId,
-                            emergency);
+                    var ok = SequentialMovement.StopMovement(pageId, true);
 
                     await Reply(
                         ok,
@@ -2684,8 +2723,7 @@ public sealed class WsHub
 
             case "stopAll":
                 {
-                    var count =
-                        Movement.StopAll(false) + SequentialMovement.StopAll(false);
+                    var count = TrainDriver.StopAllMovements(false);
 
                     await Reply(
                         true,
@@ -2700,8 +2738,7 @@ public sealed class WsHub
 
             case "abortAll":
                 {
-                    var count =
-                        Movement.StopAll(true) + SequentialMovement.StopAll(true);
+                    var count = TrainDriver.StopAllMovements(true);
 
                     await Reply(
                         true,
@@ -3261,12 +3298,39 @@ public sealed class WsHub
             });
     }
 
+    private async Task RunLocoNetProgrammingAsync(JsonElement request, CancellationToken ct)
+    {
+        try { await Programming(request, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LocoNet programming request {RequestId} failed", S(request, "requestId"));
+            await SendProgrammingResponse(S(request, "requestId"), S(request, "action"),
+                false, "Failed to send LocoNet programmer command.");
+        }
+    }
+
+    // Writes to identification CVs may invoke special commands (e.g. CV8 reset).
+    // Manufacturer context is scoped to the current editor, never shared across tracks.
+    public static bool IsProtectedDecoderCv(int cv, int manufacturer, int typeCode, bool patchCv = false) =>
+        cv is 7 or 8 || (manufacturer == 145 &&
+            (cv is 65 or >= 250 and <= 253 ||
+             ((cv is 248 or 249 || (cv == 839 && patchCv)) &&
+              typeCode is >= 1 and <= 18 or >= 119 and <= 127)));
+
     private async Task Programming(JsonElement d, CancellationToken ct)
     {
         string id = S(d, "requestId"), action = S(d, "action");
         async Task Fail(string message) => await SendProgrammingResponse(id, action, false, message);
 
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(action)) { await Fail("Invalid programming request."); return; }
+        if ((action == "pomWriteCv" || (action == "writeCv" && !B(d, "accessory"))) &&
+            IsProtectedDecoderCv(I(d, "cv"), IOr(d, "decoderManufacturerId", -1),
+                IOr(d, "decoderTypeCode", -1), B(d, "decoderPatchCv")))
+        {
+            await Fail("CV_READ_ONLY");
+            return;
+        }
         if (!CommandCenter.Connected) { await Fail("Command center is not connected."); return; }
 
         if (action == "accessoryLearn")
@@ -3378,6 +3442,31 @@ public sealed class WsHub
                 return;
             }
 
+            if (result.ServiceRead is { } service && !result.Ok)
+            {
+                await Broadcast("programmingResponse", new
+                {
+                    requestId = id, action, ok = false, message = result.Message, raw = result.Raw,
+                    serviceRead = new { cv = result.Cv, reason = service.Reason, attempts = service.Attempts,
+                        responseMs = service.ResponseMs, totalMs = service.TotalMs }
+                });
+                return;
+            }
+            if (result.PomError is { } pomError && !result.Ok)
+            {
+                await Broadcast("programmingResponse", new { requestId = id, action, ok = false, message = result.Message, pomError });
+                return;
+            }
+            if (result.PomRead is { } pomRead && !result.Ok)
+            {
+                await Broadcast("programmingResponse", new
+                {
+                    requestId = id, action, ok = false, message = result.Message, raw = result.Raw,
+                    pomRead = new { reason = pomRead.Reason, attempts = pomRead.Attempts,
+                        lastAck = pomRead.LastAck, unmatchedSlot = pomRead.UnmatchedSlot }
+                });
+                return;
+            }
             await SendProgrammingResponse(
                 id, action, result.Ok, result.Message, result.Value, result.Raw);
             return;

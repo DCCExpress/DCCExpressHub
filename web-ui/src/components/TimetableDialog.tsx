@@ -44,6 +44,9 @@ import {
 import AppModal from "@/components/common/AppModal";
 import TimetableTimeline from "@/components/TimetableTimeline";
 import SelectMovementRouteDialog from "@/components/routes/SelectMovementRouteDialog";
+import { currentRouteTable } from "@/services/clientRouteGraphCache";
+import { RouteIssue, useRouteStartCheck, useRouteTable } from "./routes/RouteIssue";
+import { routeBlockNames, timetableRouteIssues } from "./routes/routeValidation";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
 import type { MovementDocument } from "@/domain/movement";
 
@@ -70,10 +73,12 @@ import {
   type TimetableTargetType,
 } from "@/services/automationApi";
 
+const SHOW_GRAPHICAL_TIMELINE = false;
+
 type TimetableDialogProps = {
   opened: boolean;
   onClose: () => void;
-  onSaved?: () => void;
+  onSaved?: (entries: TimetableEntryDefinition[]) => void;
   scripts:
     AutomationScriptDefinition[];
   movements:
@@ -350,6 +355,11 @@ export default function TimetableDialog({
     >(
       null
     );
+
+  const table = useRouteTable(layout, opened && rows.length > 0);
+  const checkStart = useRouteStartCheck(layout);
+  const routeIssues = useMemo(() => timetableRouteIssues(rows, movementDocument, table,
+    routeBlockNames(layout), checkStart), [checkStart, rows, movementDocument, table, layout, t]);
 
   const scriptOptions =
     useMemo(
@@ -663,31 +673,19 @@ export default function TimetableDialog({
         return;
       }
 
-      const invalidAction =
-        normalized
-          .flatMap(
-            entry =>
-              entry.actions
-          )
-          .find(
-            action =>
-              action.targetType === "fromto"
-                ? !action.routeRef
-                : action.targetType ===
-                "sequential"
-                ? !movementDocument.sequences.some(sequence => sequence.id === action.targetId)
-                : action.targetType === "movement"
-                ? !movements.some(
-                    movement =>
-                      movement.id ===
-                      action.targetId
-                  )
-                : !scripts.some(
-                    script =>
-                      script.id ===
-                      action.targetId
-                  )
-          );
+      const freshIssues = timetableRouteIssues(normalized, movementDocument, currentRouteTable(layout), routeBlockNames(layout));
+      const blocked = normalized.filter(entry => entry.enabled).flatMap(entry => entry.actions)
+        .find(action => freshIssues.has(action));
+      if (blocked) {
+        showNotification({ color: "red", title: t("ui.routeErrors"), message: freshIssues.get(blocked) });
+        return;
+      }
+
+      // A stale row may still be disabled and saved while its route is being repaired.
+      const invalidAction = normalized.some(entry => entry.actions.some(action =>
+        action.targetType === "fromto" ? !action.routeRef :
+        action.targetType === "script" ? !scripts.some(script => script.id === action.targetId) :
+        !action.targetId));
 
       if (
         invalidAction
@@ -723,7 +721,7 @@ export default function TimetableDialog({
           )
         );
 
-        onSaved?.();
+        onSaved?.(normalized);
 
         showNotification({
           color:
@@ -841,16 +839,23 @@ export default function TimetableDialog({
           )
         }
 
-        <SegmentedControl
-          fullWidth
-          value={viewMode}
-          onChange={value => setViewMode(value as "editor" | "timeline")}
-          data={[
-            { value: "editor", label: "Timetable editor" },
-            { value: "timeline", label: "Graphical timeline" },
-          ]}
-        />
+        {SHOW_GRAPHICAL_TIMELINE && (
+          <SegmentedControl
+            fullWidth
+            value={viewMode}
+            onChange={value => setViewMode(value as "editor" | "timeline")}
+            data={[
+              { value: "editor", label: "Timetable editor" },
+              { value: "timeline", label: "Graphical timeline" },
+            ]}
+          />
+        )}
 
+        {viewMode === "timeline" && routeIssues.size > 0 &&
+          <Alert color="red" title={t("ui.routeErrors")} mah={110} style={{ overflowY: "auto" }}>
+            {rows.map(row => row.actions.map(action => routeIssues.has(action) &&
+              <RouteIssue key={action.id} message={cronFromEditor(row.editor) + " · " + routeIssues.get(action)} />))}
+          </Alert>}
         {viewMode === "timeline" && !loading && (
           <TimetableTimeline
             entries={rows.map(row => ({
@@ -1374,6 +1379,7 @@ export default function TimetableDialog({
                                                 </ActionIcon>
                                               </Tooltip>
                                             </Group>
+                                            <RouteIssue message={routeIssues.get(action)} />
                                           </Paper>
                                         )
                                       )

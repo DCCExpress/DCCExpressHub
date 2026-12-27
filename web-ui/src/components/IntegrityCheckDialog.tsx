@@ -1,4 +1,8 @@
 import { loadAutomationPayload } from "@/services/automationApi";
+import { savedRouteErrors } from "./routes/routeValidation";
+import { createEmptyMovementDocument } from "@/domain/movement";
+import { RouteIssue } from "./routes/RouteIssue";
+import { automationSpeedChecks } from "@/domain/automationSpeedChecks";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { Alert,Badge,Button,Card,Group,Loader,ScrollArea,Stack,Text } from "@mantine/core";
@@ -26,7 +30,9 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
   const [loadError,setLoadError]=useState<string|null>(null);
   const [report,setReport]=useState<IntegrityReport|null>(null);
 
-  const [speedWarnings,setSpeedWarnings]=useState<string[]>([]);
+  const [speedChecks,setSpeedChecks]=useState(() => automationSpeedChecks([], null));
+  const [movementError,setMovementError]=useState(false);
+  const [routeErrors,setRouteErrors]=useState<string[]>([]);
   const runCheck=useCallback(async()=>{
     setLoading(true);setLoadError(null);
     setPrecision(null);setPrecisionError(false);
@@ -41,40 +47,32 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
       placed = locos.filter(l => l.active !== false && addresses.has(l.address));
       if (data.enabled) setPrecision(data.rows);
     } catch { setPrecisionError(true); }
-    setSpeedWarnings([]);
-    const speedCheck = !placed.length ? Promise.resolve() : loadAutomationPayload().then(({movement,timetable}) => {
-      const warnings:string[] = [];
-      const review = (name:string, previous:number, address?:number) => {
-        const faster = placed.filter(l => (!address || l.address === address) &&
-          (l.cruisingSpeed ?? Math.min(20,l.maxSpeed)) > previous);
-        if (faster.length) warnings.push(name + " · DCC " + previous + " → " +
-          faster.map(l => l.name + " #" + l.address + " (" + (l.cruisingSpeed ?? Math.min(20,l.maxSpeed)) + ")").join(", "));
-      };
-      for (const page of movement?.pages ?? []) {
-        if (page.actions.some(action => action.kind === "speed"))
-          warnings.push(page.name + " · " + i18next.t("precisionAuto.legacyAction"));
-        else review(page.name, page.speed);
-      }
-      for (const sequence of movement?.sequences ?? []) review(sequence.name, sequence.speed);
-      for (const entry of timetable ?? []) for (const action of entry.actions)
-        if (action.targetType === "fromto") review(entry.cron + " · " + action.targetId, action.speed ?? 20, action.locoAddress);
-      setSpeedWarnings(warnings);
-    }).catch(()=>setSpeedWarnings([i18next.t("precisionAuto.failed")]));
+    setMovementError(false);
+    setRouteErrors([]);
+    const automationCheck = loadAutomationPayload().then(({ movement, timetable = [] }) => {
+      setSpeedChecks(automationSpeedChecks(placed, movement ?? null));
+      setRouteErrors(savedRouteErrors(layout, movement ?? createEmptyMovementDocument(), timetable));
+    }).catch(() => {
+      setSpeedChecks(automationSpeedChecks(placed, null));
+      setMovementError(true);
+    });
     try{
       const signalResult=await loadSignalLogicRulesWs();
       setReport(inspectProjectIntegrity(layout,placed,signalResult.document,signalResult.issues,wsClient.getSensorStatesSnapshot()));
     }catch(error){
       setLoadError(error instanceof Error?error.message:String(error));
       setReport(inspectProjectIntegrity(layout,placed,null,[],wsClient.getSensorStatesSnapshot()));
-    }finally{await speedCheck;setLoading(false);}
+    }finally{await automationCheck;setLoading(false);}
   },[layout,locos]);
 
   useEffect(()=>{if(opened)void runCheck();},[opened,runCheck]);
 
-  const errors=report?.issues.filter(x=>x.level==="error").length??0;
+  const errors=(report?.issues.filter(x=>x.level==="error").length??0)+routeErrors.length+Number(movementError);
   const {issues,passed,counts}=precisionCheckSummary(precision ?? []);
   const brakeWarnings=issues.length;
-  const warnings=(report?.issues.filter(x=>x.level==="warning").length??0)+speedWarnings.length+brakeWarnings+Number(precisionError);
+  const {invalidLocos,legacyPages}=speedChecks;
+  const warnings=(report?.issues.filter(x=>x.level==="warning").length??0)
+    +invalidLocos.length+legacyPages.length+brakeWarnings+Number(precisionError);
 
   return <AppModal opened={opened} onClose={onClose} title={i18next.t("ui.projectIntegrityCheck")} size="lg" centered draggable>
     <Stack gap="sm">
@@ -97,8 +95,15 @@ export default function IntegrityCheckDialog({opened,onClose,layout,locos}:Props
         Signal Logic cleanup is non-destructive: a missing/recreated layout ID is not a reason to delete physical signal, turnout or sensor automation.
       </Alert> */}
       <ScrollArea.Autosize mah="62dvh" offsetScrollbars><Stack gap="xs" pr="xs">
-        {speedWarnings.length > 0 && <Alert color="orange" title={i18next.t("precisionAuto.review")}>
-          {speedWarnings.map((warning,index)=><Text size="xs" key={index}>{warning}</Text>)}
+        {movementError && <Alert color="red">{i18next.t("ui.routeLoadError")}</Alert>}
+        {routeErrors.length > 0 && <Alert color="red" title={i18next.t("ui.routeErrors")}>
+          {routeErrors.map((message, index) => <RouteIssue key={index} message={message} />)}
+        </Alert>}
+        {invalidLocos.length > 0 && <Alert color="orange" title={i18next.t("precisionAuto.invalidCruise")}>
+          {invalidLocos.map(loco=><Text size="xs" key={loco.id}>{loco.name} #{loco.address}</Text>)}
+        </Alert>}
+        {legacyPages.length > 0 && <Alert color="orange" title={i18next.t("precisionAuto.legacyAction")}>
+          {legacyPages.map(page=><Text size="xs" key={page.id}>{page.name}</Text>)}
         </Alert>}
         {precisionError && <Alert color="red">{i18next.t("precisionAuto.failed")}</Alert>}
         {precision && <Card withBorder p="sm">

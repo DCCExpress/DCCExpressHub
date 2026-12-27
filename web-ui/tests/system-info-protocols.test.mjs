@@ -125,10 +125,10 @@ test("all three languages define LocoNet telemetry labels", () => {
   }
 });
 
-test("LocoNet CV reads default to one attempt and fixed settle time", () => {
+test("LocoNet service reads allow one ACK retry by default and keep the normal settle time", () => {
   const cc = read("../desktop/DCCExpressHub.Net/CommandCenter/LocoNetCommandCenter.cs");
   const required = [
-    'config.GetValue("LocoNet:ServiceReadAttempts", 1)',
+    'config.GetValue("LocoNet:ServiceReadAttempts", 2)',
     "int attempts = !write && address == 0 ? _serviceReadAttempts : 1",
     "ServiceTrackSpacingMs = 100",
     "Task.Delay(ServiceTrackSpacingMs, CancellationToken.None)",

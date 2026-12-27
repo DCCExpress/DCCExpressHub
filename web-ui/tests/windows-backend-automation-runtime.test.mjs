@@ -315,8 +315,12 @@ test("command center disconnect safely stops active backend execution", () => {
 
   assert.match(
     hub,
-    /if \(!connected\)[\s\S]*Movement\.StopAll\(false\)/
+    /if \(!connected\)[\s\S]*TrainDriver\.StopAllMovements\(false\)/
   );
+  const driver = read("desktop/DCCExpressHub.Net/Web/TrainDriverRuntime.cs");
+  assert.match(driver, /StopAllMovements\(bool abort\)[\s\S]*_sequences\.StopAllMovements\(abort\)/);
+  const sequences = read("desktop/DCCExpressHub.Net/Web/SequentialMovementRuntime.cs");
+  assert.match(sequences, /StopAllMovements\(bool abort\)[\s\S]*StopRun\(run, abort, batch: true\)[\s\S]*_movement\.StopAll\(abort,/);
 
   assert.match(
     hub,

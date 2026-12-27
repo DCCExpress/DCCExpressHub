@@ -1,0 +1,55 @@
+.loco-task {
+  container: loco-task / inline-size;
+}
+
+/* Keep empty rows between legs so Stop and Abort stay put. */
+.loco-card-task-rows,
+.loco-panel-task-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 1lh;
+  row-gap: 1px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: var(--mantine-line-height-xs);
+}
+
+.loco-panel-task-rows {
+  /* The panel has a larger title and a single progress row for badges and controls. */
+  grid-template-rows: calc(var(--mantine-font-size-sm) * var(--mantine-line-height-sm))
+    1lh max(1lh, calc(1.375rem * var(--mantine-scale))) 1lh;
+  text-align: center;
+}
+
+.loco-task-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@container loco-task (max-width: 260px) {
+  .loco-panel-task-badges {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@container loco-task (max-width: 226px) {
+  .loco-card-task-badges {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .loco-task-actions {
+    grid-template-columns: 2fr 3fr;
+  }
+
+  .loco-task-actions .mantine-Button-section {
+    margin-inline-end: 3px;
+  }
+}
+
+@container loco-task (max-width: 177px) {
+  .loco-task-actions .mantine-Button-section {
+    display: none;
+  }
+}

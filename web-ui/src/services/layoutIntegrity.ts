@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import type { Loco } from "@domain/types";
 import type { LayoutElementId } from "@domain/layout/layoutDto";
 import { INVALID_LAYOUT_ELEMENT_ID } from "@domain/layout/layoutDto";
@@ -5,6 +6,7 @@ import type { SignalLogicDocumentDto } from "@domain/signalLogic";
 import { validateSignalLogicDocument } from "@domain/signalLogic";
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
+import type { BaseElement } from "@/models/editor/core/BaseElement";
 import { isTurnoutElement } from "@/models/editor/core/LayoutView";
 import TrackTurnoutDoubleElement from "../models/editor/elements/TrackTurnoutDoubleElement";
 import { TrackTurnoutThreeWayElement } from "../models/editor/elements/TrackTurnoutThreeWayElement";
@@ -98,6 +100,124 @@ const OCCUPANCY_INPUT_TYPES = new Set<string>([
   ELEMENT_TYPES.TRACK_TURNOUT_THREE_WAY,
 ]);
 
+function warningLabel(element: BaseElement) {
+  const name = element.name?.trim();
+  return name && name !== "element" ? name + " #" + element.id : "#" + element.id;
+}
+
+export type TurnoutAddressWarning = { id: number; x: number; y: number; message: string };
+
+export function turnoutAddressWarnings(elements: ReturnType<LayoutView["getAllElements"]>) {
+  const warnings = new Map<number, TurnoutAddressWarning>();
+  for (const element of elements) {
+    const addresses = isTurnoutElement(element) ? [element.turnoutAddress]
+      : element instanceof TrackTurnoutDoubleElement || element instanceof TrackTurnoutThreeWayElement
+        ? [element.turnout1Address, element.turnout2Address] : [];
+    const missing = addresses.flatMap((address, i) =>
+      Number.isInteger(address) && address > 0 ? [] : [i + 1]);
+    if (!missing.length) continue;
+    const { id, x, y } = element;
+    const label = warningLabel(element);
+    const message = i18next.t(addresses.length === 1 ? "ui.turnoutMissingOutput" : "ui.turnoutMissingMotorOutput",
+      { label, x, y, motors: missing.join(", ") });
+    warnings.set(id, { id, x, y, message });
+  }
+  return warnings;
+}
+
+// Match physical passages. A missing address is absent from turnoutStates.
+export function routeTurnoutWarnings(warnings: ReadonlyMap<number, TurnoutAddressWarning>,
+  edges: readonly { turnoutPath: readonly { elementId: number }[] }[]) {
+  const matches = new Map<number, TurnoutAddressWarning>();
+  if (warnings.size) for (const edge of edges) {
+    for (const passage of edge.turnoutPath ?? []) {
+      const warning = warnings.get(passage.elementId);
+      if (warning) matches.set(warning.id, warning);
+    }
+  }
+  return [...matches.values()];
+}
+
+function validSensorAddress(address: number) {
+  return Number.isInteger(address) && address >= 1 && address <= 65535;
+}
+
+function sensorAddress(element: BaseElement) {
+  return Number((element as { address?: unknown }).address ?? 0);
+}
+
+// Use the same physical bindings for the project report and the diagram.
+// Live feedback (including UNKNOWN at startup) does not change this wiring.
+function blockSensorBindings(elements: BaseElement[]) {
+  const blocks = elements.filter(element => element.type === ELEMENT_TYPES.TRACK_BLOCK);
+
+  const sensorsByAddress = new Map<number, string[]>();
+  for (const element of elements) {
+    if (!OCCUPANCY_INPUT_TYPES.has(element.type)) continue;
+    const address = sensorAddress(element);
+    if (!validSensorAddress(address)) continue;
+    const labels = sensorsByAddress.get(address) ?? [];
+    labels.push(elementLabel(element, "Track/sensor"));
+    sensorsByAddress.set(address, labels);
+  }
+  const bindings = blocks.map(block => {
+    const address = Number((block as { sensorAddress?: unknown }).sensorAddress ?? 0);
+    const missing = !validSensorAddress(address)
+      ? "address" : !sensorsByAddress.has(address) ? "sensor" : null;
+    return { block, address, missing };
+  });
+  return { bindings, sensorsByAddress };
+}
+
+export type LayoutAddressWarning = {
+  element: BaseElement;
+  kind: "turnout" | "block" | "signal" | "sensor";
+  message: string;
+};
+
+export function blockSensorWarnings(elements: BaseElement[]): LayoutAddressWarning[] {
+  const warnings: LayoutAddressWarning[] = [];
+  for (const { block, address, missing } of blockSensorBindings(elements).bindings) {
+    if (!missing) continue;
+    const label = warningLabel(block);
+    const message = i18next.t(missing === "address" ? "ui.blockMissingSensorAddress" : "ui.blockMissingSensorElement",
+      { label, address });
+    warnings.push({ element: block, kind: "block", message });
+  }
+  return warnings;
+}
+
+function signalAndSensorWarnings(elements: BaseElement[]): LayoutAddressWarning[] {
+  const warnings: LayoutAddressWarning[] = [];
+  for (const element of elements) {
+    // A crossing can have an independent occupancy input and signal output.
+    if (element instanceof TrackSignalElement) {
+      const address = element.signalOutput.address;
+      if (Number.isInteger(address) && address > 0) continue;
+      const message = i18next.t(element instanceof TrackLevelCrossingElement
+        ? "ui.crossingMissingOutput" : "ui.signalMissingOutput",
+        { label: warningLabel(element), x: element.x, y: element.y });
+      warnings.push({ element, kind: "signal", message });
+    } else if (element.type === ELEMENT_TYPES.TRACK_SENSOR && !validSensorAddress(sensorAddress(element))) {
+      const message = i18next.t("ui.sensorMissingAddress",
+        { label: warningLabel(element), x: element.x, y: element.y });
+      warnings.push({ element, kind: "sensor", message });
+    }
+  }
+  return warnings;
+}
+
+export function layoutAddressWarnings(layout: LayoutView): LayoutAddressWarning[] {
+  const elements = layout.getAllElements();
+  const warnings = [...blockSensorWarnings(elements), ...signalAndSensorWarnings(elements)];
+  const turnouts = turnoutAddressWarnings(layout.track.elements);
+  for (const element of layout.track.elements) {
+    const warning = turnouts.get(element.id);
+    if (warning) warnings.push({ element, kind: "turnout", message: warning.message });
+  }
+  return warnings;
+}
+
 export function inspectProjectIntegrity(
   layout: LayoutView,
   locos: Loco[],
@@ -125,111 +245,24 @@ export function inspectProjectIntegrity(
   // Output addresses are optional while editing a layout, but elements without
   // them cannot participate in routes or signal automation. Report these as
   // warnings instead of errors so an unfinished layout remains valid.
-  for (const element of elements) {
-    if (
-      element instanceof TrackTurnoutDoubleElement ||
-      element instanceof TrackTurnoutThreeWayElement
-    ) {
-      const data = element.toJSON() as {
-        id?: LayoutElementId;
-        name?: string;
-        turnout1Address?: number;
-        turnout2Address?: number;
-      };
-
-      const label = elementLabel(
-        data,
-        element instanceof TrackTurnoutThreeWayElement
-          ? "Three-way turnout"
-          : "Double turnout"
-      );
-
-      if (Number(data.turnout1Address ?? 0) <= 0) {
-        add(
-          "Layout",
-          "warning",
-          `${label} has no output address configured for motor 1.`
-        );
-      }
-
-      if (Number(data.turnout2Address ?? 0) <= 0) {
-        add(
-          "Layout",
-          "warning",
-          `${label} has no output address configured for motor 2.`
-        );
-      }
-
-      continue;
-    }
-
-    if (isTurnoutElement(element)) {
-      const data = element.toJSON() as {
-        id?: LayoutElementId;
-        name?: string;
-        turnoutAddress?: number;
-      };
-
-      if (Number(data.turnoutAddress ?? 0) <= 0) {
-        add(
-          "Layout",
-          "warning",
-          `${elementLabel(data, "Turnout")} has no output address configured.`
-        );
-      }
-
-      continue;
-    }
-
-    if (element instanceof TrackSignalElement) {
-      const data = element.toJSON() as {
-        id?: LayoutElementId;
-        name?: string;
-        signalOutput?: {
-          address?: number;
-        };
-      };
-
-      const isLevelCrossing =
-        element instanceof TrackLevelCrossingElement;
-
-      if (Number(data.signalOutput?.address ?? 0) <= 0) {
-        add(
-          "Layout",
-          "warning",
-          `${elementLabel(
-            data,
-            isLevelCrossing ? "Level crossing" : "Signal"
-          )} has no signal output address configured.`
-        );
-      }
-    }
+  for (const warning of turnoutAddressWarnings(elements).values()) {
+    add("Layout", "warning", warning.message);
+  }
+  for (const warning of signalAndSensorWarnings(elements)) {
+    add(warning.kind === "sensor" ? "Sensors" : "Layout", "warning", warning.message);
   }
 
   // Automatic Movement safety: validate the actual block->sensor references,
   // not merely the presence of a numeric sensorAddress field. Like the .NET
   // MovementRuntime, every routed block needs a real physical sensor binding.
-  const blocks = elements.filter(element => element.type === ELEMENT_TYPES.TRACK_BLOCK);
-  checked.set("Blocks", blocks.length);
-
-  const sensorsByAddress = new Map<number, string[]>();
-  for (const element of elements) {
-    if (!OCCUPANCY_INPUT_TYPES.has(element.type)) continue;
-    const address = Number((element as unknown as { address?: unknown }).address ?? 0);
-    if (!Number.isInteger(address) || address < 1 || address > 65535) continue;
-    const labels = sensorsByAddress.get(address) ?? [];
-    labels.push(elementLabel(element, "Track/sensor"));
-    sensorsByAddress.set(address, labels);
-  }
+  const { bindings, sensorsByAddress } = blockSensorBindings(elements);
+  checked.set("Blocks", bindings.length);
   checked.set("Sensors", sensorsByAddress.size);
 
   const blocksBySensor = new Map<number, string[]>();
-  for (const element of blocks) {
-    const data = element as unknown as { id: LayoutElementId; name?: string; sensorAddress?: unknown };
-    const label = elementLabel(data, "Block");
-    const address = Number(data.sensorAddress ?? 0);
-
-    if (!Number.isInteger(address) || address < 1 || address > 65535) {
+  for (const { block, address, missing } of bindings) {
+    const label = elementLabel(block, "Block");
+    if (missing === "address") {
       add("Blocks", "error",
         `Block ${label} has no valid occupancy sensor address. Automatic Movement cannot start from/to this block.`);
       continue;
@@ -239,7 +272,7 @@ export function inspectProjectIntegrity(
     blockLabels.push(label);
     blocksBySensor.set(address, blockLabels);
 
-    if (!sensorsByAddress.has(address)) {
+    if (missing === "sensor") {
       add("Blocks", "error",
         `Block ${label} references sensor #${address}, but no physical track/sensor element has that address. Automatic Movement cannot start.`);
     }
@@ -250,7 +283,7 @@ export function inspectProjectIntegrity(
     add("Blocks", "error",
       `Occupancy sensor #${address} is assigned to multiple blocks: ${blockLabels.join(", ")}. Each block requires a unique sensor address; automatic Movement cannot start.`);
   }
-  summaries.set("Blocks", `${blocks.length} blocks · ${blocksBySensor.size} sensor addresses`);
+  summaries.set("Blocks", `${bindings.length} blocks · ${blocksBySensor.size} sensor addresses`);
 
   // ON and OFF are both known states. Only absent addresses are UNKNOWN.
   // The websocket cache is cleared on reconnect and on a new sensor snapshot,

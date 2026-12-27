@@ -79,6 +79,72 @@ test("stop keeps the current reply without starting another read", async () => {
   assert.equal(commands.length,1);
 });
 
+test("LocoNet PoM batch spaces requests, skips isolated timeouts and preserves only real bytes", async () => {
+  const events = [], values = {}, missed = [];
+  const session = await decoderSession(3, true, async (action, { cv, address }) => {
+    assert.equal(action, "pomReadCv");
+    assert.equal(address, 3);
+    events.push(cv);
+    return [1, 4].includes(cv)
+      ? {ok:false, pomRead:{reason:"timeout"}, message:"timeout"}
+      : {ok:true, value:cv===2 ? 0 : 255};
+  }, "invalid", String);
+  await readCvSeries([1,2,3,4,5],session.read,()=>{},(id,v)=>{values[id]=v;},{
+    pause:async()=>events.push("wait"),missed:cv=>missed.push(cv),
+  });
+  assert.deepEqual(events,[1,"wait",2,"wait",3,"wait",4,"wait",5]);
+  assert.deepEqual(values,{2:0,3:255,5:255});
+  assert.deepEqual(missed,[1,4]);
+});
+
+test("LocoNet PoM batch stops on repeated timeout, rejection or cancellation during the gap", async () => {
+  for (const reason of ["timeout","busy","cancel"]) {
+    const sent = [];
+    let cancelled = false;
+    const session = await decoderSession(3,true,async (_, {cv})=>{
+      sent.push(cv);
+      return reason==="cancel" ? {ok:true,value:5} : {ok:false,pomRead:{reason},message:reason};
+    },"invalid",String);
+    await assert.rejects(readCvSeries([1,2,3],session.read,
+      ()=>{ if (cancelled) throw Error("cancel"); },()=>{},{
+        pause:async()=>{cancelled=reason==="cancel";},missed:()=>{},
+      }),new RegExp(reason));
+    assert.deepEqual(sent,reason==="timeout" ? [1,2] : [1]);
+  }
+});
+
+test("PROG skips only isolated exhausted read ACKs after address verification", async () => {
+  const sent = [], missed = [], values = {};
+  const decoder = await decoderSession(3, false, async (action, {cv}) => {
+    assert.equal(action, "readCv");
+    sent.push(cv);
+    if ([17,19,20].includes(cv))
+      return {ok:false, message:"CV"+cv+" ACK", serviceRead:{reason:"missingAck"}};
+    return {ok:true, value:cv===1 ? 3 : 0};
+  }, "invalid", String);
+  await assert.rejects(readCvSeries([17,18,19,20,21], decoder.read, ()=>{},
+    (cv,value)=>{values[cv]=value;}, {pause:async()=>{},missed:cv=>missed.push(cv)}), /CV20 ACK/);
+  assert.deepEqual(sent,[29,1,17,18,19,20]);
+  assert.deepEqual(values,{18:0});
+  assert.deepEqual(missed,[17,19,20]);
+});
+
+test("PROG stops on missing decoder, transport errors or failed address verification", async () => {
+  const ack = {ok:false, message:"CV17 ACK", serviceRead:{reason:"missingAck"}};
+  await assert.rejects(decoderSession(300, false, async (_, {cv}) =>
+    cv === 29 ? {ok:true,value:32} : ack, "invalid", String), /^Error: CV17 ACK$/);
+  for (const failure of [{ok:false,message:"timeout"}, {ok:false,message:"absent",serviceRead:{reason:"noDecoder"}}]) {
+    const sent = [];
+    const decoder = await decoderSession(3,false,async (_, {cv})=>{
+      sent.push(cv);
+      return cv === 17 ? failure : {ok:true,value:cv===1?3:0};
+    },"invalid", String);
+    await assert.rejects(readCvSeries([17,18],decoder.read,()=>{},()=>{},
+      {pause:async()=>{},missed:()=>assert.fail()}),/timeout|absent/);
+    assert.deepEqual(sent,[29,1,17]);
+  }
+});
+
 test("shared bit controls and DEC/HEX/BIN agree for every byte", () => {
   const source = readFileSync(new URL("../src/components/programming/CvByteEditor.tsx", import.meta.url), "utf8");
   const {outputText} = ts.transpileModule(source.replace('import "./CvByteEditor.css";', ""), {fileName:"CvByteEditor.tsx", compilerOptions:{

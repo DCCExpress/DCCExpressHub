@@ -232,6 +232,7 @@ export default function MovementRouteVectorPreview({
           ...page.routeRef.viaBlockIds,
           page.routeRef.toBlockId,
           page.routeRef.direction,
+          page.routeRef.variantId,
         ].join(
           ":"
         )

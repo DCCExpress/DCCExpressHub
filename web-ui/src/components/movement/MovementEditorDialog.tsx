@@ -6,7 +6,6 @@ import {
 } from "react";
 
 import {
-  ActionIcon,
   Button,
   Divider,
   Group,
@@ -17,21 +16,17 @@ import {
   Switch,
   Text,
   TextInput,
-  Tooltip,
 } from "@mantine/core";
 
 import {
   showNotification,
 } from "@mantine/notifications";
 
-import i18next from "i18next";
-
 import {
   IconCode,
   IconDeviceFloppy,
   IconListCheck,
   IconPlus,
-  IconQuestionMark,
   IconRefresh,
   IconTrash,
 } from "@tabler/icons-react";
@@ -61,13 +56,13 @@ import {
   getMovementEngineState,
 } from "../../services/movementEngine";
 
-import AppModal from "../common/AppModal";
-
 import MovementExecutionScriptDialog from "./MovementExecutionScriptDialog";
 import MovementRouteEditor from "./MovementRouteEditor";
 import MovementRouteSelectDialog from "./MovementRouteSelectDialog";
 import MovementRouteVectorPreview from "./MovementRouteVectorPreview";
 import MovementSidebarCard from "./MovementSidebarCard";
+import { useRouteStartCheck, useRouteTable } from "@/components/routes/RouteIssue";
+import { routeBlockNames, routeIssue } from "@/components/routes/routeValidation";
 import {
   useMovementTranslation,
 } from "./movementI18n";
@@ -96,29 +91,9 @@ export default function MovementEditorDialog({
   const mt =
     useMovementTranslation();
 
-  const helpLanguage =
-    (
-      i18next.resolvedLanguage ??
-      i18next.language ??
-      "en"
-    )
-      .split("-")[0]
-      ?.toLowerCase() ===
-      "hu"
-      ? "hu"
-      : (
-          i18next.resolvedLanguage ??
-          i18next.language ??
-          "en"
-        )
-            .split("-")[0]
-            ?.toLowerCase() ===
-          "de"
-        ? "de"
-        : "en";
-
-  const helpUrl =
-    `/help/movement.${helpLanguage}.html`;
+  const routeTable = useRouteTable(layout, opened);
+  const blockName = routeBlockNames(layout);
+  const checkStart = useRouteStartCheck(layout);
 
   const [
     document,
@@ -172,14 +147,6 @@ export default function MovementEditorDialog({
     );
 
   const [
-    helpOpened,
-    setHelpOpened,
-  ] =
-    useState(
-      false
-    );
-
-  const [
     selectedRouteVectorKey,
     setSelectedRouteVectorKey,
   ] =
@@ -203,6 +170,7 @@ export default function MovementEditorDialog({
           ...activePage.routeRef.viaBlockIds,
           activePage.routeRef.toBlockId,
           activePage.routeRef.direction,
+          activePage.routeRef.variantId,
         ].join(
           ":"
         )
@@ -510,53 +478,7 @@ export default function MovementEditorDialog({
     };
 
   return (
-    <>
-      <AppModal
-        opened={
-          helpOpened
-        }
-        onClose={
-          () =>
-            setHelpOpened(
-              false
-            )
-        }
-        title={mt("movementGeneralHelpTitle")}
-        size="xl"
-        centered
-        draggable
-        zIndex={4200}
-        styles={{
-          content: {
-            height:
-              "min(820px, 90vh)",
-            overflow:
-              "hidden",
-          },
-          body: {
-            height:
-              "calc(100% - 48px)",
-            padding:
-              0,
-            overflow:
-              "hidden",
-          },
-        }}
-      >
-        {
-          helpOpened && (
-            <iframe
-              title={mt("movementGeneralHelpTitle")}
-              src={
-                helpUrl
-              }
-              className="movement-help-frame"
-            />
-          )
-        }
-      </AppModal>
-
-      <Modal
+    <Modal
       opened={
         opened
       }
@@ -573,41 +495,6 @@ export default function MovementEditorDialog({
         false
       }
     >
-      {
-        !helpOpened && (
-          <div
-            className="movement-editor-header-help"
-          >
-        <Tooltip
-          label={mt("movementGeneralHelpButton")}
-        >
-          <ActionIcon
-            size="sm"
-            variant="subtle"
-            color="gray"
-            styles={{
-              root: {
-                color:
-                  "white",
-              },
-            }}
-            aria-label={mt("movementGeneralHelpButton")}
-            onClick={
-              () =>
-                setHelpOpened(
-                  true
-                )
-            }
-          >
-            <IconQuestionMark
-              size={16}
-            />
-          </ActionIcon>
-        </Tooltip>
-          </div>
-        )
-      }
-
       <div
         className="movement-editor-shell"
       >
@@ -648,6 +535,8 @@ export default function MovementEditorDialog({
                 document.pages.map(
                   page => (
                     <MovementSidebarCard
+                      layout={layout}
+                      issue={routeIssue(page.routeRef, routeTable, blockName, checkStart)}
                       key={
                         page.id
                       }
@@ -1032,6 +921,5 @@ export default function MovementEditorDialog({
         </section>
       </div>
     </Modal>
-    </>
   );
 }

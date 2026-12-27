@@ -123,7 +123,7 @@ public sealed class MovementPlanBuilder
                checkpoints.Count;
     }
 
-    static MovementRouteRefModel RouteRefFromRoute(
+    internal static MovementRouteRefModel RouteRefFromRoute(
         JsonElement route)
     {
         var blockIds =
@@ -167,7 +167,7 @@ public sealed class MovementPlanBuilder
         };
     }
 
-    static JsonElement SelectRoute(
+    internal static JsonElement SelectRoute(
         MovementPageModel page,
         JsonElement routeTable)
     {
@@ -233,8 +233,9 @@ public sealed class MovementPlanBuilder
     }
 
     static Dictionary<int, int> TrackAddressMap(
-        JsonElement root)
+        JsonElement root, out Dictionary<int, int[]> turnoutOutputs)
     {
+        turnoutOutputs = new();
         var result =
             new Dictionary<int, int>();
 
@@ -253,18 +254,18 @@ public sealed class MovementPlanBuilder
                 var type =
                     Str(element, "type");
 
-                if (!type.StartsWith(
-                        "track",
-                        StringComparison.Ordinal) ||
-                    type is
-                        "tracksignal" or
-                        "tracksignal2")
+                if (!LayoutRuntime.HasDetectorInput(type))
                     continue;
 
                 var id =
                     Int(element, "id");
                 var address =
                     Int(element, "address");
+
+                if (LayoutRuntime.TurnoutType(type) && ValidId(id))
+                    turnoutOutputs[id] = type is "trackturnoutdouble" or "trackturnouttreeway"
+                        ? [Int(element, "turnout1Address"), Int(element, "turnout2Address")]
+                        : [Int(element, "turnoutAddress")];
 
                 if (ValidId(id) &&
                     ValidId(address))
@@ -751,8 +752,13 @@ public sealed class MovementPlanBuilder
             });
     }
 
-    public MovementPlanModel Build(
-        MovementPageModel page)
+    public MovementPlanModel Build(MovementPageModel page)
+    {
+        using var snapshot = LoadPlanSnapshot();
+        return Build(page, snapshot.RootElement);
+    }
+
+    internal JsonDocument LoadPlanSnapshot()
     {
         var path =
             Path.Combine(
@@ -765,13 +771,11 @@ public sealed class MovementPlanBuilder
             throw new InvalidOperationException(
                 "movement_layout_not_found");
 
-        using var document =
-            JsonDocument.Parse(
-                File.ReadAllText(path));
+        return JsonDocument.Parse(File.ReadAllText(path));
+    }
 
-        var root =
-            document.RootElement;
-
+    internal MovementPlanModel Build(MovementPageModel page, JsonElement root)
+    {
         if (!root.TryGetProperty("routeTopology", out var topology) ||
             topology.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException(
@@ -816,7 +820,8 @@ public sealed class MovementPlanBuilder
                 "movement_route_direction_mismatch");
 
         var trackAddresses =
-            TrackAddressMap(root);
+            TrackAddressMap(root, out var turnoutOutputs);
+        var detectorAddresses = trackAddresses.Values.ToHashSet();
 
         var blockSensors =
             BlockSensorMap(root);
@@ -882,6 +887,11 @@ public sealed class MovementPlanBuilder
             string name,
             int nodeIndex)
         {
+            // Validate every planned leg before a sequence can start, even
+            // when the first move is only an approach to its starting block.
+            if (!blockSensors.TryGetValue(id, out var sensor) || !detectorAddresses.Contains(sensor))
+                throw new InvalidOperationException($"movement_block_sensor_missing #{id}");
+
             var resource =
                 new MovementPlanResourceModel
                 {
@@ -895,12 +905,7 @@ public sealed class MovementPlanBuilder
                         name,
                     BlockId =
                         id,
-                    SensorAddress =
-                        blockSensors.TryGetValue(
-                            id,
-                            out var sensor)
-                            ? sensor
-                            : null,
+                    SensorAddress = sensor,
                     NodeIndex =
                         nodeIndex
                 };
@@ -1209,6 +1214,14 @@ public sealed class MovementPlanBuilder
                     throw new InvalidOperationException(
                         "movement_route_turnout_state_missing");
 
+                // A cached graph can still contain the old motor commands
+                // after a layout edit. The detector address is never a motor.
+                if (ValidId(elementId) &&
+                    (!turnoutOutputs.TryGetValue(elementId, out var outputs) ||
+                     outputs.Any(a => a <= 0) ||
+                     turnoutStates.Any(state => !outputs.Contains((int)state.Address))))
+                    throw new InvalidOperationException($"movement_route_turnout_state_missing #{elementId}");
+
                 var fallbackAddress =
                     turnoutStates
                         .FirstOrDefault()?
@@ -1397,6 +1410,13 @@ public sealed class MovementPlanBuilder
                             "arrived")
                 });
         }
+
+        // Stops and station platform choices must match the actual path,
+        // including repeated visits and pass-through stations.
+        if ((page.StationViaWaits != null || page.StationViaPlatforms.Length > 0) &&
+            !blocks.Skip(1).SkipLast(1).Select(b => b.BlockId).SequenceEqual(
+                page.RouteRef!.ViaBlockIds.Select(id => (int?)id)))
+            throw new InvalidOperationException("station_shuttle_changed");
 
         return new MovementPlanModel
         {

@@ -1,7 +1,7 @@
 import { Badge, Group, Text } from "@mantine/core";
 import { IconRepeat } from "@tabler/icons-react";
 import { useMovementTranslation } from "@/components/movement/movementI18n";
-import type { SequentialMovementDefinition } from "@/domain/movement";
+import { sequenceCheckpoints, type SequentialMovementDefinition } from "@/domain/movement";
 import type { SequentialMovementStatePayload } from "@/domain/wsTypes";
 import { sequencePaths } from "./sequenceRouteRows";
 
@@ -28,13 +28,14 @@ export default function SequencePathBadges({ sequence, blockName, runtime, curre
       {current !== null && current > 0 &&
         <Badge variant="light" size="xs">{current} / {paths.length}</Badge>}
     </Group>
-    {sequence.steps.map((step, index) => {
+    {sequenceCheckpoints(sequence).map((step, index) => {
       const active = current === index;
       const past = current === null ? index <= completed && completed > 0 : index < current;
       const final = index === paths.length;
-      const wait = step.waitMode === "fixed" ? `${step.waitSeconds} s`
+      const wait = final && sequence.shuttle ? mt("sequenceStop")
+        : step.waitMode === "fixed" ? `${step.waitSeconds} s`
         : step.waitMode === "random" ? `${step.minSeconds}–${step.maxSeconds} s`
-        : mt(index === 0 ? "sequenceNow" : final ? "sequenceStop" : "sequencePass");
+        : mt(index === 0 ? "sequenceNow" : final || index === sequence.steps.length - 1 ? "sequenceStop" : "sequencePass");
       return <Group key={index} gap={7} wrap="wrap" aria-current={active ? "step" : undefined}
         style={{ opacity: past ? 0.62 : 1 }}>
         <Badge size="sm" radius="sm" autoContrast
@@ -46,7 +47,7 @@ export default function SequencePathBadges({ sequence, blockName, runtime, curre
             : paths[index - 1]!.map(blockName).join(" → ")}
         </Badge>
         <Text size="xs" c="dimmed">{wait}</Text>
-        {final && sequence.repeat && <Group gap={4} c="teal">
+        {final && sequence.repeat && !runtime?.finishAfterCycle && <Group gap={4} c="teal">
           <IconRepeat size={14}/><Text size="xs">{mt("sequenceRestart")}</Text>
         </Group>}
       </Group>;

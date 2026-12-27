@@ -4,6 +4,9 @@ import {
   Stack, Table, Text, TextInput, Title,
 } from "@mantine/core";
 import { wsApi } from "../../services/wsApi";
+import { identifyDecoder, identificationCvs } from "../../domain/decoderIdentity";
+import { DecoderInfo, decoderCvHelp } from "./DecoderInfo";
+import { useTranslation } from "react-i18next";
 
 type CvInfo = {
   name: string;
@@ -89,6 +92,7 @@ function CvCurve({ values }: { values: Record<number, Result> }) {
 }
 
 export default function DecoderProfileTab({ disconnected }: { disconnected: boolean }) {
+  const { t } = useTranslation();
   const [help, setHelp] = useState<Help>({ cvs: {} });
   const [results, setResults] = useState<Record<number, Result>>({});
   const [busy, setBusy] = useState(false);
@@ -166,9 +170,10 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
         const cv = cvs[i]!;
         setActiveCv(cv);
         let item: Result = { error: "CV read did not complete." };
-        // Retry only a genuine decoder-ACK failure. A profile scan is a
-        // sequence of service-track transactions, unlike a manual CV read.
-        // Never retry transport disconnects, timeouts or other errors here.
+        // Native LocoNet already retried inside the programming gate. Only
+        // use the legacy retry path for stations without structured diagnostics.
+        let managedFailure = false;
+        let noDecoder = false;
         for (let attempt = 1; attempt <= 2; attempt++) {
           if (cancel.current) break;
           try {
@@ -176,6 +181,8 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
               `cv-profile-${cv}-${Date.now()}-${i}-${attempt}`,
               "readCv", { cv }, 30000
             );
+            managedFailure = !!response.serviceRead;
+            noDecoder = response.serviceRead?.reason === "noDecoder";
             item = response.ok && typeof response.value === "number" &&
               Number.isInteger(response.value) && response.value >= 0 &&
               response.value <= 255
@@ -187,24 +194,22 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
           } catch (e) {
             item = { error: e instanceof Error ? e.message : String(e) };
           }
-          if (!item.error || !/NO DECODER|No decoder detected/i.test(item.error) || attempt === 2)
-            break;
+          if (managedFailure) break;
+          noDecoder = !!item.error && /NO DECODER|No decoder detected/i.test(item.error);
+          if (!noDecoder || attempt === 2) break;
           // Let the programmer and decoder recover before one read-only retry.
           await new Promise<void>(resolve => setTimeout(resolve, 1500));
         }
         setResults(prev => ({ ...prev, [cv]: item }));
         setProgress({ done: i + 1, total: cvs.length });
-        if (item.error && /NO DECODER|No decoder detected/i.test(item.error))
+        if (noDecoder && !managedFailure)
           failedAckCvs.push(cv);
-        if (item.error && /NO DECODER|No decoder detected/i.test(item.error))
+        if (noDecoder)
           consecutiveNoDecoder += 1;
         else
           consecutiveNoDecoder = 0;
         if (consecutiveNoDecoder >= 5) {
-          setError(
-            "Profile read stopped: the command station reported NO DECODER on five consecutive CVs (including retries). " +
-            "Check the PROG TRACK contact and try reading a single CV before starting a full scan."
-          );
+          setError(t("locoEditor.cvProgProfileStopped") + " " + t("locoEditor.cvProgContact"));
           break;
         }
       }
@@ -251,6 +256,9 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
         ? ((results[17].value! & 0x3f) << 8) | results[18].value!
         : null)
       : results[1]?.value ?? null;
+  const decoder = identifyDecoder(Object.fromEntries(successful.map(({cv,result}) => [cv,result.value])));
+  const definition = (cv: number): CvInfo | undefined =>
+    decoderCvHelp(cv, decoder) ?? cvInfo(cv, help.cvs);
   const identifier = {
     manufacturerId: results[8]?.value ?? null,
     decoderVersion: results[7]?.value ?? null,
@@ -299,14 +307,14 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
     const safeName = fileName.trim().replace(/[\\/:*?"<>|]/g, "_");
     if (!safeName) { setError("Enter an export filename."); return; }
     const data: ExportRow[] = successful.map(({cv,result}) => ({
-      cv, value: result.value!, name: meaning(cv, cvInfo(cv, help.cvs)),
-      description: cvInfo(cv, help.cvs)?.description ?? "",
+      cv, value: result.value!, name: meaning(cv, definition(cv)),
+      description: definition(cv)?.description ?? "",
     }));
     const json = JSON.stringify({
       schemaVersion: 1, type: "dcc-decoder-cv-profile", exportedAt: new Date().toISOString(),
       readMode: "service-programming-track", requested: rows.length,
       cvRange: { min: rows[0]?.cv ?? 1, max: rows[rows.length-1]?.cv ?? MAX_CV },
-      identity: identifier, address: Number(locoAddress),
+      identity: { ...identifier, manufacturer:decoder.manufacturer, model:decoder.model, firmware:decoder.firmware }, address: Number(locoAddress),
       values: data, failed: rows.filter(row => row.result.error)
         .map(row => ({ cv: row.cv, error: row.result.error })),
     }, null, 2);
@@ -322,6 +330,7 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
   };
   return <Stack gap="md">
     <Alert color="orange">
+      <Text size="sm" fw={600}>{t("locoEditor.cvProgContact")}</Text>
       Service-mode read only: use an isolated PROG track with one decoder.
       A complete CV1–1024 scan can take a long time, and unsupported CVs may fail.
       Reading does not modify decoder settings. Names in this table follow the approved NMRA multifunction-decoder specification; manufacturer-specific meanings require a matching decoder definition (as in JMRI DecoderPro).
@@ -330,6 +339,7 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
       <Stack gap="sm">
         <Title order={4}>Decoder Profile · CV scan</Title>
         <Group>
+          <Button variant="light" title={t("decoder.identifyHelp")} disabled={busy || disconnected} onClick={() => void read(identificationCvs)}>{t("decoder.identify")}</Button>
           <Button disabled={busy || disconnected} onClick={() => void read(COMMON_SCAN_CVS)}>Read common CVs</Button>
           <Button disabled={busy || disconnected} variant="light"
             onClick={() => void read(Array.from({ length: 256 }, (_,i) => i+1))}>CV1–256</Button>
@@ -385,7 +395,8 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
     <Card withBorder>
       <Stack gap="sm">
         <Title order={5}>Decoder identification and Hub storage</Title>
-        <Text size="sm">Decoder manufacturer CV8: {identifier.manufacturerId ?? "not read"} · version CV7: {identifier.decoderVersion ?? "not read"} · user IDs CV105/106: {identifier.userId1 ?? "?"}/{identifier.userId2 ?? "?"}</Text>
+        <DecoderInfo decoder={decoder}/>
+        <Text size="sm">CV105/106 · {identifier.userId1 ?? "?"}/{identifier.userId2 ?? "?"}</Text>
         <Group>
           <Button variant="light" disabled={busy || disconnected}
             onClick={() => void readAddress()}>Read decoder address</Button>
@@ -424,7 +435,7 @@ export default function DecoderProfileTab({ disconnected }: { disconnected: bool
           </Table.Tr></Table.Thead>
           <Table.Tbody>
             {rows.map(({cv,result}) => {
-              const info = cvInfo(cv, help.cvs);
+              const info = definition(cv);
               const value = result.value;
               const format = value !== undefined ? numberFormat(value) : null;
               return <Table.Tr key={cv}>

@@ -13,10 +13,10 @@ public sealed class PrecisionBrakingRuntime
     public sealed record TrialRequest(string LocoId, int LocoAddress,
         MovementRouteRefModel RouteRef, int SpeedStep,
         double TargetDistanceMm, bool IsolatedTestTrackConfirmed, int ReturnSpeedStep = 20,
-        double? TargetFrontClearanceMm = null, double SensorDistanceMm = 0,
-        bool UseSpeedCalibration = false);
+        double? TargetFrontClearanceMm = null, double SensorDistanceMm = 0);
     // Positive distance from the entry boundary to the leading end in either direction.
-    public sealed record TrialMeasurement(double ActualDistanceMm, bool Approve = false);
+    public sealed record TrialMeasurement(double ActualDistanceMm, bool Approve = false,
+        bool ConfirmPosition = false);
     public sealed record TrialState(string Status, string? Error,
         string? LocoId, int? LocoAddress, int? SensorAddress,
         string? Direction, int? SpeedStep, double? SpeedMmPerSecond,
@@ -53,7 +53,6 @@ public sealed class PrecisionBrakingRuntime
     long? _startOffTicks;
     double _sensorDistanceMm;
     List<PrecisionBrakingProfile.Trial> _trials = new();
-    PrecisionBrakingProfile.CalibratedSpeeds? _calibratedSpeeds;
     string? _holdReason;
 
     public PrecisionBrakingRuntime(ICommandCenter commandCenter,
@@ -266,6 +265,8 @@ public sealed class PrecisionBrakingRuntime
             return (false, "isolated_test_track_confirmation_required");
         if (_layout.ReedDetectionMode)
             return (false, "braking_requires_occupancy");
+        if (!double.IsFinite(request.SensorDistanceMm) || request.SensorDistanceMm <= 0)
+            return (false, "braking_sensor_distance_required");
         if (string.IsNullOrWhiteSpace(request.LocoId) ||
             request.LocoAddress is < 1 or > 9999 ||
             request.RouteRef is null ||
@@ -336,20 +337,10 @@ public sealed class PrecisionBrakingRuntime
             if (position < 0)
                 return (false, "braking_locomotive_outside_selected_route");
 
-            // For a middle block (B), continue toward the selected route's
-            // destination. At C, reverse the complete route toward A.
-            MovementRouteRefModel actualRoute;
-            if (position == pathBlocks.Length - 1)
-                actualRoute = Reverse(request.RouteRef);
-            else
-                actualRoute = new MovementRouteRefModel
-                {
-                    FromBlockId = pathBlocks[position],
-                    ToBlockId = request.RouteRef.ToBlockId,
-                    Direction = request.RouteRef.Direction,
-                    ViaBlockIds = pathBlocks.Skip(position + 1)
-                        .Take(pathBlocks.Length - position - 2).ToArray()
-                };
+            // Timing needs the exact endpoints of the measured distance.
+            if (position != 0 && position != pathBlocks.Length - 1)
+                return (false, "braking_start_at_endpoint");
+            var actualRoute = position == 0 ? request.RouteRef : Reverse(request.RouteRef);
             var destinationLength = ReadBlockLengthMm(actualRoute.ToBlockId, out var destinationName);
             if (request.TargetFrontClearanceMm.HasValue)
             {
@@ -453,25 +444,6 @@ public sealed class PrecisionBrakingRuntime
             if (startBlock.SensorAddress == 0 || startBlock.SensorAddress == referenceSensor ||
                 !_layout.TryGetSensorState(startBlock.SensorAddress, out var startOn) || !startOn)
                 return (false, "braking_start_sensor_not_occupied");
-            PrecisionBrakingProfile.CalibratedSpeeds? speeds = null;
-            if (request.UseSpeedCalibration)
-            {
-                if (loco["calibration"] is not JsonObject calibration ||
-                    calibration["routeRef"] is not JsonObject route ||
-                    calibration["results"] is not JsonArray results)
-                    return (false, "braking_speed_calibration_missing");
-                try
-                {
-                    speeds = PrecisionBrakingProfile.ReadSpeeds(route["direction"]?.ToString(),
-                        results.Deserialize<CalibrationResultRow[]>(JsonSerializerOptions.Web) ?? [],
-                        request.SpeedStep);
-                }
-                catch (JsonException) { return (false, "braking_speed_calibration_invalid"); }
-                if (speeds is null) return (false, "braking_speed_calibration_missing");
-            }
-            else if (!double.IsFinite(request.SensorDistanceMm) || request.SensorDistanceMm <= 0)
-                return (false, "braking_sensor_distance_required");
-
             var turnoutStates = new Dictionary<ushort, bool>();
             foreach (var turnout in plan.Legs.SelectMany(leg => leg.TurnoutStates))
             {
@@ -520,12 +492,11 @@ public sealed class PrecisionBrakingRuntime
             {
                 preparingToken.ThrowIfCancellationRequested();
                 _referenceSensor = referenceSensor;
-                _currentSpeedMmS = speeds?.For(actualRoute.Direction) ?? 0;
+                _currentSpeedMmS = 0;
                 _sensorDistanceMm = request.SensorDistanceMm;
                 _startSensor = startBlock.SensorAddress;
                 _startOffTicks = null;
                 _trials = learned;
-                _calibratedSpeeds = speeds;
                 _holdReason = null;
                 _actual = null;
                 _commandedRampSeconds = 0;
@@ -598,17 +569,13 @@ public sealed class PrecisionBrakingRuntime
                 return;
             if (!active)
             {
-                if (_calibratedSpeeds is null && _startSensor == address)
+                if (_startSensor == address)
                     _startOffTicks ??= ticks;
                 return;
             }
             if (_referenceSensor != address) return;
-            if (_calibratedSpeeds is null && _startOffTicks.HasValue)
-            {
-                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_startOffTicks.Value, ticks).TotalSeconds;
-                if (elapsed > 0.05 && elapsed < 600)
-                    _currentSpeedMmS = _sensorDistanceMm / elapsed;
-            }
+            _currentSpeedMmS = PrecisionBrakingProfile.TrialSpeed(_sensorDistanceMm,
+                _startOffTicks is long off ? System.Diagnostics.Stopwatch.GetElapsedTime(off, ticks).TotalSeconds : null);
             _status = "braking";
             trial = _active;
             token = _cts.Token;
@@ -626,14 +593,14 @@ public sealed class PrecisionBrakingRuntime
                 token.ThrowIfCancellationRequested();
                 var hold = PrecisionBrakingProfile.PlanHold(_trials, trial.SpeedStep,
                     trial.RouteRef.Direction, _currentSpeedMmS, trial.TargetDistanceMm,
-                    _targetBlockLengthMm, trial.TargetFrontClearanceMm ?? 0);
+                    _targetBlockLengthMm, trial.TargetFrontClearanceMm ?? 0, supervised: true);
                 seconds = hold.Seconds;
                 _holdReason = hold.Reason;
                 _commandedRampSeconds = seconds;
             }
             _log.LogInformation(
-                "Precision braking loco {Loco}: DCC {Step}, target {Target}mm, hold {Seconds:F3}s before zero",
-                trial.LocoAddress, trial.SpeedStep, trial.TargetDistanceMm, seconds);
+                "Precision braking loco {Loco}: DCC {Step}, target {Target}mm, hold {Seconds:F3}s before zero ({Reason})",
+                trial.LocoAddress, trial.SpeedStep, trial.TargetDistanceMm, seconds, _holdReason);
             // Count from the actual ON event, including worker dispatch and logging.
             var remaining = seconds - System.Diagnostics.Stopwatch.GetElapsedTime(sensorTicks).TotalSeconds;
             if (remaining > 0)
@@ -665,24 +632,30 @@ public sealed class PrecisionBrakingRuntime
         if (!double.IsFinite(measurement.ActualDistanceMm) ||
             measurement.ActualDistanceMm is <= 0 or > 20000)
             return (false, "invalid_measured_distance");
-        TrialRequest trial;
-        double speed;
+        PrecisionBrakingProfile.Trial row;
         lock (_sync)
         {
             if (_status != "measure" || _active is null)
                 return (false, "braking_trial_not_ready_for_measurement");
-            trial = _active;
-            speed = _currentSpeedMmS;
+            var trial = _active;
+            var speed = _currentSpeedMmS;
             if (!double.IsFinite(speed) || speed <= 0)
                 return (false, "braking_sensor_timing_missing_or_invalid");
+            var sample = new PrecisionBrakingProfile.Trial(trial.SpeedStep,
+                trial.RouteRef.Direction, speed, trial.TargetDistanceMm,
+                measurement.ActualDistanceMm, DateTimeOffset.UtcNow, _commandedRampSeconds);
+            var assessed = PrecisionBrakingProfile.AssessMeasurement(_trials, sample);
+            if (assessed is null)
+                return (false, "braking_measurement_inconsistent");
+            if (PrecisionBrakingProfile.ImmediateFront(sample) is null && !measurement.ConfirmPosition)
+                return (false, "braking_confirm_position");
+            if (measurement.Approve && PrecisionBrakingProfile.NeedsVerification(_trials.Append(assessed)))
+                return (false, "braking_verification_pending");
+            row = assessed;
             _status = "saving";
         }
         try
         {
-            var row = new PrecisionBrakingProfile.Trial(trial.SpeedStep,
-                trial.RouteRef.Direction, speed, trial.TargetDistanceMm,
-                measurement.ActualDistanceMm, DateTimeOffset.UtcNow,
-                _commandedRampSeconds);
             lock (_sync)
             {
                 if (_status != "saving" || _cts is null || _cts.IsCancellationRequested)
@@ -691,6 +664,10 @@ public sealed class PrecisionBrakingRuntime
                 _actual = measurement.ActualDistanceMm;
                 _status = "recorded";
             }
+            _log.LogInformation(
+                "Precision braking measurement {Direction} DCC {Step}: front {Front} mm, target {Target} mm, approach {Speed:F3} mm/s, hold {Seconds:F3} s, verification pending {Pending}",
+                row.Direction, row.DccStep, row.ActualDistanceMm, row.TargetDistanceMm,
+                row.ApproachMillimetersPerSecond, row.CommandedRampSeconds, row.VerificationPending);
             // Approval includes the just-recorded physical measurement.
             if (measurement.Approve)
                 return await ApproveAsync();
@@ -795,7 +772,7 @@ public sealed class PrecisionBrakingRuntime
                     ? _layout.BlocksForPersistence().FirstOrDefault(b => b.Id == reverseRoute.FromBlockId)?.SensorAddress
                     : null;
                 _startOffTicks = null;
-                _currentSpeedMmS = _calibratedSpeeds?.For(reverseRoute.Direction) ?? 0;
+                _currentSpeedMmS = 0;
                 _commandedRampSeconds = 0;
                 _holdReason = null;
                 _referenceSensor = origin.SensorAddress;
@@ -895,6 +872,8 @@ public sealed class PrecisionBrakingRuntime
         {
             if (_status != "recorded" || _active is null || _trials.Count == 0)
                 return (false, "braking_training_not_ready_for_approval");
+            if (PrecisionBrakingProfile.NeedsVerification(_trials))
+                return (false, "braking_verification_pending");
             trial = _active;
             samples = _trials.ToArray();
             _status = "saving";

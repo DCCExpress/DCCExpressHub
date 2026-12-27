@@ -6,7 +6,9 @@ import { IconAlertTriangle } from "@tabler/icons-react";
 import { publishMovementStartRejection } from "@/services/movementEngine";
 import type { MovementRuntimeStatePayload } from "@/domain/wsTypes";
 import AppModal from "./common/AppModal";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { layoutAddressWarnings } from "@/services/layoutIntegrity";
+import { drawAddressWarnings, warningAt, type WarningMarker } from "./track-canvas/trackCanvasWarnings";
 import { useTranslation } from "react-i18next";
 
 import { IndustryElement } from "../models/editor/elements/IndustryElement";
@@ -23,8 +25,12 @@ import { BlockElement } from "../models/editor/elements/BlockElement";
 import { getTrainTrackingState, subscribeTrainTrackingState } from "../services/trainTrackingRuntime";
 import { loadAutomationMovement } from "../services/automationApi";
 import { loadMovementRouteCandidates, applyMovementRouteCandidate, type MovementRouteCandidate } from "../services/movementRouteCatalog";
+import { currentRouteTable } from "@/services/clientRouteGraphCache";
+import { routeBlockNames, routeIssue, routeStartCheck } from "./routes/routeValidation";
 import { createMovementPage } from "../domain/movement";
 
+import { useLocoTasks } from "../layout/loco-panel/useLocoTasks";
+import { quickRouteBlockReason, quickRouteError } from "../services/locoTaskStatus";
 import { activateDriveToBlockLoco, registerDriveToBlockCanvas, setDriveToBlockSelectionActive } from "../services/driveToBlockSelection";
 import { getTrackCanvasHitElement } from "./track-canvas/trackCanvasRuntimeHitTest";
 import { RouteButtonElement } from "../models/editor/elements/RouteButtonElement";
@@ -96,6 +102,7 @@ import {
 } from "./track-canvas";
 
 export default function TrackCanvas({
+  addressWarnings,
   editMode = false,
   onIndustryClick,
   onTransfer,
@@ -122,9 +129,15 @@ export default function TrackCanvas({
   const industryClickRef = useRef(onIndustryClick);
   industryClickRef.current = onIndustryClick;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const warnings = useMemo(() => addressWarnings ?? layoutAddressWarnings(layout),
+    [addressWarnings, layout, i18n.resolvedLanguage]);
+  const warningMarkers = useRef<WarningMarker[]>([]);
+  const { settings } = useEditorSettings();
+  useLayoutEffect(() => {
+    if (canvasRef.current) canvasRef.current.title = "";
+  }, [warnings, settings.showLayoutWarnings]);
   const { colorScheme } = useMantineColorScheme();
   const commandCenter = useCommandCenter();
-  const { settings } = useEditorSettings();
   // Event listeners are installed once; read current visibility from a ref.
   const visibilityRef = useRef(settings);
   visibilityRef.current = settings;
@@ -172,8 +185,34 @@ export default function TrackCanvas({
     canvasRef.current && (canvasRef.current.style.cursor = "default");
   };
 
+  const taskFor = useLocoTasks();
+  const watchedAddress = blockSelection?.loco.address ?? (locoPickerOpen ? selectedBlock?.locoAddress : 0);
+  const [, refreshSpeed] = useState(0);
+  useEffect(() => {
+    if (!watchedAddress) return;
+    return wsClient.on("locoState", ({ loco }) => {
+      if (loco.address === watchedAddress) refreshSpeed(n => n + 1);
+    });
+  }, [watchedAddress]);
+
+  const quickRouteIssue = (address: number) => {
+    const reason = quickRouteBlockReason(taskFor(address), wsClient.getLatestLocoState(address)?.speed);
+    return reason ? t("ui." + reason) : null;
+  };
+  const blockReason = watchedAddress ? quickRouteIssue(watchedAddress) : null;
+  // Another panel or client can start a task while the destinations are loading.
+  // Once submitted, our own driver events must not cancel the accepted request.
+  useEffect(() => {
+    if (blockReason && blockSelection && blockSelectionRef.current === blockSelection && !blockSelectionBusyRef.current) {
+      exitBlockSelection();
+      publishMovementStartRejection(blockSelection.loco, blockReason);
+    }
+  }, [blockReason, blockSelection]);
+
   const startBlockSelection = async (loco: Loco) => {
     if (editModeRef.current || blockSelectionRef.current) return;
+    const issue = quickRouteIssue(loco.address);
+    if (issue) { publishMovementStartRejection(loco, issue); return; }
     const tracking = getTrainTrackingState();
     const current = tracking.locos.find(item => item.locoAddress === loco.address);
     const sourceId = current?.currentBlockId;
@@ -207,11 +246,13 @@ export default function TrackCanvas({
     try {
       const routes = await loadMovementRouteCandidates(await loadAutomationMovement());
       if (blockSelectionRef.current !== state) return;
-      const next = { ...state, routes: routes.filter(route =>
+      const check = routeStartCheck(layoutRef.current);
+      const paths = routes.filter(route =>
         route.fromBlockId === sourceId && route.toBlockId !== sourceId &&
-        route.locoDirection !== "unknown" && route.blockPath.length >= 2) };
+        route.locoDirection !== "unknown" && route.blockPath.length >= 2);
+      const next = { ...state, routes: paths.filter(route => !check(route)) };
       if (!next.routes.length) {
-        publishMovementStartRejection(loco, "No reachable destination in the route topology.");
+        publishMovementStartRejection(loco, paths.map(check).find(Boolean) ?? "No reachable destination in the route topology.");
         exitBlockSelection();
         return;
       }
@@ -227,6 +268,12 @@ export default function TrackCanvas({
     const state = blockSelectionRef.current;
     if (!state) return false;
     if (blockSelectionBusyRef.current) return true;
+    const issue = quickRouteIssue(state.loco.address);
+    if (issue) {
+      exitBlockSelection();
+      publishMovementStartRejection(state.loco, issue);
+      return true;
+    }
     if (!(hit instanceof BlockElement) || !state.routes.some(route => route.toBlockId === hit.id)) {
       exitBlockSelection();
       return true;
@@ -244,14 +291,23 @@ export default function TrackCanvas({
       exitBlockSelection();
       return true;
     }
-    blockSelectionBusyRef.current = true;
-    const pages = candidates.map(route => {
+    const table = currentRouteTable(layout);
+    const name = routeBlockNames(layout);
+    const candidatePages = candidates.map(route => {
       const page = applyMovementRouteCandidate(createMovementPage(), route);
       page.id = `quick-route-loco-${state.loco.address}`;
       page.name = `Quick route · #${state.loco.address} · ${route.blockPath.map(block => block.name).join(" → ")}`;
       page.expectedLocoAddress = state.loco.address;
       return page;
     });
+    const check = routeStartCheck(layout);
+    const pages = candidatePages.filter(page => !routeIssue(page.routeRef, table, name, check));
+    if (!pages.length) {
+      publishMovementStartRejection(state.loco, routeIssue(candidatePages[0]?.routeRef, table, name, check)!);
+      exitBlockSelection();
+      return true;
+    }
+    blockSelectionBusyRef.current = true;
     // Drive to Block takes its initial speed from this locomotive's settings.
     // Older locomotive entries default to step 20.
     const preferredSpeed = state.loco.cruisingSpeed ?? 20;
@@ -264,7 +320,7 @@ export default function TrackCanvas({
       { requestId, action: "startAuto", taskId, candidates: pages },
       "trainDriverResponse", response => response.requestId === requestId, 10000
     ).then(response => {
-      if (!response.ok) throw new Error(response.error || "Train Driver rejected the task");
+      if (!response.ok) throw new Error(quickRouteError(response.error || "Train Driver rejected the task", t));
       activateDriveToBlockLoco(state.loco.id);
 
       exitBlockSelection();
@@ -1019,6 +1075,10 @@ export default function TrackCanvas({
       }
       ctx.restore();
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    warningMarkers.current = settings.showLayoutWarnings
+      ? drawAddressWarnings(ctx, warnings, viewRef.current, layout.gridSize)
+      : [];
     ctx.restore();
   };
 
@@ -1038,6 +1098,7 @@ export default function TrackCanvas({
     mouseGrid,
     hoverGrid,
     invalidateCounter,
+    warnings,
     selectedElement,
     settings,
     turnoutSelectionMode,
@@ -1155,6 +1216,8 @@ export default function TrackCanvas({
     };
 
     const handleMouseMove = (ev: MouseEvent) => {
+      const title = warningAt(warningMarkers.current, ev.offsetX, ev.offsetY);
+      if (canvas.title !== title) canvas.title = title;
       handleTrackCanvasMouseMove(ev, {
         showBuildings: visibilityRef.current.showBuildings,
         showEconomyCards: visibilityRef.current.showEconomyCards,
@@ -1230,6 +1293,7 @@ export default function TrackCanvas({
     };
 
     const handleMouseLeave = () => {
+      canvas.title = "";
       if (pressedClickableRef.current) {
         handleClickableUp(pressedClickableRef.current, new MouseEvent("mouseup"));
       }
@@ -1819,6 +1883,7 @@ export default function TrackCanvas({
         popupX={blockPopupPoint.x}
         popupY={blockPopupPoint.y}
         onClose={() => setLocoPickerOpen(false)}
+        routeBlockedReason={blockReason}
         onBeginBlockSelection={startBlockSelection}
         blockSelectionActive={blockSelection !== null}
       />

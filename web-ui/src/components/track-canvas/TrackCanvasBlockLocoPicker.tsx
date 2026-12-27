@@ -23,6 +23,7 @@ export type TrackCanvasBlockLocoPickerProps = {
   selectedBlock: BlockElement | null;
   onTransfer?: ((blockId: number, address: number) => void) | undefined;
   onClose: () => void;
+  routeBlockedReason: string | null;
   onBeginBlockSelection?: (loco: Loco) => void;
   blockSelectionActive?: boolean;
   popupX?: number;
@@ -45,6 +46,7 @@ export function TrackCanvasBlockLocoPicker({
   selectedBlock,
   onClose,
   onTransfer,
+  routeBlockedReason,
   onBeginBlockSelection,
   blockSelectionActive = false,
   popupX = 0,
@@ -131,8 +133,8 @@ export function TrackCanvasBlockLocoPicker({
           {([
             { key: "remove", label: "Remove locomotive", disabled: !canRemoveLoco, icon: <IconTrash size={28} />, action: removeBlockLoco },
             { key: "select", label: "Select locomotive", disabled: false, icon: <IconTrain size={28} />, action: () => setPickerOpen(true) },
-            { key: "route", label: "Drive to Block", disabled: !routeLoco || !onBeginBlockSelection, icon: <IconRoute size={28} />,
-              action: () => { if (routeLoco && onBeginBlockSelection) { onBeginBlockSelection(routeLoco); onClose(); } } },
+            { key: "route", label: routeBlockedReason ?? i18next.t("ui.quickRouteDrive"), disabled: !routeLoco || !onBeginBlockSelection || !!routeBlockedReason, icon: <IconRoute size={28} />,
+              action: () => { if (!routeBlockedReason && routeLoco && onBeginBlockSelection) { onBeginBlockSelection(routeLoco); onClose(); } } },
             ...(onTransfer ? [{ key: "cargo", label: cityText("transfer"), disabled: !selectedBlock || selectedBlock.locoAddress <= 0,
               icon: <IconPackage size={28} />, action: () => {
                 if (!selectedBlock || selectedBlock.locoAddress <= 0 || !onTransfer) return;
@@ -141,6 +143,7 @@ export function TrackCanvasBlockLocoPicker({
               } }] : []),
           ] as const).map(button => (
             <Tooltip key={button.key} label={button.label}>
+              <Box style={{ display: "flex" }}>
               <Box component="button" type="button" className="signal-aspect-button"
                 aria-label={button.label} disabled={button.disabled}
                 onPointerDown={event => event.stopPropagation()}
@@ -150,8 +153,9 @@ export function TrackCanvasBlockLocoPicker({
                   display: "grid", placeItems: "center", color: "var(--mantine-color-text)",
                   background: colorScheme === "dark" ? "var(--mantine-color-dark-7)" : "var(--mantine-color-gray-4)",
                   cursor: button.disabled ? "not-allowed" : "pointer",
-                  opacity: button.disabled ? 0.35 : 1, touchAction: "manipulation" }}>
+                  opacity: button.disabled ? 0.35 : 1, pointerEvents: button.disabled ? "none" : "auto", touchAction: "manipulation" }}>
                 {button.icon}
+              </Box>
               </Box>
             </Tooltip>
           ))}

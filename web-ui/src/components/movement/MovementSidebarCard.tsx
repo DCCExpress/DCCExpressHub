@@ -22,7 +22,12 @@ import MovementRuntimeControls, {
   useMovementRuntimeState,
 } from "./MovementRuntimeControls";
 
+import type { LayoutView } from "@/models/editor/core/LayoutView";
+import { RouteIssue } from "@/components/routes/RouteIssue";
+
 type Props = {
+  layout: LayoutView;
+  issue: string | undefined;
   page:
     MovementPage;
   catalog:
@@ -69,6 +74,8 @@ function routeLabel(
 }
 
 export default function MovementSidebarCard({
+  layout,
+  issue,
   page,
   catalog,
   active,
@@ -155,18 +162,20 @@ export default function MovementSidebarCard({
             )
           }
         </Text>
+        <RouteIssue message={issue} />
       </UnstyledButton>
 
       <div
         className="movement-page-list-runtime"
       >
         <MovementRuntimeControls
+          layout={layout}
           page={
             page
           }
           compact
           routeResolved={
-            routeResolved
+            routeResolved && !issue
           }
           showStatus
         />

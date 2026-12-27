@@ -45,6 +45,13 @@ internal static class ArrivalTests
         await Scenario(true, true, true, true, true, "doubleFlip");
         await Scenario(true, true, true, false, false, "before");
         await Scenario(false, true, false, false, false, "resume");
+        await Scenario(false, true, false, false, false, "throttle");
+        await Scenario(true, true, false, false, false, "precisionThrottle");
+        await Scenario(false, true, false, false, false, "abort");
+        await Scenario(true, true, false, false, false, "precisionAbort");
+        foreach (var action in new[] { "prepareStop", "prepareAbort", "prepareStopAll", "prepareAbortAll" })
+            await Scenario(false, true, false, false, false, action);
+        Console.WriteLine("Stop and Abort cancel automatic and semi-automatic runs, including precision braking: PASS");
         Console.WriteLine("Movement arrival, orientation, STOP, Resume and persistence: 71 scenarios PASS");
         await Scenario(false, true, false, false, false, "entry");
         Console.WriteLine("Block enter before multi-sensor arrived: PASS");
@@ -65,7 +72,7 @@ internal static class ArrivalTests
         var direction = forward ? "forward" : "reverse";
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
         var doubleFlip = stop == "doubleFlip";
-        var precision = stop is "precision" or "lostSensor";
+        var precision = stop is "precision" or "lostSensor" or "precisionThrottle" or "precisionAbort";
         var complete = stop is "" or "resume" or "entry" || doubleFlip || precision;
         var count = via ? 3 : 2;
         var nodes = new[] { "A", "B", "C" }.Take(count).ToArray();
@@ -230,13 +237,18 @@ internal static class ArrivalTests
         {
             if (e.Event == stop && stop is "arrived" or "afterLeave") Stop();
         };
-        var driver = new TrainDriverRuntime(movement);
+        var sequences = new SequentialMovementRuntime(movement, layout, state, env, NullLogger<SequentialMovementRuntime>.Instance);
+        var driver = new TrainDriverRuntime(movement, sequences);
+        var abort = stop is "abort" or "precisionAbort";
+        var throttle = abort || stop is "throttle" or "precisionThrottle" || stop.StartsWith("prepare", StringComparison.Ordinal);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         movement.MotionStarted += (_, _) =>
         {
+            if (throttle) { started.TrySetResult(); return; }
             if (stop == "resume")
             {
                 var task = driver.Snapshot().Single().TaskId;
-                Check(driver.Stop(task), "driver pause");
+                Check(driver.Pause(task), "explicit driver hold");
                 layout.SetSensor(12, true);
                 Check(!driver.Resume(task) && driver.Snapshot().Single() is
                     { Status: "paused", Error: "resume_sensor:12" } &&
@@ -283,8 +295,46 @@ internal static class ArrivalTests
             var bad = new MovementPageModel { Id="bad", Name="bad", RouteRef=page.RouteRef, Speed=21 };
             Check(movement.CheckPrecisionRoute([page,bad],7)==null,"legacy route speed used in CHECK");
         }
-        var result = movement.StartTransient(new() { Id = "test", Name = "test", Speed = 43,
-            RouteRef = new() { FromBlockId = 1, ToBlockId = count, Direction = direction } });
+        var run = new MovementPageModel { Id = "test", Name = "test", Speed = 43,
+            RouteRef = new() { FromBlockId = 1, ToBlockId = count, Direction = direction } };
+        (bool Ok, string? Error) result;
+        if (stop.StartsWith("prepare", StringComparison.Ordinal))
+        {
+            run.ExpectedLocoAddress = 7;
+            var emergency = stop.Contains("Abort", StringComparison.Ordinal);
+            var accepted = false;
+            driver.Changed += task =>
+            {
+                if (task.Status != "created") return;
+                accepted = stop.EndsWith("All", StringComparison.Ordinal)
+                    ? driver.StopAllMovements(emergency) == 1
+                    : emergency ? driver.Abort(task.TaskId) : driver.StopLocomotive(7);
+            };
+            var request = driver.Start("preparing", run);
+            Check(accepted && !request.Ok && !driver.IsLocoManaged(7) &&
+                driver.Snapshot().Single().Status == (emergency ? "aborted" : "stopped") &&
+                !driver.Resume("preparing") && !started.Task.IsCompleted && dispatcher.Snapshot().Length == 0 &&
+                state.EmergencyStop == emergency && ((TestStation)cc).EmergencyCalls == (emergency ? 1 : 0),
+                stop + " failed during driver preparation");
+            return;
+        }
+        if (stop is "throttle" or "abort")
+        {
+            run.ExpectedLocoAddress = 7;
+            var start = driver.Start("semi-auto", run);
+            result = (start.Ok, start.Error);
+        }
+        else result = movement.StartTransient(run);
+        if (throttle && result.Ok)
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var task = driver.Snapshot().Single().TaskId;
+            var cruise = precision ? 20 : 24;
+            Check(!driver.StopLocomotive(8) && state.Locos[7].Speed == cruise, "wrong throttle owner");
+            Check(abort ? (precision ? sequences.StopMovement("test", true) : driver.Abort(task)) :
+                precision ? driver.StopLocomotive(7) : driver.Stop(task), "throttle stop rejected");
+            Check(!driver.Resume(task), "stopped task accepted resume");
+        }
         if (stop == "entry")
         {
             Check(SpinWait.SpinUntil(() => !observed.IsEmpty, 3000), "missing block enter");
@@ -303,6 +353,15 @@ internal static class ArrivalTests
         var final = movement.GetState("test");
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
         var history = movement.BrakeHistory();
+        if (throttle)
+        {
+            var task = driver.Snapshot().Single();
+            Check(task.Status == (abort ? "aborted" : "stopped") && final.Info == "Movement " + task.Status && !driver.Resume(task.TaskId)
+                && state.Locos[7].Speed == 0 && state.EmergencyStop == abort && dispatcher.Snapshot().Length == 0
+                && ((TestStation)cc).EmergencyCalls == (abort ? 1 : 0)
+                && Position() == 1 && observed.IsEmpty && history.Length == 0, "throttle stop " + final);
+            return;
+        }
         if (complete && stop != "lostSensor")
             Check(observed.Select(e => $"{e.Event}:{e.ResourceId}").SequenceEqual(
                 Enumerable.Range(2, count-1).SelectMany(id => new[] { $"enter:{id}", $"arrived:{id}" })),
@@ -355,8 +414,18 @@ internal static class ArrivalTests
 
 public class TestStation : DispatchProxy
 {
+    public int EmergencyCalls;
+    public Task<bool>? EmergencyResponse;
+    Task<bool> Emergency()
+    {
+        Interlocked.Increment(ref EmergencyCalls);
+        return EmergencyResponse ?? Task.FromResult(true);
+    }
+
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
+        "get_EmergencyPauseStateKnown" => false,
+        "EmergencyStopAsync" => Emergency(),
         "SetLocoAsync" => Task.FromResult(true),
         string name when name.StartsWith("add_", StringComparison.Ordinal) => null,
         _ => throw new NotSupportedException(method?.Name)

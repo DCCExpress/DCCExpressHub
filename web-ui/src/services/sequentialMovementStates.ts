@@ -9,6 +9,18 @@ function publish(): void {
   for (const listener of listeners) listener();
 }
 
+// Shuttles use a fresh id on every launch. Keep only the most recent result
+// for each template, while independent trains on the same line remain live.
+function update(state: SequentialMovementStatePayload): void {
+  if (state.stationRouteId && !["running", "waiting", "finishing"].includes(state.status)) {
+    for (const [id, old] of states) {
+      if (old.stationRouteId === state.stationRouteId &&
+          !["running", "waiting", "finishing"].includes(old.status)) states.delete(id);
+    }
+  }
+  states.set(state.sequenceId, state);
+}
+
 function install(): void {
   if (installed) return;
   installed = true;
@@ -17,7 +29,7 @@ function install(): void {
     if (message.type === "sequentialMovementStateChanged") {
       const state = message.data as SequentialMovementStatePayload;
       if (!state?.sequenceId) return;
-      states.set(state.sequenceId, state);
+      update(state);
       publish();
     } else if (
       message.type === "movementResponse" &&
@@ -29,7 +41,7 @@ function install(): void {
       if (!Array.isArray(snapshot)) return;
       states.clear();
       for (const state of snapshot) {
-        if (state?.sequenceId) states.set(state.sequenceId, state);
+        if (state?.sequenceId) update(state);
       }
       publish();
     }

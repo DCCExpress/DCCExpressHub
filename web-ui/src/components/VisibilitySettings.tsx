@@ -1,4 +1,5 @@
 import { Card, Checkbox, Group, Stack, Text } from "@mantine/core";
+import { IconAlertTriangleFilled } from "@tabler/icons-react";
 import { useEditorSettings } from "../context/EditorSettingsContext";
 import { useTranslation } from "react-i18next";
 
@@ -132,6 +133,21 @@ export default function VisibilitySettings({
               showGrid: e.currentTarget.checked,
             })
           }
+        />
+        <Checkbox
+          p="xs"
+          bg="var(--mantine-color-yellow-light)"
+          style={{ borderRadius: "var(--mantine-radius-sm)" }}
+          title={t("visibility.layoutWarningsHelp")}
+          label={
+            <Text component="span" size="sm" fw={700}>
+              {t("visibility.showLayoutWarnings")}{" "}
+              <IconAlertTriangleFilled aria-hidden size={17} color="#ffd43b"
+                style={{ verticalAlign: "text-bottom", filter: "drop-shadow(0 1px 1px #0008)" }} />
+            </Text>
+          }
+          checked={settings.showLayoutWarnings}
+          onChange={e => updateSettings({ showLayoutWarnings: e.currentTarget.checked })}
         />
       </Stack>
     </Card>

@@ -1,0 +1,30 @@
+.loco-list-card {
+  container: loco-card / inline-size;
+}
+
+.loco-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+}
+
+.loco-card-head > :first-child {
+  grid-row: 1 / 3;
+}
+
+.loco-card-functions {
+  grid-column: 2 / -1;
+}
+
+/* The resizable sidebar can be narrow even on a desktop screen. */
+@container loco-card (max-width: 272px) {
+  .loco-card-head {
+    grid-template-columns: minmax(0, 94px) minmax(80px, 1fr);
+  }
+
+  .loco-card-functions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}

@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import i18n from "i18next";
+import { useEffect, useState } from "react";
 
 type Reading = {
   locoId: string;
@@ -8,52 +7,45 @@ type Reading = {
   requested: number[];
   cvValues: Record<number, number>;
 };
-type Snapshot = { id: string; createdAt: string; reading: Reading };
-
-function describe(item: Snapshot) {
-  const { address, mode, requested, cvValues } = item.reading;
-  const count = Object.keys(cvValues).length;
-  const source =
-    requested.length === 1
-      ? "CV" + requested[0]
-      : requested.every((cv, i) => cv === requested[0]! + i)
-        ? "CV" + requested[0] + "–" + requested[requested.length - 1]
-        : i18n.t("locoEditor.cvCore");
-  return [
-    new Date(item.createdAt).toLocaleString(i18n.language),
-    "#" + address,
-    mode.toUpperCase(),
-    source,
-    count + "/" + requested.length,
-    ...(count === requested.length ? [] : [i18n.t("locoEditor.cvPartial")]),
-  ].join(" · ");
-}
+export type Snapshot = { id: string; createdAt: string; reading: Reading };
 
 export function useDecoderHistory(locoId: string) {
   const [items, setItems] = useState<Snapshot[]>([]);
-  const [selected, select] = useState<string | null>(null);
+  const [selectedId, select] = useState<string | null>(null);
+  const [baselineId, setBaselineId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
+    setLoading(true);
+    setLoadFailed(false);
     void fetch("/api/decoder-history?locoId=" + encodeURIComponent(locoId), {
       cache: "no-store",
     })
       .then(async (r) => {
         if (!r.ok) throw Error();
-        const previous: Snapshot[] = await r.json();
-        if (current)
+        const entries: (Snapshot & { isBaseline?: boolean })[] = await r.json();
+        if (current) {
+          setBaselineId(entries.find(item => item.isBaseline)?.id ?? null);
+          // Keep the downloadable snapshot independent of the current selection.
+          const previous = entries.map(({id,createdAt,reading}) => ({id,createdAt,reading}));
           setItems((latest) => {
             const ids = new Set(latest.map((x) => x.id));
             return [...latest, ...previous.filter((x) => !ids.has(x.id))];
           });
+        }
       })
       .catch(() => {
         if (current) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (current) setLoading(false);
       });
     return () => {
       current = false;
     };
-  }, [locoId]);
+  }, [locoId, attempt]);
 
   async function save(reading: Omit<Reading, "locoId">) {
     const response = await fetch("/api/decoder-history", {
@@ -68,16 +60,40 @@ export function useDecoderHistory(locoId: string) {
     select(item.id);
   }
 
+  async function remove(id: string) {
+    const query = new URLSearchParams({ locoId, id });
+    const response = await fetch("/api/decoder-history?" + query, {
+      method: "DELETE",
+    });
+    if (!response.ok) throw Error();
+    setItems((old) => old.filter((x) => x.id !== id));
+    select((current) => (current === id ? null : current));
+    setBaselineId((current) => (current === id ? null : current));
+  }
+
+  async function toggleBaseline(id: string) {
+    const clear = id === baselineId;
+    const query = new URLSearchParams({ locoId, id });
+    const response = await fetch("/api/decoder-history/baseline?" + query, {
+      method: clear ? "DELETE" : "POST",
+    });
+    if (!response.ok) throw Error();
+    setBaselineId(clear ? null : id);
+  }
+
+  const selected = items.find((x) => x.id === selectedId);
   return {
+    baseline: items.find(item => item.id === baselineId),
+    toggleBaseline,
     latest: items[0],
-    options: useMemo(
-      () => items.map((x) => ({ value: x.id, label: describe(x) })),
-      [items, i18n.language],
-    ),
+    items,
+    loading,
+    retry: () => setAttempt((previous) => previous + 1),
+    remove,
     selected,
     select,
     save,
     loadFailed,
-    reading: items.find((x) => x.id === selected)?.reading,
+    reading: selected?.reading,
   };
 }
