@@ -160,6 +160,13 @@ const messages = {
     "Hiányzó vagy hibás SHA-256",
   ],
   open: ["Open Hub", "Hub öffnen", "Hub megnyitása"],
+  copyAddress: ["Copy address", "Adresse kopieren", "Cím másolása"],
+  copied: ["Copied", "Kopiert", "Kimásolva"],
+  manualCopy: [
+    "Copy the selected address manually.",
+    "Die markierte Adresse bitte manuell kopieren.",
+    "Másold ki kézzel a kijelölt címet.",
+  ],
   hostIp: ["Server IP address", "IP-Adresse des Servers", "Szerver IP-címe"],
   scan: [
     "Scan with a phone on the same network to open the Hub.",
@@ -274,6 +281,77 @@ const protocols = [
   ["loconet", "LocoNet TCP", "1234"],
   ["loconet-serial", "LocoNet Serial", ""],
 ] as const;
+
+function HubAddress({ url }: { url: string }) {
+  const { t } = useTranslation("manager");
+  const address = React.useRef<HTMLParagraphElement>(null);
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    if (feedback !== "copied") return;
+    const timer = window.setTimeout(() => setFeedback(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback("copied");
+    } catch {
+      // A LAN page served over HTTP may have no Clipboard API.
+      const selection = window.getSelection();
+      if (!address.current || !selection) return;
+      selection.selectAllChildren(address.current);
+      try {
+        if (document.execCommand("copy")) {
+          selection.removeAllRanges();
+          setFeedback("copied");
+          return;
+        }
+      } catch {
+        /* Leave the address selected for manual copying. */
+      }
+      setFeedback("manualCopy");
+    }
+  }
+  return (
+    <>
+      <Text
+        ref={address}
+        ff="monospace"
+        size="sm"
+        style={{ overflowWrap: "anywhere" }}
+      >
+        {url}
+      </Text>
+      <Text size="sm">{t("scan")}</Text>
+      <Group gap="xs">
+        <Button
+          component="a"
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="light"
+          href={url}
+        >
+          {t("open")}
+        </Button>
+        <Button
+          variant="light"
+          color={feedback === "copied" ? "teal" : "gray"}
+          onClick={copy}
+        >
+          <span aria-live="polite">
+            {t(feedback === "copied" ? "copied" : "copyAddress")}
+          </span>
+        </Button>
+      </Group>
+      {feedback === "manualCopy" && (
+        <Text role="status" size="sm">
+          {t("manualCopy")}
+        </Text>
+      )}
+    </>
+  );
+}
 
 function Manager() {
   const { t } = useTranslation("manager");
@@ -594,26 +672,7 @@ function Manager() {
                       {state.ip || t("noAddress")}
                     </Text>
                     {state.hubUrl ? (
-                      <>
-                        <Text
-                          ff="monospace"
-                          size="sm"
-                          style={{ overflowWrap: "anywhere" }}
-                        >
-                          {state.hubUrl}
-                        </Text>
-                        <Text size="sm">{t("scan")}</Text>
-                        <Button
-                          component="a"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          variant="light"
-                          style={{ alignSelf: "flex-start" }}
-                          href={state.hubUrl}
-                        >
-                          {t("open")}
-                        </Button>
-                      </>
+                      <HubAddress key={state.hubUrl} url={state.hubUrl} />
                     ) : (
                       state.running &&
                       state.localOnly && <Text size="sm">{t("onlyLocal")}</Text>
