@@ -1,4 +1,5 @@
 import CreditsFooter from "./components/CreditsFooter";
+import HubShare from "./components/HubShare";
 import i18next from "i18next";
 import {
   ActionIcon,
@@ -18,7 +19,9 @@ import {
   TextInput,
   ThemeIcon,
   Title,
+  UnstyledButton,
 } from "@mantine/core";
+import { stationShuttleError } from "@/services/stationShuttleError";
 import { showNotification } from "@mantine/notifications";
 import { backupAccept } from "./domain/backupFile";
 import {
@@ -57,6 +60,7 @@ import { getLocos } from "@/api/domainApi";
 import LocoDialog from "@/components/LocoDialog";
 import DebugDialog from "@/components/debug/DebugDialog";
 import CommandCenterSettingsDialog from "@/components/CommandCenterSettingsDialog";
+import PiShutdownControl from "@/components/PiShutdownControl";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ExternalDeviceStatusStrip from "@/components/ExternalDeviceStatusStrip";
 import LocoPanel from "@/layout/LocoPanel";
@@ -173,20 +177,21 @@ function AppHeader({
   return (
     <Group
       className="app-header"
+      gap={8}
       justify="space-between"
       align="center"
       wrap="wrap"
     >
       <Group
         className="app-header-main"
-        gap="sm"
+        gap={8}
         wrap="nowrap"
       >
-        <ThemeIcon size={44} radius="md" variant="gradient" gradient={{ from: "cyan", to: "blue" }}>
-          <IconTrain size={25} />
+        <ThemeIcon size={36} radius="md" variant="gradient" gradient={{ from: "cyan", to: "blue" }}>
+          <IconTrain size={22} />
         </ThemeIcon>
         <div>
-          <Title order={3}>DCCExpressHub</Title>
+          <Title order={4}>DCCExpressHub</Title>
           <Group
             className="app-header-meta"
             gap={6}
@@ -206,8 +211,8 @@ function AppHeader({
 
       <Group
         className="app-header-actions"
-        gap="xs"
-        wrap="nowrap"
+        gap={6}
+        wrap="wrap"
       >
         <Badge
           data-command-center-status-role="home-ws"
@@ -230,18 +235,19 @@ function AppHeader({
         >
           <IconRefresh size={20} />
         </ActionIcon>
+        <ActionIcon
+          size="lg"
+          radius="xl"
+          variant={commandCenter.powerInfo?.trackVoltageOn ? "filled" : "light"}
+          color={commandCenter.powerInfo?.trackVoltageOn ? "green" : "red"}
+          aria-label={t(commandCenter.powerInfo?.trackVoltageOn ? "homeHub.powerOffTitle" : "homeHub.powerOnTitle")}
+          disabled={status !== "connected" || !commandCenter.alive}
+          onClick={() => wsApi.setTrackPower(!commandCenter.powerInfo?.trackVoltageOn)}
+          title={commandCenter.powerInfo?.trackVoltageOn ? t("homeHub.powerOffTitle") : t("homeHub.powerOnTitle")}
+        >
+          <IconPower size={20} />
+        </ActionIcon>
       </Group>
-
-      <Button
-        size="xs"
-        variant={commandCenter.powerInfo?.trackVoltageOn ? "filled" : "light"}
-        color={commandCenter.powerInfo?.trackVoltageOn ? "green" : "red"}
-        leftSection={<IconPower size={16} />}
-        disabled={status !== "connected" || !commandCenter.alive}
-        onClick={() => wsApi.setTrackPower(!commandCenter.powerInfo?.trackVoltageOn)}
-        title={commandCenter.powerInfo?.trackVoltageOn ? t("homeHub.powerOffTitle") : t("homeHub.powerOnTitle")}
-      > {i18next.t("ui.power")} {commandCenter.powerInfo?.trackVoltageOn ? i18next.t("ui.on") : i18next.t("ui.off")}
-      </Button>
 
       {/* <Button
         size="xs"
@@ -278,6 +284,7 @@ function PageTitle({ icon, title, subtitle }: { icon: React.ReactNode; title: st
 
 function HomePage({
   status,
+  piShutdown,
   version,
   locoCount,
   onNavigate,
@@ -286,6 +293,7 @@ function HomePage({
   status: WsConnectionStatus;
   version: string;
   locoCount: number;
+  piShutdown: boolean;
   onNavigate: (page: Page) => void;
   onOpenLocoEditor: () => void;
 }) {
@@ -293,16 +301,17 @@ function HomePage({
 
   return (
     <Stack gap="md" data-hub-home="ready">
-      <Card className="hero-card" radius={5} p="lg">
-        <Stack gap="sm">
+      <Card className="hero-card" radius={5} px="sm" py={8}>
+        <Stack gap={6}>
           <AppHeader
             status={status}
             version={version}
           />
-          <Group justify="flex-end" align="center" gap="sm" wrap="wrap">
+          <Group className="home-tools" align="center" gap={8} wrap="wrap">
+            <ExternalDeviceStatusStrip />
+            {piShutdown && <PiShutdownControl />}
             <LanguageSwitcher />
           </Group>
-          <ExternalDeviceStatusStrip />
         </Stack>
       </Card>
 
@@ -323,16 +332,25 @@ function HomePage({
           <Text size="sm" c="dimmed" mt={4}>Layout and two locomotive controllers, without editing tools.</Text>
         </Card>
 
-        <Card className="action-card" withBorder radius={5} p="lg" onClick={() => onNavigate("drive")}>
-          <ThemeIcon size={48} radius="lg" color="cyan" variant="light">
-            <IconDeviceMobile size={27} />
-          </ThemeIcon>
-          <Title order={4} mt="md">{t("homeHub.cards.mobile.title")}</Title>
-          <Text size="sm" c="dimmed" mt={4}>
-            {locoCount > 0
-              ? t("homeHub.cards.mobile.withCount", { count: locoCount })
-              : t("homeHub.cards.mobile.empty")}
-          </Text>
+        <Card className="action-card" withBorder radius={5} p="lg">
+          <Group wrap="nowrap" gap="xs" justify="space-between">
+            <Box style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              <ThemeIcon size={48} radius="lg" color="cyan" variant="light">
+                <IconDeviceMobile size={27} />
+              </ThemeIcon>
+              <Title order={4} mt="md">
+                <UnstyledButton className="home-drive-link" onClick={() => onNavigate("drive")}>
+                  {t("homeHub.cards.mobile.title")}
+                </UnstyledButton>
+              </Title>
+              <Text size="sm" c="dimmed" mt={4}>
+                {locoCount > 0
+                  ? t("homeHub.cards.mobile.withCount", { count: locoCount })
+                  : t("homeHub.cards.mobile.empty")}
+              </Text>
+            </Box>
+            {status === "connected" && <HubShare />}
+          </Group>
         </Card>
 
         {/* <Card className="action-card" withBorder radius={5} p="lg" onClick={onOpenLocoEditor}>
@@ -1023,7 +1041,7 @@ function SettingsPage({ onBack, status }: { onBack: () => void; status: WsConnec
   );
 }
 
-export default function App() {
+export default function App({ piShutdown = false }: { piShutdown?: boolean }) {
   useTranslation();
   const [page, setPage] = useState<Page>(pageFromHash);
   const [status, setStatus] = useState<WsConnectionStatus>(wsClient.getStatus());
@@ -1060,7 +1078,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    return wsClient.on("hubNotification", ({ title, message, level }) => {
+    return wsClient.on("hubNotification", ({ title, message: raw, level, movementEvent }) => {
+      const message = movementEvent ? stationShuttleError(raw) : raw;
       const color = level === "error" ? "red" : level === "warning" ? "yellow" : "teal";
       notificationLogStore.add({ level, title, message });
       showNotification({ title, message, color, autoClose: level === "error" ? false : 6000 });
@@ -1300,6 +1319,7 @@ export default function App() {
     return (
       <HomePage
         status={status}
+        piShutdown={piShutdown}
         version={version}
         locoCount={locos.length}
         onNavigate={navigate}

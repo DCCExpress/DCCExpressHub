@@ -52,7 +52,7 @@ public sealed partial class WatsonWebServerService :
         CancellationToken cancellationToken)
     {
         var endpoint =
-            ResolveEndpoint();
+            ResolveEndpoint(_configuration);
 
         var settings =
             new WebserverSettings(
@@ -197,7 +197,7 @@ public sealed partial class WatsonWebServerService :
     }
 
 
-    (string Host, int Port) ResolveEndpoint()
+    internal static (string Host, int Port) ResolveEndpoint(IConfiguration configuration)
     {
         var raw =
             Environment.GetEnvironmentVariable(
@@ -211,7 +211,7 @@ public sealed partial class WatsonWebServerService :
         )
         {
             raw =
-                _configuration["Urls"];
+                configuration["Urls"];
         }
 
         if (

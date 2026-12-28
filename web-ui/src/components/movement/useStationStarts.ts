@@ -1,3 +1,4 @@
+import { invalidBinding } from "@/domain/movementEvents";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouteStartCheck } from "@/components/routes/RouteIssue";
 import { routeBlockNames, routeIssue, routeStartCheck } from "@/components/routes/routeValidation";
@@ -101,6 +102,7 @@ export function useStationStarts(layout: LayoutView, locomotives: Loco[], routes
       id => stationBlockState(blocks.get(id), feedback), plan?.firstStops);
     const busy = (address: number) => !!locoTask(address) || !!wsClient.getLatestLocoState(address)?.speed;
     const issue = !loco ? mt("stationAssign")
+      : route.eventActions?.some(a => invalidBinding(loco, a)) ? mt("evtMissing")
       : conflict ? mt("stationOwned", { name: conflict.name })
       : loco.active === false || busy(loco.address) ? mt("stationBusy")
       : !tracking.enabled || !tracking.active || !tracking.ready ? mt("stationTrackingRequired")

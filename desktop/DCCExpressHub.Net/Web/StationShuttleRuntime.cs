@@ -15,6 +15,7 @@ public sealed partial class SequentialMovementRuntime
     {
         public StationShuttle Plan { get; } = plan;
         public Func<int, int, bool> Certain { get; } = certain;
+        public MovementEventMonitor? Monitor;
         public int Source = plan.StartBlockId;
         public int? Target;
         public bool Returning;
@@ -87,6 +88,14 @@ public sealed partial class SequentialMovementRuntime
             if (!sameId && !sameAddress) continue;
             if (found || !sameId || !sameAddress ||
                 loco.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.False) return false;
+            var actions = _movement.BindEvents(route, loco);
+            foreach (var page in plan.Outbound.Concat(plan.Inbound))
+            {
+                if (page.EventsLoaded && !page.EventActions.SequenceEqual(actions))
+                    throw new InvalidOperationException("station_shuttle_changed");
+                page.EventActions = actions;
+                page.EventsLoaded = true;
+            }
             found = true;
         }
         return found;
@@ -130,6 +139,9 @@ public sealed partial class SequentialMovementRuntime
             if (groups.GetValueOrDefault(path.FromBlockId) != from ||
                 groups.GetValueOrDefault(path.ToBlockId) != to) return false;
             var viaPlatforms = new List<(int Leg, int Block)>();
+            page.EventFrom = "station:" + from;
+            page.EventTo = "station:" + to;
+            page.EventVias.Clear();
             var cursor = 0;
             foreach (var point in via)
             {
@@ -138,6 +150,7 @@ public sealed partial class SequentialMovementRuntime
                 var next = Array.FindIndex(path.ViaBlockIds, cursor,
                     block => station ? groups.GetValueOrDefault(block) == id : block.ToString() == id);
                 if (next < 0) return false;
+                page.EventVias[next] = (station ? "station:" : "block:") + id;
                 if (station) viaPlatforms.Add((next, path.ViaBlockIds[next]));
                 // Older behavior="stop" was only a note. Only explicit waits stop the train.
                 if (point.TryGetProperty("wait", out var rawWait))
@@ -288,10 +301,33 @@ public sealed partial class SequentialMovementRuntime
             .Select(item => item.Route.Page).ToArray(), options.Count(Ready));
     }
 
+    Timer? WatchStationEvents(Run run, StationJourney station)
+    {
+        if (station.Plan.Outbound[0].EventActions.Length == 0) return null;
+        var monitor = station.Monitor = new MovementEventMonitor();
+        foreach (var page in station.Plan.Outbound.Concat(station.Plan.Inbound))
+            page.EventMonitor = monitor;
+        return new Timer(_ =>
+        {
+            lock (_gate)
+            {
+                var state = run.State;
+                if (state.Status is not ("running" or "waiting" or "finishing") ||
+                    !_running.TryGetValue(state.SequenceId, out var owner) || owner != run ||
+                    state.EventProgress == monitor.Read()) return;
+                Publish(run, state.Status, state.StepIndex, state.Info, state.Error);
+            }
+        }, null, 100, 100);
+    }
+
     async Task ExecuteStation(Run run, StationJourney station, CancellationToken token)
     {
         var plan = station.Plan;
         var address = run.LocoAddress!.Value;
+        using var watch = WatchStationEvents(run, station);
+        var actions = plan.Outbound[0].EventActions;
+        _movement.WarnSkippedBindings(address, actions);
+        await _movement.PlayEvents(actions, address, "started", null, true, token, station.Monitor);
         var seconds = 0;
         while (true)
         {
@@ -351,6 +387,8 @@ public sealed partial class SequentialMovementRuntime
             station.Returning = !station.Returning;
             seconds = WaitSeconds(station.Returning ? plan.AwayWait : plan.HomeWait);
         }
+        token.ThrowIfCancellationRequested();
+        await _movement.PlayEvents(actions, address, "finished", null, true, token, station.Monitor);
         token.ThrowIfCancellationRequested();
         Publish(run, "completed", station.Index, "Finished safely at block #" + station.Source);
     }

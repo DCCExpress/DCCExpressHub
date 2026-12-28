@@ -901,7 +901,8 @@ export default function LocoPanel({
             aria-label={t(
               "locopanel.settings_title"
             )}
-            size="sm"
+            className={mobileViewport ? "mobile-panel-settings" : undefined}
+            size={mobileViewport ? 44 : "sm"}
             variant="subtle"
             color="gray"
             onClick={
@@ -913,21 +914,21 @@ export default function LocoPanel({
             style={{
               position:
                 "absolute",
-              left: 2,
+              left: mobileViewport ? undefined : 2,
               top: 2,
               zIndex: 20,
             }}
           >
             <IconSettings
-              size={15}
+              size={mobileViewport ? 22 : 15}
             />
           </ActionIcon>
         </Tooltip>
 
         <Tooltip label={panelView === "control" ? "Cards view" : "Control view"}>
-          <ActionIcon aria-label="Toggle locomotive panel view" size="sm" variant="subtle" color="gray"
+          <ActionIcon aria-label="Toggle locomotive panel view" size={mobileViewport ? 44 : "sm"} variant="subtle" color="gray"
             onClick={togglePanelView} className={mobileViewport ? "mobile-view-toggle" : undefined} style={{ position: "absolute", right: mobileViewport ? undefined : 2, top: 2, zIndex: 20 }}>
-            {panelView === "control" ? <IconLayoutGrid size={15} /> : <IconAdjustmentsHorizontal size={15} />}
+            {panelView === "control" ? <IconLayoutGrid size={mobileViewport ? 22 : 15} /> : <IconAdjustmentsHorizontal size={mobileViewport ? 22 : 15} />}
           </ActionIcon>
         </Tooltip>
 
@@ -978,7 +979,7 @@ export default function LocoPanel({
           )}
         </Stack> */}
 
-        <div className={mobileViewport ? "mobile-loco-cards-region" : undefined} style={{ display: panelView === "cards" ? "block" : "none", height: "100%" }}>
+        <div className={mobileViewport ? "mobile-loco-cards-region" : undefined} style={{ display: panelView === "cards" ? "block" : "none", height: mobileViewport ? undefined : "100%" }}>
           {panelView === "cards" && <LocoCardsView locos={locos} selectedLocoId={selectedLocoId}
             taskFor={taskFor}
             hasLayoutEmergency={hasLayoutEmergency}
@@ -1070,6 +1071,7 @@ export default function LocoPanel({
         </div>
         {mobileViewport && currentLoco && <div className="mobile-functions-region">
           <LocoFunctionGrid
+            fitHeight
             key={currentLoco.id}
             loco={currentLoco}
             activeFunctions={activeFunctions}

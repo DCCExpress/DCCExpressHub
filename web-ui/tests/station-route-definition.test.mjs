@@ -103,3 +103,69 @@ test("station VIA dwell is explicit, mirrored by visit and persisted independent
   assert.equal(loaded.returnVia[0].wait.maxSeconds, 12);
   assert.equal(stationViaLabel("Central", loaded.via[1]), "Central (0 s)");
 });
+
+test("station actions retain binding IDs across save and clone, then resolve against the new loco", async () => {
+  const { cloneStationRoute } = await load("domain/layout/stationRoutes");
+  const { boundFunction, eventPlaces } = await load("domain/movementEvents");
+  const action = { event: "arrived", scope: "station:B", bindingId: 7, kind: "pulse", delayMs: 200, pulseMs: 500 };
+  const layout = LayoutView.fromJSON({ stationRoutes: [{ ...legacy, locoId: "first", eventActions: [action] }] });
+  const saved = LayoutView.fromJSON(JSON.parse(JSON.stringify(layout))).stationRoutes[0];
+  const copy = cloneStationRoute(saved, "copy", "Second");
+  assert.deepEqual(copy.eventActions, [action]);
+  assert.equal(copy.locoId, undefined);
+  const fn = number => ({ bindingId: 7, number });
+  const resolve = (...functions) => boundFunction({ functions }, copy.eventActions[0].bindingId)?.number;
+  assert.equal(resolve(fn(0)), 0);
+  assert.equal(resolve(fn(8)), 8);
+  assert.equal(resolve(fn(0), fn(8)), undefined);
+  assert.equal(resolve(), undefined);
+  const via = { value: "block:2", passing: true };
+  assert.deepEqual(eventPlaces("passing", [via]), [via]);
+  assert.deepEqual(eventPlaces("arrived", [via]), []);
+  copy.eventActions[0].kind = "off";
+  assert.deepEqual(saved.eventActions, [action]);
+});
+
+test("audio events need a local audio file but no decoder function", async () => {
+  const { missingBinding, validAction } = await load("domain/movementEvents");
+  const action = { event: "arrived", scope: "all", kind: "playAudio", audioName: "/sd/audio/Platform 1.wav",
+    audioWaitForEnd: true, delayMs: 1200, bindingId: 0, pulseMs: 0 };
+  assert.equal(missingBinding({ functions: [] }, action), false);
+  assert.equal(validAction(action), true);
+  for (const audioName of ["", "https://example.org/song.mp3", "/sd/../file.wav", "/sd/data.json"])
+    assert.equal(validAction({ ...action, audioName }), false);
+  const layout = LayoutView.fromJSON({ stationRoutes: [{ ...legacy, eventActions: [action] }] });
+  assert.deepEqual(LayoutView.fromJSON(JSON.parse(JSON.stringify(layout))).stationRoutes[0].eventActions, [action]);
+});
+
+test("a standalone delay needs no binding and a drag inserts within one event", async () => {
+  const { missingBinding, validAction, moveEventAction } = await load("domain/movementEvents");
+  const delay = { event: "arrived", scope: "all", kind: "delay", delayMs: 1200, bindingId: 0, pulseMs: 0 };
+  assert.equal(missingBinding(undefined, delay), false);
+  assert.equal(validAction(delay), true);
+  assert.equal(validAction({ ...delay, delayMs: 0 }), false);
+  const horn = { ...delay, kind: "pulse", bindingId: 7, pulseMs: 250 };
+  const end = { ...delay, event: "finished" };
+  const off = { ...horn, kind: "off" };
+  const original = [delay, end, horn, off];
+  const moved = moveEventAction(original, "arrived", 0, 2);
+  assert.deepEqual(moved, [horn, end, off, delay]);
+  assert.deepEqual(moveEventAction(moved, "arrived", 2, 0), original);
+  const layout = LayoutView.fromJSON({ stationRoutes: [{ ...legacy, eventActions: moved }] });
+  assert.deepEqual(LayoutView.fromJSON(JSON.parse(JSON.stringify(layout))).stationRoutes[0].eventActions, moved);
+});
+
+test("missing or ambiguous roles warn, malformed IDs still block", async () => {
+  const { missingBinding, invalidBinding } = await load("domain/movementEvents");
+  const action = { kind: "pulse", bindingId: 7 };
+  const fn = { number: 2, bindingId: 7 };
+  assert.equal(missingBinding({ functions: [] }, action), true);
+  assert.equal(invalidBinding({ functions: [] }, action), false);
+  assert.equal(invalidBinding({}, action), false);
+  const ambiguous = { functions: [fn, { ...fn, number: 3 }] };
+  assert.equal(invalidBinding(ambiguous, action), false);
+  assert.equal(missingBinding(ambiguous, action), true);
+  assert.equal([action, action].some(row => missingBinding({ functions: [fn] }, row)), false);
+  assert.equal(invalidBinding({}, { ...action, bindingId: 0 }), true);
+  assert.equal(missingBinding({ functions: [fn] }, action), false);
+});

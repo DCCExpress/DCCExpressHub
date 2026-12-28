@@ -414,6 +414,14 @@ internal static class ArrivalTests
 
 public class TestStation : DispatchProxy
 {
+    public readonly System.Collections.Concurrent.ConcurrentQueue<(int Address,int Fn,bool On)> Functions = new();
+    public readonly System.Collections.Concurrent.ConcurrentQueue<long> FunctionTimes = new();
+    Task<bool> Function(object?[] args)
+    {
+        FunctionTimes.Enqueue(Environment.TickCount64);
+        Functions.Enqueue(((int)args[0]!, (int)args[1]!, (bool)args[2]!));
+        return Task.FromResult(true);
+    }
     public int EmergencyCalls;
     public Task<bool>? EmergencyResponse;
     Task<bool> Emergency()
@@ -426,6 +434,9 @@ public class TestStation : DispatchProxy
     {
         "get_EmergencyPauseStateKnown" => false,
         "EmergencyStopAsync" => Emergency(),
+        "get_Type" => "loconet",
+        "SetTurnoutAsync" => Task.FromResult(true),
+        "SetLocoFunctionAsync" => Function(args!),
         "SetLocoAsync" => Task.FromResult(true),
         string name when name.StartsWith("add_", StringComparison.Ordinal) => null,
         _ => throw new NotSupportedException(method?.Name)

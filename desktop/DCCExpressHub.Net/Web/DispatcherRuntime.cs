@@ -18,7 +18,11 @@ public sealed record DispatcherLegRequest(
     uint[] ResourceTokens,
     int TurnoutLockTimeoutMs = 0,
     int TurnoutSetDelayMs = 250,
-    bool? ArrivalOrientationReversed = null);
+    bool? ArrivalOrientationReversed = null)
+{
+    internal object? StationOwner { get; init; }
+    internal Action? SettingTurnouts { get; init; }
+}
 
 public sealed record DispatcherLegLeaseInfo(
     string OwnerId,
@@ -360,10 +364,47 @@ public sealed class DispatcherRuntime
         return (true, null);
     }
 
+    // A station claim bridges successive leg leases. It grants no throttle
+    // authority: each individual leg still needs SwitchMan and live feedback.
+    readonly Dictionary<object, (int Address, HashSet<uint> Tokens)> _stationSections = new();
+    readonly Dictionary<string, uint[]> _turnoutRequests = new();
+
+    static uint[] TurnoutTokens(DispatcherTurnoutRequirement[] turnouts) =>
+        turnouts.Select(t => ResourceToken("turnout:" + t.Address)).ToArray();
+
+    internal bool StationSectionBusy(int address, HashSet<uint> tokens)
+    {
+        lock (_gate)
+            return _stationSections.Values.Any(s => s.Address != address && s.Tokens.Overlaps(tokens));
+    }
+
+    internal bool TryClaimStationSection(object owner, int address, HashSet<uint> tokens)
+    {
+        lock (_gate)
+        {
+            if (_stationSections.Any(s => s.Key != owner && s.Value.Tokens.Overlaps(tokens)) ||
+                tokens.Any(_resourceOwners.ContainsKey) || _turnoutRequests.Values.Any(tokens.Overlaps))
+                return false;
+            _stationSections[owner] = (address, tokens);
+            return true;
+        }
+    }
+
+    internal void ReleaseStationSection(object owner)
+    {
+        lock (_gate) _stationSections.Remove(owner);
+    }
+
+    bool SectionConflict(object? owner, IReadOnlyList<uint> tokens, uint[] turnouts) =>
+        _stationSections.Any(s => s.Key != owner &&
+            (s.Value.Tokens.Overlaps(tokens) || s.Value.Tokens.Overlaps(turnouts)));
+
     bool TryReserveLegResources(
         ushort destinationBlockId,
         string ownerId,
         IReadOnlyList<uint> resourceTokens,
+        uint[] turnoutTokens,
+        object? stationOwner,
         out uint? blockingResource)
     {
         lock (_gate)
@@ -385,6 +426,8 @@ public sealed class DispatcherRuntime
 
                 return false;
             }
+
+            if (SectionConflict(stationOwner, resourceTokens, turnoutTokens)) return false;
 
             foreach (var key in resourceTokens)
             {
@@ -411,6 +454,7 @@ public sealed class DispatcherRuntime
                 _resourceOwners[key] =
                     ownerId;
 
+            if (turnoutTokens.Length > 0) _turnoutRequests[ownerId] = turnoutTokens;
             return true;
         }
     }
@@ -422,6 +466,7 @@ public sealed class DispatcherRuntime
     {
         lock (_gate)
         {
+            _turnoutRequests.Remove(ownerId);
             if (_destinationOwners.TryGetValue(
                     destinationBlockId,
                     out var destinationOwner) &&
@@ -450,12 +495,15 @@ public sealed class DispatcherRuntime
     bool TryReserveResources(
         string ownerId,
         IReadOnlyList<uint> resourceTokens,
+        uint[] turnoutTokens,
         out uint? blockingResource)
     {
         lock (_gate)
         {
             blockingResource =
                 null;
+
+            if (SectionConflict(null, resourceTokens, turnoutTokens)) return false;
 
             foreach (var key in resourceTokens)
             {
@@ -477,6 +525,7 @@ public sealed class DispatcherRuntime
                 _resourceOwners[key] =
                     ownerId;
 
+            if (turnoutTokens.Length > 0) _turnoutRequests[ownerId] = turnoutTokens;
             return true;
         }
     }
@@ -487,6 +536,7 @@ public sealed class DispatcherRuntime
     {
         lock (_gate)
         {
+            _turnoutRequests.Remove(ownerId);
             foreach (var key in resourceTokens)
             {
                 if (_resourceOwners.TryGetValue(
@@ -763,6 +813,8 @@ public sealed class DispatcherRuntime
                 request.ToBlockId,
                 request.OwnerId,
                 resourceTokens,
+                TurnoutTokens(turnouts),
+                request.StationOwner,
                 out var blockingResource))
             return new(
                 false,
@@ -880,6 +932,7 @@ public sealed class DispatcherRuntime
                     null,
                     BlockingSensor: safety.BlockingSensor);
 
+            if (turnouts.Length > 0) request.SettingTurnouts?.Invoke();
             long lastTurnoutReadyAtMs = 0;
             for (
                 var index = 0;
@@ -1110,6 +1163,7 @@ public sealed class DispatcherRuntime
         if (!TryReserveResources(
                 request.OwnerId,
                 resourceTokens,
+                TurnoutTokens(turnouts),
                 out var blockingResource))
             return new(
                 false,

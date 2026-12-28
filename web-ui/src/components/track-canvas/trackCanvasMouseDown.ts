@@ -30,6 +30,7 @@ import {
 } from "../../models/editor/core/LayoutView";
 
 import { EmergencyButtonElement } from "../../models/editor/elements/EmergencyButtonElement";
+import { AutomationButtonElement } from "../../models/editor/elements/AutomationButtonElement";
 
 import {
   AudioButtonElement,
@@ -215,6 +216,11 @@ export function handleTrackCanvasMouseDown(
   );
 
   const hitElement = getTrackCanvasHitElement(currentLayout, grid.x, grid.y, currentEditMode, showBuildings, showEconomyCards, showLabels);
+
+  if (!editModeRef.current && hitElement instanceof AutomationButtonElement) {
+    if (event.button === 0) hitElement.press();
+    return;
+  }
 
   if (!editModeRef.current && hitElement instanceof EmergencyButtonElement) {
     hitElement.press();

@@ -110,6 +110,8 @@ public sealed class HubRuntime : IAsyncDisposable
     builder.Services.AddSingleton<FileManagerApi>();
     builder.Services.AddSingleton<ScriptInfoApi>();
     builder.Services.AddSingleton<DesktopControlApi>();
+    builder.Services.AddSingleton(sp => PiShutdownApi.Create(
+        sp.GetRequiredService<DesktopControlApi>(), sp.GetRequiredService<ILogger<PiShutdownApi>>()));
     
     if (useLocoNetSerial || useLocoNetTcp)
     {

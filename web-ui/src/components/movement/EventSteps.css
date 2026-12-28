@@ -1,0 +1,34 @@
+.event-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.event-step-handle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  color: var(--mantine-color-dimmed);
+  user-select: none;
+}
+.event-step-handle:is(:hover, :focus-visible) {
+  color: var(--mantine-color-blue-light-color);
+}
+.event-step-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+.event-step-row[data-source] { opacity: 0.6; }
+.event-step-row[data-insert]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--mantine-color-blue-filled);
+}
+.event-step-row[data-insert="before"]::before { top: -7px; }
+.event-step-row[data-insert="after"]::before { bottom: -7px; }

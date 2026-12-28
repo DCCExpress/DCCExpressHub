@@ -490,6 +490,7 @@ public sealed class LocomotiveConfigApi
                 return InvalidFunctionBindings();
             }
 
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var usedIds =
                 new HashSet<int>();
 
@@ -528,6 +529,8 @@ public sealed class LocomotiveConfigApi
                                 "Function bindings require unique positive numeric id and non-empty name"
                         });
                 }
+                if (!usedNames.Add(nameElement.GetString()!.Trim().Normalize()))
+                    return HubApiResponse.Error(400, new { ok = false, message = "duplicate_function_binding_name" });
             }
         }
         catch

@@ -16,6 +16,7 @@ import { TrackSensorElement } from "./models/editor/elements/TrackSensorElement"
 import { TrackSignalElement } from "./models/editor/elements/TrackSignalElement";
 import { BlockElement } from "./models/editor/elements/BlockElement";
 import { ButtonElement } from "./models/editor/elements/ButtonElement";
+import { AutomationButtons } from "./components/movement/AutomationButtons";
 import TrackTurnoutDoubleElement from "./models/editor/elements/TrackTurnoutDoubleElement";
 import { TrackTurnoutThreeWayElement } from "./models/editor/elements/TrackTurnoutThreeWayElement";
 import { getCanvasImage } from "@/models/editor/rendering/ImageCache";
@@ -271,6 +272,7 @@ export default function RuntimeLayoutOverlay({ locos, open, embedded = false }: 
     <>
       <Box className={embedded ? "tablet-runtime-layout-overlay" : "mobile-runtime-layout-overlay"}>
         <Box className="mobile-runtime-layout-canvas">
+          <AutomationButtons layout={layout} locos={locos} invalidate={invalidate} />
           <TrackCanvas
             editMode={false}
             tool={CURSOR_TOOL}

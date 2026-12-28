@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { load } from "./editor-test-runtime.mjs";
+
+test("another audio player does not persist mute and an enabled player acknowledges only at the end", async () => {
+  const { wsClient } = await load("services/wsClient");
+  const { audioManager } = await load("services/audioManager");
+  const runtime = await load("services/broadcastAudioRuntime");
+  const handlers = {};
+  const sent = [];
+  let playback;
+  wsClient.on = (type, fn) => { handlers[type] = fn; };
+  wsClient.isConnected = () => true;
+  wsClient.subscribeStatus = fn => fn("connected");
+  wsClient.send = message => { sent.push(message); return true; };
+  audioManager.play = (_, callbacks) => { playback = callbacks; };
+  runtime.installBroadcastAudioRuntime();
+  assert.equal(sent.length, 1);
+  handlers.audioPlaybackStateChanged({ enabled: false });
+  assert.notEqual(localStorage.getItem("dcc-express-audio-enabled"), "false");
+  const request = { requestId: "movement-backend:event-3:test", fileName: "/sd/audio/test.wav" };
+  handlers.playAudio(request);
+  assert.equal(playback, undefined);
+  runtime.setBroadcastAudioEnabled(true);
+  assert.deepEqual(sent.at(-1), { type: "audioPlaybackState", data: { enabled: true } });
+  handlers.playAudio(request);
+  assert.equal(sent.length, 2);
+  playback.onEnded();
+  assert.deepEqual(sent.at(-1), { type: "movementAudioComplete", data: { requestId: request.requestId, ok: true } });
+  runtime.setBroadcastAudioEnabled(false);
+  assert.equal(localStorage.getItem("dcc-express-audio-enabled"), "false");
+});

@@ -29,6 +29,7 @@ Ignore("<H 32768 0>");              // out of range
 Ignore("<a 1 1>");                  // DCC accessory command
 Ignore("<l 1 2 3 4>");              // locomotive feedback
 Console.WriteLine("DCC-EX native turnout parser regression: PASS");
+await PiShutdownTests.Run();
 await StationShuttleTests.Run();
 await DecoderTests.Run();
 await LocoNetPomTests.Run();

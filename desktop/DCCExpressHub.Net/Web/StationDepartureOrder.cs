@@ -74,7 +74,7 @@ public sealed partial class MovementRuntime
     }
 
     // Only compare the path up to the next scheduled stop. These tokens
-    // express precedence, never permission to move or a future reservation.
+    // serve both departure ordering and Dispatcher reservations.
     static IEnumerable<uint> StationResources(StationAlternative route, int firstLeg)
     {
         var end = route.Page.SectionEnd(firstLeg);

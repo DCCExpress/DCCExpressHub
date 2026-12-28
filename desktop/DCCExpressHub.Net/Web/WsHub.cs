@@ -166,6 +166,15 @@ public sealed class WsHub
                 QueueStateBroadcast(
                     "movementStateChanged",
                     state);
+        Movement.HasAudioPlayer = () =>
+        {
+            lock (_audioAckGate)
+                return _audioSubscriberConnectionId is Guid id && Clients.ContainsKey(id);
+        };
+        Movement.MovementEventWarning += (address, message, detail) =>
+            QueueStateBroadcast("hubNotification", new {
+                title = $"#{address} · {detail}", message, level = "warning", movementEvent = true
+            }, resyncOnDrop: false);
         Movement.AudioRequested += request => _ = HandleMovementAudioRequest(request);
         Movement.LocoChanged +=
             loco =>
@@ -874,10 +883,7 @@ public sealed class WsHub
             }
         }
 
-        CompleteAudioWait(
-            requestId,
-            script,
-            false);
+        CompleteAudioWait(requestId, script, false);
     }
 
     private void HandleAudioComplete(
@@ -2596,6 +2602,10 @@ public sealed class WsHub
                     await Reply(result.Ok, result.Error, new { state = result.State });
                     return;
                 }
+
+            case "sequenceFinishAllAfterCycle":
+                await Reply(true, extra: new { count = SequentialMovement.FinishAllAfterCycle() });
+                return;
 
             case "sequenceFinishAfterCycle":
                 {

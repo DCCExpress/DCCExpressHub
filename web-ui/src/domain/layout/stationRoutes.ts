@@ -1,3 +1,4 @@
+import type { MovementEventAction } from "../movementEvents";
 /** Station-to-station route templates: metadata only, not executable Movement routes. */
 export type StationRouteVia = {
   type: "station" | "block";
@@ -36,6 +37,7 @@ export type StationRouteDefinition = {
   name: string;
   enabled: boolean;
   repeat?: boolean;
+  eventActions?: MovementEventAction[];
   platformSelection?: "auto" | "random";
   fromWait?: StationRouteWait;
   toWait?: StationRouteWait;
@@ -68,6 +70,7 @@ export function normalizeStationRoutes(value: unknown): StationRouteDefinition[]
     return [{ id: r.id, name: r.name, enabled: r.enabled !== false,
       // Old one-way templates must not gain an endless loop from a stale repeat flag.
       repeat: r.repeat === true && (r.shuttle === undefined || r.shuttle === true),
+      ...(Array.isArray(r.eventActions) ? { eventActions: r.eventActions } : {}),
       ...(r.platformSelection === "auto" || r.platformSelection === "random" ? { platformSelection: r.platformSelection } : {}),
       fromWait: normalizeStationRouteWait(r.fromWait), toWait: normalizeStationRouteWait(r.toWait),
       fromStationId: r.fromStationId, toStationId: r.toStationId, via: points(r.via),

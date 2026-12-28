@@ -1,3 +1,4 @@
+import { duplicateBindingIds } from "@/domain/functionBindingNames";
 import i18next from "i18next";
 import {
   ActionIcon,
@@ -159,6 +160,7 @@ export default function FunctionBindingsDialog({
       }
     };
 
+  const duplicates = duplicateBindingIds(draft);
   const hasInvalidBinding =
     draft.some(
       binding =>
@@ -285,6 +287,7 @@ export default function FunctionBindingsDialog({
 
                         <Table.Td>
                           <TextInput
+                            error={duplicates.has(binding.id)}
                             value={
                               binding.name
                             }
@@ -336,12 +339,12 @@ export default function FunctionBindingsDialog({
         </ScrollArea>
 
         {
-          hasInvalidBinding && (
+          (hasInvalidBinding || duplicates.size > 0) && (
             <Text
               size="xs"
               c="red"
             >
-              {i18next.t("ui.functionBindingInvalid")}
+              {i18next.t(duplicates.size ? "ui.functionBindingDuplicate" : "ui.functionBindingInvalid")}
             </Text>
           )
         }
@@ -360,12 +363,12 @@ export default function FunctionBindingsDialog({
 
           <Button
             disabled={
-              hasInvalidBinding
+              hasInvalidBinding || duplicates.size > 0
             }
             onClick={
               () =>
                 onCommit(
-                  draft,
+                  draft.map(b => ({ ...b, name: b.name.trim() })),
                   selectedId
                 )
             }

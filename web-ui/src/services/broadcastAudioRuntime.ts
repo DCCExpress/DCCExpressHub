@@ -212,14 +212,6 @@ export function installBroadcastAudioRuntime():
       }
     );
 
-  if (
-    wsClient.isConnected()
-  ) {
-    wsApi.audioPlaybackState(
-      enabled
-    );
-  }
-
   wsClient.on(
     "audioPlaybackStateChanged",
     data => {
@@ -227,7 +219,7 @@ export function installBroadcastAudioRuntime():
         Boolean(
           data.enabled
         ),
-        true
+        false
       );
     }
   );

@@ -45,6 +45,7 @@ type StorageListing = {
 };
 
 type AudioFileInputProps = {
+  compact?: boolean;
   label: string;
   value: string;
   readonly?: boolean;
@@ -86,6 +87,7 @@ function parentPath(path: string): string {
 }
 
 export function AudioFileInput({
+  compact = false,
   label,
   value,
   readonly = false,
@@ -175,6 +177,7 @@ export function AudioFileInput({
     <>
       <Stack gap={6}>
         <TextInput
+          size={compact ? "xs" : "sm"}
           label={label}
           description={description}
           value={value}
@@ -229,9 +232,9 @@ export function AudioFileInput({
           rightSectionWidth={68}
         />
 
-        <Text size="xs" c="dimmed">
+        {!compact && <Text size="xs" c="dimmed">
           {i18next.t("ui.selected")} {selectedName}{i18next.t("ui.thePickerReadsAudioFilesDirectlyFromTheHubSd")}
-        </Text>
+        </Text>}
       </Stack>
 
       <AppModal

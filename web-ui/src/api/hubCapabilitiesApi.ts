@@ -1,4 +1,5 @@
 export type HubCapabilities = {
+  piShutdown: boolean;
   javascriptAutomation: boolean;
   fileManager: boolean;
   deviceConfiguration: boolean;
@@ -8,6 +9,7 @@ export type HubCapabilities = {
 };
 
 export const EMPTY_HUB_CAPABILITIES: HubCapabilities = {
+  piShutdown: false,
   javascriptAutomation: false,
   fileManager: false,
   deviceConfiguration: false,
@@ -36,6 +38,7 @@ export async function getHubCapabilities(): Promise<HubCapabilities> {
       Partial<HubCapabilities>;
 
   return {
+    piShutdown: data.piShutdown === true,
     javascriptAutomation:
       data.javascriptAutomation === true,
 

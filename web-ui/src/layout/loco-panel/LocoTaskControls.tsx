@@ -1,7 +1,7 @@
 import { Badge, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
 import { IconPlayerStop, IconX } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import { locoTaskDetail, stationLegLabel, type LocoTaskStatus } from "../../services/locoTaskStatus";
+import { locoTaskDetail, stationLegLabel, taskWaitReason, type LocoTaskStatus } from "../../services/locoTaskStatus";
 import { endLocoTask, sendDriverAction } from "./useLocoTasks";
 import "./LocoTaskControls.css";
 
@@ -30,7 +30,10 @@ export default function LocoTaskControls({ task, compact = false, disabled, emer
   const title = name.replace(/^Quick route\s*·\s*#\d+\s*·\s*/i, "");
   const stationLeg = stationLegLabel(sequence);
   const route = stationLeg || movement?.state.routeDescription;
-  const detail = compact ? "" : locoTaskDetail(task, t);
+  const detail = compact && !sequence?.eventProgress
+    ? sequence?.stationRouteId && !movement?.state.moving && sequence.status === "running"
+      ? taskWaitReason(sequence, movement?.state, String, t, "card") : ""
+    : locoTaskDetail(task, t);
   const progress = stationLeg
     ? t(sequence?.stepIndex === 2 ? "ui.sequenceReturn" : "ui.sequenceOutbound")
     : task.progress && t("ui.sequenceRunningRoute", { progress: task.progress.replace(/^route /, "") });
@@ -50,7 +53,7 @@ export default function LocoTaskControls({ task, compact = false, disabled, emer
       <div className={compact ? "loco-card-task-rows" : "loco-panel-task-rows"}>
         <div>{heading}</div>
         <div>{path}</div>
-        {compact ? <div>{counter}</div> : (
+        {compact ? <div>{detail ? <Text size="xs" truncate title={detail}>{detail}</Text> : counter}</div> : (
           <>
             <Group gap={5} justify="center" wrap="nowrap">
               {counter}

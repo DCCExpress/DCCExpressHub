@@ -190,3 +190,50 @@ test("Quick Route needs a stopped locomotive with no active owner, including a s
   assert.equal(quickRouteError("locomotive_moving", key => key), "ui.quickRouteMoving");
   assert.equal(quickRouteError("track_power_off", key => key), "track_power_off");
 });
+
+test("station event countdown overrides the card reason, then restores sensor information", () => {
+  const t = (key, args) => key === "ui.sequenceWaitDuration" ? args.seconds + " s" : key;
+  const parent = { ...sequence("running", "Running route 1/2"), eventProgress: {
+    trigger: "beforeDeparture", name: "Engine", function: 6, kind: "on", seconds: 15,
+  }};
+  const leg = { info: "Waiting for S1", moving: false };
+  const expected = "15 s · Engine (F6) · ui.evt_on · ui.evt_beforeDeparture";
+  assert.equal(taskWaitReason(parent, leg, String, t, "card"), expected);
+  assert.equal(taskWaitReason(parent, leg, String, t), expected);
+  assert.equal(locoTaskDetail({ sequence: parent }, t), expected);
+  parent.eventProgress = { trigger: "passing", name: null, function: 2, kind: "pulse", seconds: 0 };
+  assert.equal(taskWaitReason(parent, leg, String, t, "card"), "F2 · ui.evt_pulse · ui.evt_passing");
+  assert.equal(taskWaitReason(parent, leg, String, t), "");
+  parent.eventProgress = null;
+  assert.equal(taskWaitReason(parent, leg, String, t, "card"), "ui.locoWaitingFor");
+});
+
+test("audio actions show the file instead of a decoder function", () => {
+  const state = { ...sequence("running", "Running route 1/2"), eventProgress: {
+    trigger: "arrived", kind: "playAudio", function: -1, name: "Platform.wav", seconds: 0,
+  }};
+  assert.equal(taskWaitReason(state, undefined, String, k => k, "card"),
+    "Platform.wav · ui.movementActionPlayAudio · ui.evt_arrived");
+});
+
+test("station departure phases appear on the card until sensor tracking takes over", () => {
+  const parent = { ...sequence("running", "Running route 1/2"), stationRouteId: "station" };
+  const t = key => key;
+  for (const [info,key] of [["Waiting for clear station section","stationClearWait"],
+    ["Setting station turnouts","stationSettingTurnouts"], ["Waiting for station turnout alignment","stationAlignmentWait"], ["Station route secured","stationSecured"],
+    ["Station departing","stationDeparting"]]) {
+    assert.equal(taskWaitReason(parent, { info, moving: false }, String, t, "card"), "ui." + key);
+    assert.equal(locoTaskDetail({ sequence: parent, message: info }, t), "ui." + key);
+    assert.equal(taskWaitReason(parent, { info, moving: true }, String, t), "");
+  }
+  parent.eventProgress = {trigger:"beforeDeparture", kind:"playAudio", name:"Platform.wav", seconds:0};
+  assert.match(taskWaitReason(parent, undefined, String, t, "card"), /Platform.wav.*stationSecured/);
+});
+
+test("a delay shows remaining seconds without a function number", () => {
+  const state = { ...sequence("running", "Running route 1/2"), eventProgress: {
+    trigger: "arrived", kind: "delay", function: -1, name: null, seconds: 4,
+  }};
+  assert.equal(taskWaitReason(state, undefined, String, (k,v) => v ? v.seconds + " s" : k, "card"),
+    "4 s · ui.movementActionDelay · ui.evt_arrived");
+});

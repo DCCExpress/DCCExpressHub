@@ -317,6 +317,6 @@ export default function SandboxEntry() {
   }
 
   return (
-    <App />
+    <App piShutdown={capabilities?.piShutdown === true} />
   );
 }

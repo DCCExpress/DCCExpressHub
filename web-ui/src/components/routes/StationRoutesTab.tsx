@@ -1,4 +1,6 @@
-import { ActionIcon, Box, Button, Group, Paper, Select, Stack, Table, Text, TextInput, Badge, ScrollArea, SegmentedControl, Switch, Tooltip } from "@mantine/core";
+import MovementEventEditor from "@/components/movement/MovementEventEditor";
+import { invalidBinding, missingBinding, eventPlaces, validAction, type EventPlace } from "@/domain/movementEvents";
+import { Tabs, ActionIcon, Box, Button, Group, Paper, Select, Stack, Table, Text, TextInput, Badge, ScrollArea, SegmentedControl, Switch, Tooltip } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import AppModal from "@/components/common/AppModal";
@@ -167,7 +169,28 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
     (!draft.returnVia || draft.returnVia.every(v => !!v.targetId)) &&
     stations.some(s => s.value === draft.fromStationId) && stations.some(s => s.value === draft.toStationId);
   const pathMissing = complete && !choices?.destinations.has(draft.toStationId);
-  const valid = !!draft?.name.trim() && hasLoco && !conflict && !invalidWait && complete && !pathMissing;
+  const selectedLoco = locos.find(l => l.id === draft?.locoId);
+  const actions = draft?.eventActions ?? [];
+  const places: EventPlace[] = [
+    { value: "all", label: mt("evtAll"), passing: false },
+    { value: "ends", label: mt("evtEnds"), passing: false },
+    { value: "stops", label: mt("evtStops"), passing: false },
+  ];
+  if (draft) {
+    for (const id of new Set([draft.fromStationId, draft.toStationId]))
+      if (id) places.push({ value: "station:" + id, label: nameFor(id), passing: false });
+    for (const point of [...draft.via, ...(draft.returnVia ?? [])]) {
+      const value = point.type + ":" + point.targetId;
+      if (point.targetId && !places.some(p => p.value === value && p.passing === !point.wait))
+        places.push({ value, label: viaName(point) || point.targetId, passing: !point.wait });
+    }
+  }
+  const skipped = [...new Set(actions.filter(a => missingBinding(selectedLoco, a)).map(a => "#" + a.bindingId))];
+  const actionError = actions.some(a => invalidBinding(selectedLoco, a)) ? mt("evtMissing")
+    : actions.some(a => a.kind === "playAudio" && !a.audioName) ? mt("evtAudioMissing")
+    : actions.length > 64 || actions.some(a => !validAction(a) || !eventPlaces(a.event, places).some(p => p.value === a.scope))
+      ? mt("evtInvalid") : null;
+  const valid = !actionError && !!draft?.name.trim() && hasLoco && !conflict && !invalidWait && complete && !pathMissing;
   const persist = async (next: StationRouteDefinition[]) => {
     setSaving(true);
     setError(null);
@@ -219,7 +242,7 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
       </ScrollArea>
       </Stack>}
       <AppModal opened={draft !== null} onClose={closeEditor} title={mt("stationEditorTitle")}
-        size="min(1000px, 94vw)" centered draggable
+        size="min(1160px, 94vw)" centered draggable
         styles={{ content: { height: "min(760px, 94dvh)", display: "flex", flexDirection: "column", overflow: "hidden" },
           body: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } }}>
         {draft && <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
@@ -266,26 +289,45 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
                   </Tooltip>
                 </Group>
               </Group>
-              <Paper withBorder p="sm" radius="md">
-                <Stack gap="xs">
-                  <Text fw={600} size="sm">{mt("stationWaitTitle")}</Text>
-                  {waits.map(({ field, wait, label }) =>
-                    <Group key={field} justify="space-between" gap="xs">
-                      <Text size="sm" fw={500} truncate="end"
-                        title={label} style={{ flex: "1 1 150px" }}>{label}</Text>
-                      <Box w="min(370px, 100%)">
-                        <RouteWaitFields step={wait} final fillWidth label={label}
-                          update={patch => update({ [field]: normalizeStationRouteWait({ ...wait, ...patch }) })}/>
-                      </Box>
-                    </Group>)}
-                </Stack>
-              </Paper>
-              {viaPanel(false)}
-              {viaPanel(true)}
+              <Tabs defaultValue="route" keepMounted={false}>
+                <Tabs.List>
+                  <Tabs.Tab value="route">{mt("evtRoute")}</Tabs.Tab>
+                  <Tabs.Tab value="events" color={actionError ? "red" : skipped.length ? "orange" : "blue"}>{mt("evtTitle")} ({actions.length})</Tabs.Tab>
+                </Tabs.List>
+                <Tabs.Panel value="route" pt="sm">
+                  <Stack gap="sm">
+                    <Paper withBorder p="sm" radius="md">
+                      <Stack gap="xs">
+                        <Text fw={600} size="sm">{mt("stationWaitTitle")}</Text>
+                        {waits.map(({ field, wait, label }) =>
+                          <Group key={field} justify="space-between" gap="xs">
+                            <Text size="sm" fw={500} truncate="end"
+                              title={label} style={{ flex: "1 1 150px" }}>{label}</Text>
+                            <Box w="min(370px, 100%)">
+                              <RouteWaitFields step={wait} final fillWidth label={label}
+                                update={patch => update({ [field]: normalizeStationRouteWait({ ...wait, ...patch }) })}/>
+                            </Box>
+                          </Group>)}
+                      </Stack>
+                    </Paper>
+                    {viaPanel(false)}
+                    {viaPanel(true)}
+                  </Stack>
+                </Tabs.Panel>
+                <Tabs.Panel value="events" pt="sm">
+                  <MovementEventEditor loco={selectedLoco} places={places} actions={actions}
+                    onChange={eventActions => update({ eventActions })}/>
+                </Tabs.Panel>
+              </Tabs>
             </Stack>
           </ScrollArea>
-          {(error || invalidWait || noDestination || pathMissing) && <Text role="alert" c="red" size="sm" mah={72} style={{ overflowY: "auto" }}>
-            {error || (invalidWait ? mt("sequenceWaitRange", { block: invalidWait.label }) : mt(noDestination ? "stationNoDestination" : "stationShuttleNoReturn"))}
+          {selectedLoco && skipped.length > 0 && !actionError && (
+            <Text role="status" c="orange" size="sm" mah={72} style={{ overflowY: "auto" }}>
+              {mt("evtBindingUnresolved")} {skipped.join(", ")}
+            </Text>
+          )}
+          {(error || actionError || invalidWait || noDestination || pathMissing) && <Text role="alert" c="red" size="sm" mah={72} style={{ overflowY: "auto" }}>
+            {error || actionError || (invalidWait ? mt("sequenceWaitRange", { block: invalidWait.label }) : mt(noDestination ? "stationNoDestination" : "stationShuttleNoReturn"))}
           </Text>}
           <Group justify="flex-end">
             <Button variant="default" disabled={saving} onClick={closeEditor}>{mt("cancel")}</Button>

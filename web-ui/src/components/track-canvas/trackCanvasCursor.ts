@@ -9,6 +9,7 @@ import {
 } from "../../models/editor/core/ClickableBaseElement";
 
 import { EmergencyButtonElement } from "../../models/editor/elements/EmergencyButtonElement";
+import { AutomationButtonElement } from "../../models/editor/elements/AutomationButtonElement";
 
 import {
   AudioButtonElement,
@@ -65,6 +66,7 @@ export function isTrackCanvasPointerElement(
     element instanceof ClickableBaseElement ||
     element instanceof AudioButtonElement ||
     element instanceof EmergencyButtonElement ||
+    element instanceof AutomationButtonElement ||
     element instanceof BlockElement
   );
 }

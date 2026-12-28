@@ -42,7 +42,7 @@ public sealed partial class SequentialMovementRuntime
         int StepCount, int? LocoAddress, string? Info, string? Error,
         bool Repeat = false, bool FinishAfterCycle = false,
         string? StationRouteId = null, string? StationFrom = null, string? StationTo = null,
-        int? CurrentBlockId = null, int? TargetBlockId = null);
+        int? CurrentBlockId = null, int? TargetBlockId = null, MovementEventProgress? EventProgress = null);
 
     sealed class Run : IDisposable
     {
@@ -115,7 +115,8 @@ public sealed partial class SequentialMovementRuntime
             var state = new State(run.Definition.Id, run.Definition.Name, status,
                 index, run.Definition.Steps.Length, run.LocoAddress, info, error,
                 run.Definition.Repeat, run.CycleEnd.IsCancellationRequested && (status is "running" or "waiting"),
-                station?.Plan.RouteId, station?.From, station?.To, station?.Source, station?.Target);
+                station?.Plan.RouteId, station?.From, station?.To, station?.Source, station?.Target,
+                status is "running" or "waiting" or "finishing" ? station?.Monitor?.Read() : null);
             run.State = state;
             if (station != null && status is "completed" or "aborted" or "stopped" or "error")
             {
@@ -885,6 +886,20 @@ public sealed partial class SequentialMovementRuntime
                 _movement.ReleaseSequentialLocomotive(run.LocoAddress.Value, run.Prefix);
             lock (_gate) _running.Remove(run.Definition.Id);
             run.Dispose();
+        }
+    }
+
+    // Both saved sequences and station shuttles live here, regardless of which
+    // client or timetable started them. Only target runs active at this click.
+    public int FinishAllAfterCycle()
+    {
+        lock (_gate)
+        {
+            var count = 0;
+            foreach (var run in _running.Values.ToArray())
+                if (!run.CycleEnd.IsCancellationRequested && FinishAfterCycle(run.Definition.Id))
+                    count++;
+            return count;
         }
     }
 

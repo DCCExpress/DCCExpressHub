@@ -420,6 +420,13 @@ export type TrainDriverResponsePayload = {
 };
 
 export type SequentialMovementStatePayload = {
+  eventProgress?: {
+    trigger: import("./movementEvents").MovementEventAction["event"];
+    kind: import("./movementEvents").MovementEventAction["kind"];
+    function: number;
+    name: string | null;
+    seconds: number;
+  } | null;
   sequenceId: string;
   /** Station shuttles have a distinct sequenceId per launch. */
   stationRouteId?: string | null;
@@ -727,7 +734,7 @@ export type ServerWsPayloadMap = {
 
   flowStateChanged: FlowRuntimeSnapshotPayload;
   flowLog: FlowRuntimeLogPayload;
-  hubNotification: { title: string; message: string; level: "success" | "warning" | "error" };
+  hubNotification: { movementEvent?: boolean; title: string; message: string; level: "success" | "warning" | "error" };
   flowResponse: FlowResponsePayload;
 
   timetableStateChanged: TimetableRuntimeStatePayload;

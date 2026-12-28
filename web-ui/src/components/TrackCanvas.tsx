@@ -19,6 +19,7 @@ import {
   TrackTurnoutThreeWayElement,
 } from "../models/editor/elements/TrackTurnoutThreeWayElement";
 import { EmergencyButtonElement } from "../models/editor/elements/EmergencyButtonElement";
+import { AutomationButtonElement } from "../models/editor/elements/AutomationButtonElement";
 import { AudioButtonElement } from "../models/editor/elements/AudioButtonElement";
 import type { Loco } from "@domain/types";
 import { BlockElement } from "../models/editor/elements/BlockElement";
@@ -420,9 +421,11 @@ export default function TrackCanvas({
     pointerId: number;
     element:
       | IndustryElement
+      | AutomationButtonElement
       | TrackSignalElement
       | TrackTurnoutDoubleElement
       | RouteTurnoutElement | TrackTurnoutThreeWayElement;
+    automationMode?: AutomationButtonElement["mode"];
     startX: number;
     startY: number;
     moved: boolean;
@@ -1345,6 +1348,13 @@ export default function TrackCanvas({
           hitElement.press();
           return;
         }
+        if (hitElement instanceof AutomationButtonElement && touchPointsRef.current.size === 1) {
+          // A drag, pinch or remote change of action during a tap must not start trains.
+          pendingRuntimePopupTapRef.current = { pointerId: ev.pointerId, element: hitElement,
+            automationMode: hitElement.mode, startX: mouseX, startY: mouseY, moved: false };
+          try { canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+          return;
+        }
         if (hitElement instanceof AudioButtonElement) {
           hitElement.press(() => {
             invalidate();
@@ -1624,6 +1634,10 @@ export default function TrackCanvas({
 
         if (!pendingPopupTap.moved) {
           const popupElement = pendingPopupTap.element;
+          if (popupElement instanceof AutomationButtonElement) {
+            if (!editModeRef.current && popupElement.mode === pendingPopupTap.automationMode) popupElement.press();
+            return;
+          }
           const popupClientX = ev.clientX;
           const popupClientY = ev.clientY;
 

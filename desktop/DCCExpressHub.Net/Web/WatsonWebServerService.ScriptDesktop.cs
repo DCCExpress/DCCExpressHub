@@ -61,6 +61,16 @@ public sealed partial class WatsonWebServerService
             WatsonHttpMethod.POST,
             DesktopControlApi.ShutdownPath,
             DesktopShutdownAsync);
+
+        Add(server, WatsonHttpMethod.POST, "/api/system/pi-shutdown", async ctx =>
+        {
+            var result = await Service<PiShutdownApi>().ShutdownAsync(
+                ctx.Request.Source.IpAddress,
+                ctx.Request.RetrieveHeaderValue("X-Hub-Track-Power"),
+                ctx.Token,
+                ctx.Request.RetrieveHeaderValue("Sec-Fetch-Site"));
+            await SendAsync(ctx, result);
+        });
     }
 
     async Task ScriptInfoEventsAsync(

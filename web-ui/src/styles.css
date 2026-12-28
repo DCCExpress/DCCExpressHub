@@ -135,19 +135,71 @@ button,
   max-width: none;
 }
 
-@media (max-width: 480px) {
-  .app-header {
-    align-items: flex-start;
-  }
+.home-tools {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding-top: 6px;
+}
 
-  .app-header-main {
-    flex: 1 1 100%;
-  }
+.home-devices {
+  display: flex;
+  justify-content: center;
+  flex: 1 1 140px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--mantine-font-size-xs);
+  overflow-wrap: anywhere;
+}
 
+.home-devices li {
+  min-width: 0;
+}
+
+.home-devices li span {
+  font-size: inherit;
+}
+
+@media (max-width: 500px) {
   .app-header-actions {
-    width: 100%;
+    flex-grow: 1;
+    justify-content: space-between;
+  }
+
+  .home-tools {
+    justify-content: space-between;
+  }
+
+  .home-tools .home-devices {
+    order: 1;
     justify-content: flex-end;
   }
+
+}
+
+.action-card .home-drive-link {
+  font: inherit;
+}
+
+.home-drive-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.action-card .home-share {
+  position: relative;
+  flex: 0 0 auto;
+  max-width: 46%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.home-share svg {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
 }
 
 .action-card {

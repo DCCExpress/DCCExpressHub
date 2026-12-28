@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { load } from "./editor-test-runtime.mjs";
 
 const here =
   path.dirname(
@@ -113,7 +114,7 @@ test("Movement UI translation keys stay in sync for English Hungarian and German
   }
 });
 
-test("Every static Movement translation reference exists in all three UI locales", () => {
+test("Static Movement keys and generated event labels exist in all three UI locales", async () => {
   const en =
     readJson(
       "src/i18n/ui.en.json"
@@ -164,7 +165,7 @@ test("Every static Movement translation reference exists in all three UI locales
   const keys =
     [
       ...sources.matchAll(
-        /\b(?:mt|movementText)\(\s*"([^"]+)"/g
+        /\b(?:mt|movementText)\(\s*"([^"]+)"(?=\s*[,)])/g
       ),
     ].map(
       match =>
@@ -176,6 +177,13 @@ test("Every static Movement translation reference exists in all three UI locales
       0,
     "Movement translation references were not found"
   );
+
+  // The event editor builds these keys at runtime from the trigger and action.
+  const { triggers } = await load("domain/movementEvents");
+  for (const event of triggers) {
+    keys.push(`evt_${event}`, `evtHint_${event}`);
+  }
+  keys.push("evt_on", "evt_off", "evt_pulse");
 
   for (
     const key of

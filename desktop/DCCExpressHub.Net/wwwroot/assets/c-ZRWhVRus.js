@@ -1,4 +1,4 @@
-import{_ as e,i as t,n,t as r}from"./c-CmdWTYiT.js";import{I as i,L as a}from"./app-v2.js";var o=`                    GNU GENERAL PUBLIC LICENSE\r
+import{_ as e,i as t,n,t as r}from"./c-CmdWTYiT.js";import{L as i,R as a}from"./app-v2.js";var o=`                    GNU GENERAL PUBLIC LICENSE\r
                        Version 3, 29 June 2007\r
 \r
  Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>\r
@@ -679,6 +679,56 @@ DCCExpressHub uses [GPL v3.0](LICENSE). Third-party works retain their own terms
 ## Web interface
 
 This inventory covers non-development entries in the web UI lockfile, including transitive dependencies and type packages. Actual bundles vary by platform. Identical texts are grouped. For MIT packages without bundled license files, attribution follows the upstream [uiw](https://github.com/uiwjs/react-codemirror/blob/master/LICENSE) and [react-remove-scroll-bar](https://github.com/theKashey/react-remove-scroll-bar/blob/master/LICENSE) notices.
+
+### qrcode.react@4.2.0 · ISC
+
+~~~~text
+ISC License
+
+Copyright (c) 2015, Paul O’Shannessy
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+This product bundles QR Code Generator, which is available under a
+"MIT" license. For details, see src/third-party/qrcodegen.
+~~~~
+
+### QR Code generator library (TypeScript) · MIT
+
+~~~~text
+MIT License
+
+Copyright (c) Project Nayuki.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+~~~~
 
 ### @babel/runtime@7.29.7 · MIT
 

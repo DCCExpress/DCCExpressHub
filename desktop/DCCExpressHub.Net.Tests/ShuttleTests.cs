@@ -212,7 +212,8 @@ internal static class ShuttleTests
         var start = current ? runtime.Start("s","current",7,3) : runtime.Start("s");
         Check(start.Ok && start.State?.StepCount == 5, mode + " start " + start.Error);
         if (!repeat) Check(!runtime.FinishAfterCycle("s"), "accepted single run");
-        if (loop) Check(runtime.FinishAfterCycle("s"), "running loop");
+        if (loop) Check(runtime.FinishAllAfterCycle() == 1, "global flag on running loop");
+        if (!repeat && !loop) Check(runtime.FinishAllAfterCycle() == 0, "global flag on single run");
         var requestedAt = 0L;
         var deadline = Environment.TickCount64 + 15000;
         var action = false;

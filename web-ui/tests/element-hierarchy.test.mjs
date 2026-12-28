@@ -22,8 +22,8 @@ const Straight = classes.get("TrackStraightElement");
 const Block = classes.get("BlockElement");
 const RouteButton = classes.get("RouteButtonElement");
 
-test("all 33 factory elements share the base, preserve identity on load, and clone without an assigned ID", () => {
-  assert.equal(classes.size, 33);
+test("all 34 factory elements share the base, preserve identity on load, and clone without an assigned ID", () => {
+  assert.equal(classes.size, 34);
   for (const [name, Class] of classes) {
     const element = new Class(2, 3);
     element.id = 42;

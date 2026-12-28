@@ -78,9 +78,7 @@ export default function ExternalDeviceStatusStrip() {
   const enabledAdapters = adapters.filter(item => item.enabled);
   const enabledHandhelds = handhelds.filter(item => item.enabled);
 
-  return <div style={{ alignSelf: "flex-start" }}>
-    <Text size="xs" fw={600}>External devices</Text>
-    <ul aria-label="External devices" style={{ margin: 0, paddingLeft: 22, fontSize: 12 }}>
+  return <ul className="home-devices" aria-label="External devices">
     {enabledAdapters.map(device => {
       const state = statuses.find(item => item.id === device.id);
       const online = available && !!state?.connected;
@@ -94,6 +92,5 @@ export default function ExternalDeviceStatusStrip() {
         {z21Status?.listeners?.some(x => x.port === device.udpPort && x.clients > 0) ? "Client detected" : z21Status?.listeners?.find(x => x.port === device.udpPort)?.state ?? "Offline"}
       </Text></li>
     )}
-    </ul>
-  </div>;
+  </ul>;
 }

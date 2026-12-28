@@ -20,6 +20,22 @@ static class DecoderTests
 
         using var temp = new TempLayout();
         var paths = new AppPaths(temp.Root);
+        Directory.CreateDirectory(paths.ConfigRootPath);
+        var api = new LocomotiveConfigApi(paths, null!, null!, null!, null!);
+        async Task SaveBindings(string secondName, int status)
+        {
+            using var stream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new[] {
+                new { id = 1, name = "Kürt" }, new { id = 2, name = secondName }
+            }));
+            if ((await api.SaveFunctionBindingsAsync(stream, default)).StatusCode != status)
+                throw new Exception($"Binding validation failed for {secondName}");
+        }
+        await SaveBindings("Kürt rövid", 200);
+        var savedBindings = (await api.GetFunctionBindingsAsync()).Body;
+        foreach (var duplicate in new[] { "Kürt", " KÜRT ", "ku\u0308rt" })
+            await SaveBindings(duplicate, 400);
+        if (!Equals((await api.GetFunctionBindingsAsync()).Body, savedBindings))
+            throw new Exception("Rejected bindings overwrote the saved list");
         var history = new DecoderReadHistory(paths);
         const string input = """{"locoId":"one","address":12,"mode":"pom","requested":[4,5,6],"cvValues":{"4":0,"5":255}}""";
         async Task Save(string data, int status)

@@ -747,7 +747,7 @@ export class LayoutView
     // Move by actual element type, preserving IDs and all button properties.
     const buttonTypes = new Set<string>([
       "button", "buttonscript", "audiobutton", "audiolistbutton",
-      "routebutton", "extendedroutebutton",
+      "routebutton", "extendedroutebutton", "automationbutton",
     ]);
     for (const layerData of source.layers) {
       const layer = layout.getLayer(layerData.id as LayerId);

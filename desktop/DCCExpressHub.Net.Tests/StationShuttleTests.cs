@@ -25,10 +25,10 @@ internal static class StationShuttleTests
 
     public static async Task Run()
     {
-        foreach (var mode in new[] { "fifo", "viaQueue", "independent", "cancelFirst" })
+        foreach (var mode in new[] { "guardThrough", "guardVia", "fifo", "viaQueue", "independent", "cancelFirst" })
             await Scenario(mode);
         Console.WriteLine("Station departures: oldest ready first, repeat, VIA, separate routes and cancellation PASS");
-        foreach (var mode in new[] { "sectionWait", "sectionFinish", "sectionStop", "viaRandom", "viaAuto", "viaBusy", "viaDivert", "randomPlatforms", "autoPlatforms", "randomBlocked", "dwell", "dwellStop", "dwellFinish", "dwellInvalid", "via", "reverseVia", "legacy", "once", "repeat", "last", "finish", "stop", "abort", "lost", "home", "movingLast", "movingStop" })
+        foreach (var mode in new[] { "sectionWait", "sectionFinish", "sectionStop", "viaRandom", "viaAuto", "viaBusy", "viaDivert", "randomPlatforms", "autoPlatforms", "randomBlocked", "dwell", "dwellPass", "dwellStop", "dwellFinish", "dwellInvalid", "via", "reverseVia", "legacy", "once", "repeat", "last", "finish", "stop", "abort", "lost", "home", "movingLast", "movingStop" })
             await Scenario(mode);
         Console.WriteLine("Station shuttles: alternative platforms, occupancy, repeat, flags, stop, abort and tracking PASS");
     }
@@ -37,6 +37,7 @@ internal static class StationShuttleTests
     {
         using var temp = new TempLayout();
         var env = new AppPaths(temp.Root);
+        var guard = mode is "guardThrough" or "guardVia";
         var legacy = mode == "legacy";
         var dwell = mode.StartsWith("dwell", StringComparison.Ordinal);
         var platforms = mode is "randomPlatforms" or "autoPlatforms";
@@ -44,11 +45,14 @@ internal static class StationShuttleTests
         var viaTracks = sections || mode is "viaRandom" or "viaAuto" or "viaBusy" or "viaDivert";
         var repeat = !viaTracks && !dwell && !legacy && !platforms && mode is not ("once" or "randomBlocked");
         string[] names = viaTracks ? ["A1", "C1", "B1", "C2", "D1", "D2", "F1", "X1"] : ["A1", "A2", "B1", "B2"];
-        if (mode == "viaQueue") names[3] = "C1";
+        if (guard || mode == "viaQueue") names[3] = "C1";
         var elements = names.SelectMany((name, i) => new object[] {
             new { id = i + 1, name, type = "trackblock", stationId = dwell && i == 1 ? "C" : name[..1], sensorAddress = 11 + i, length = 600 },
             new { id = 11 + i, type = "tracksensor", address = 11 + i }
         });
+        if (mode == "guardVia")
+            elements = elements.Append(new { id = 31, type = "trackturnoutleft", turnoutAddress = 41,
+                outputMode = "accessory", turnoutClosedValue = true });
         MovementPageModel Page(int from, int to) => new() {
             ExpectedLocoAddress = 7, RouteRef = new() {
                 FromBlockId = from, ToBlockId = to, Direction = from <= 2 ? "forward" : "reverse",
@@ -97,7 +101,7 @@ internal static class StationShuttleTests
                 AwayWait = new() { WaitMode = "fixed" }
             };
         }
-        if (mode == "viaQueue") plan.Outbound[0].RouteRef!.ViaBlockIds = [4];
+        if (guard || mode == "viaQueue") plan.Outbound[0].RouteRef!.ViaBlockIds = [4];
         var table = plan.Outbound.Concat(plan.Inbound).Select(p => {
             var r = p.RouteRef!;
             int[] ids = [r.FromBlockId, ..r.ViaBlockIds, r.ToBlockId];
@@ -106,15 +110,39 @@ internal static class StationShuttleTests
                 fromBlockId = r.FromBlockId, toBlockId = r.ToBlockId, variantId = r.VariantId,
                 locoDirection = r.Direction, arrivalDirection = r.Direction, nodes,
                 blockPath = ids.Select((id, nodeIndex) => new { id, nodeIndex, name = names[id - 1] }),
-                edgePath = nodes.Skip(1).Select((to,i) => new { from = nodes[i], to, locoDirection = r.Direction })
+                edgePath = nodes.Skip(1).Select((to,i) => new { from = nodes[i], to, locoDirection = r.Direction,
+                    turnoutStates = mode == "guardVia" && ids[i] == 4 ? new[] { new { address = 41, closed = true } } : [] })
             };
         });
+        object ActionRow(string trigger, string kind, string scope = "all", int pulseMs = 10, int delayMs = 0, int bindingId = 32) =>
+            new { @event = trigger, kind, scope, bindingId, pulseMs, delayMs };
+        object AudioRow(string trigger, bool wait, string file = "platform.wav") => new {
+            @event = trigger, kind = "playAudio", scope = "all", audioName = "/sd/audio/" + file,
+            audioWaitForEnd = wait, delayMs = 0
+        };
+        object[] eventActions = mode switch {
+            "repeat" => [ActionRow("started","on"), ActionRow("departing","pulse"), ActionRow("finished","off"),
+                ActionRow("started","pulse",bindingId:34), ActionRow("started","on",bindingId:35),
+                ActionRow("started","pulse",bindingId:33), ActionRow("started","pulse",bindingId:33)],
+            "last" => [AudioRow("started", true), ActionRow("started", "on"),
+                AudioRow("beforeDeparture", false), ActionRow("finished", "off")],
+            "once" => [AudioRow("started", true, "missing.wav"), ActionRow("started","on"), ActionRow("beforeDeparture","off","station:A"),
+                ActionRow("departing","pulse","station:A"), ActionRow("departed","on","station:A"),
+                ActionRow("arrived","off","station:B"), AudioRow("beforeDeparture", true), AudioRow("finished", false), AudioRow("finished", false, "removed.wav"), ActionRow("finished","on")],
+            "dwell" => [ActionRow("arrived","off","stops"),
+                ActionRow("beforeDeparture","on","stops", delayMs: 300),
+                new { @event = "beforeDeparture", scope = "stops", kind = "delay", delayMs = 350 },
+                ActionRow("departing","pulse","stops", pulseMs: 100, delayMs: 200)],
+            "dwellPass" => [ActionRow("passing","pulse","station:C"), ActionRow("arrived","off","station:C")],
+            "abort" => [ActionRow("started","pulse","all",30000)],
+            _ => []
+        };
         File.WriteAllText(Path.Combine(env.ConfigRootPath, "layout.json"), JsonSerializer.Serialize(new {
             layers = new[] { new { elements } }, stationRoutes = new[] { new {
                 id = "route", fromStationId = reversed ? "B" : "A", toStationId = reversed ? "A" : "B",
                 via = split ? new[] { new { type = "block", targetId = reversed ? "4" : "2" } } : [],
                 returnVia = split ? new[] { new { type = "block", targetId = reversed ? "2" : "4" } } : [],
-                repeat, locoId = "seven"
+                eventActions, repeat, locoId = "seven"
             } },
             routeTopology = new { graph = new { ready = true, nodes = names.Select(name => new { name }) }, routeTable = table }
         }));
@@ -147,7 +175,7 @@ internal static class StationShuttleTests
             var via = route["via"]![0]!;
             via["type"] = "station";
             via["targetId"] = "C";
-            via["wait"] = JsonSerializer.SerializeToNode(new { waitMode = "fixed", waitSeconds = mode == "dwell" ? 1 : 30 });
+            if (mode != "dwellPass") via["wait"] = JsonSerializer.SerializeToNode(new { waitMode = "fixed", waitSeconds = mode == "dwell" ? 1 : 30 });
             route["returnVia"]![0]!["wait"] = JsonSerializer.SerializeToNode(new {
                 waitMode = "random", minSeconds = 1, maxSeconds = mode == "dwellInvalid" ? 0 : 1
             });
@@ -164,7 +192,7 @@ internal static class StationShuttleTests
             route["shuttle"] = false;
             File.WriteAllText(file, root.ToJsonString());
         }
-        File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"), """[{"id":"seven","address":7,"cruisingSpeed":24,"maxSpeed":30}]""");
+        File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"), """[{"id":"seven","address":7,"cruisingSpeed":24,"maxSpeed":30,"functions":[{"bindingId":32,"number":6,"name":"Engine"}]}]""");
         var state = new HubState { TrackPower = true };
         var layout = new LayoutRuntime(env, state);
         Check(layout.SaveDetectionMode("occupancy"), "occupancy");
@@ -179,9 +207,22 @@ internal static class StationShuttleTests
         var draw = new PlatformDraw();
         var runtime = new SequentialMovementRuntime(movement, layout, state, env,
             NullLogger<SequentialMovementRuntime>.Instance, draw);
+        var audio = new ConcurrentQueue<MovementAudioRequest>();
+        if (mode != "last") movement.AudioRequested += audio.Enqueue;
+        var eventWarnings = new ConcurrentQueue<(int, string, string)>();
+        movement.MovementEventWarning += (address, reason, file) => eventWarnings.Enqueue((address, reason, file));
+        if (mode == "last")
+        {
+            Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "sd", "audio"));
+            File.WriteAllBytes(Path.Combine(env.ContentRootPath, "sd", "audio", "platform.wav"), []);
+        }
+        var progress = new ConcurrentQueue<MovementEventProgress>();
+        runtime.Changed += snapshot => {
+            if (snapshot.EventProgress is { } item) progress.Enqueue(item);
+        };
         var driver = new TrainDriverRuntime(movement, runtime);
         layout.SetBlock(1, "", 7);
-        if (mode is "fifo" or "viaQueue" or "independent" or "cancelFirst")
+        if (guard || mode is "fifo" or "viaQueue" or "independent" or "cancelFirst")
         {
             // #18 queues first for B1. #7 is listed first in the layout and
             // requests service just after B1 opens, between #18's retries.
@@ -192,7 +233,16 @@ internal static class StationShuttleTests
             second["id"] = "older";
             second["locoId"] = "eighteen";
             routes.Add(second);
-            if (mode == "viaQueue")
+            if (guard)
+            {
+                Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "sd", "audio"));
+                File.WriteAllBytes(Path.Combine(env.ContentRootPath, "sd", "audio", "depart.wav"), []);
+                routes[0]!["eventActions"] = JsonSerializer.SerializeToNode(new[] {
+                    new { @event = "beforeDeparture", kind = "playAudio", audioName = "/sd/audio/depart.wav",
+                        audioWaitForEnd = true, scope = mode == "guardVia" ? "block:4" : "station:A" }
+                });
+            }
+            if (mode is "viaQueue" or "guardVia")
                 routes[0]!["via"] = JsonSerializer.SerializeToNode(new[] {
                     new { type = "block", targetId = "4", wait = new { waitMode = "fixed", waitSeconds = 0 } }
                 });
@@ -224,6 +274,63 @@ internal static class StationShuttleTests
                 layout.SetSensor((ushort)(10 + to), true);
                 layout.SetSensor((ushort)(10 + source), false);
             };
+            if (guard)
+            {
+                layout.SetBlock(3, "", 0);
+                var phases = new ConcurrentQueue<string>();
+                movement.Changed += value => { if (value.Info != null) phases.Enqueue(value.Info); };
+                var leader = runtime.StartStationShuttle("a", next, tracking.IsCertainAt);
+                Check(leader.Ok, mode + " " + leader.Error);
+                if (mode == "guardVia")
+                {
+                    for (int i = 0; i < 300 && departures.IsEmpty; i++) await Task.Delay(10);
+                    Check(departures.TryDequeue(out var loco) && loco == 7 && targets.TryDequeue(out var via) && via == 4,
+                        "first VIA leg missing");
+                    layout.SetSensor(14, true);
+                    layout.SetSensor(11, false);
+                }
+                for (int i = 0; i < 400 && audio.IsEmpty; i++) await Task.Delay(10);
+                Check(audio.Count == 1 && departures.IsEmpty, mode + " announcement before speed");
+                var rival = runtime.StartStationShuttle("z", first, tracking.IsCertainAt);
+                Check(rival.Ok, mode + " competing shuttle " + rival.Error);
+                var direct = await dispatcher.AcquireLegAsync(new DispatcherLegRequest("test-rival", "rival", 18, 2, 3, [], [], []));
+                Check(!direct.Ok, "competing dispatcher acquired announced route");
+                if (mode == "guardThrough") layout.SetBlock(3, "", 9);
+                else
+                {
+                    Check(phases.Contains("Setting station turnouts") && layout.TryGetTurnoutClosed(41, out var closed) && closed,
+                        "VIA announcement before turnout setup");
+                    layout.SetTurnout(41, false);
+                }
+                await Task.Delay(250);
+                Check(departures.IsEmpty && state.Locos[7].Speed == 0 && movement.CompleteAudio(audio.Single().RequestId, true), "announcement lost");
+                if (mode == "guardThrough")
+                {
+                    await Task.Delay(350);
+                    Check(departures.IsEmpty, "manual occupancy during announcement ignored");
+                    layout.SetBlock(3, "", 0);
+                }
+                else
+                {
+                    await Task.Delay(350);
+                    Check(state.Locos[7].Speed == 0 && phases.Contains("Waiting for station turnout alignment"),
+                        "ignored turnout position change");
+                    layout.SetTurnout(41, true);
+                }
+                // MotionStarted is emitted only once per child, even after a VIA dwell.
+                for (int i = 0; i < 300 && state.Locos[7].Speed == 0; i++) await Task.Delay(10);
+                Check(state.Locos[7].Speed > 0 && !departures.Contains(18) && audio.Count == 1,
+                    mode + " wrong departure or repeated audio " + string.Join(" / ", runtime.Snapshot().Select(s => s.Error ?? s.Info)));
+                Check(runtime.Stop("a", false), "stop leader");
+                for (int i = 0; i < 400 && !departures.Contains(18); i++) await Task.Delay(10);
+                Check(departures.LastOrDefault() == 18, mode + " claim not released");
+                runtime.Stop("z", false);
+                for (int i = 0; i < 300 && movement.IsLocoManaged(18); i++) await Task.Delay(10);
+                var after = await dispatcher.AcquireLegAsync(new DispatcherLegRequest("test-after", "after", 18, 2, 3, [], [], []));
+                Check(after.Ok, "claim leaked " + after.Error);
+                dispatcher.ReleaseLeg("test-after");
+                return;
+            }
             var queued = runtime.StartStationShuttle("z", first, tracking.IsCertainAt);
             Check(queued.Ok, mode + " first " + queued.Error);
             await Task.Delay(150);
@@ -245,6 +352,11 @@ internal static class StationShuttleTests
             var timeout = Environment.TickCount64 + 12000;
             while (departures.Count < expectedOrder.Length && Environment.TickCount64 < timeout)
                 await Task.Delay(20);
+            if (mode == "independent")
+            {
+                Check(runtime.FinishAllAfterCycle() == 2, "global flag must include both waiting and moving trains");
+                Check(runtime.Snapshot().Count(s => s.FinishAfterCycle) == 2, "both clients see last cycle");
+            }
             runtime.Stop("a", false);
             runtime.Stop("z", false);
             for (var i = 0; i < 300 && (movement.IsLocoManaged(7) || movement.IsLocoManaged(18)); i++)
@@ -409,7 +521,15 @@ internal static class StationShuttleTests
                 if (child?.TargetBlockId is int target && child.CurrentBlockId is int from &&
                     state.Locos.TryGetValue(7, out var moving) && moving.Speed > 0 && visits.LastOrDefault() != target)
                 {
-                    if (from is 2 or 4) Check(Environment.TickCount64 - leftAt >= 1000, "VIA wait cut short");
+                    if (mode == "dwell" && from is 2 or 4)
+                    {
+                        var times = ((TestStation)cc).FunctionTimes.TakeLast(4).ToArray();
+                        Check(times.Length == 4 && times[1] - times[0] >= 980, "engine started before dwell ended");
+                        Check(times[2] - times[1] >= 630, "horn before engine run-up ended");
+                        Check(times[3] - times[2] >= 80, "horn pulse cut short");
+                        Check(Environment.TickCount64 - times[3] >= 180, "departure before post-pulse delay ended");
+                    }
+                    if (from == 4 || from == 2 && mode != "dwellPass") Check(Environment.TickCount64 - leftAt >= 1000, "VIA wait cut short");
                     visits.Add(target);
                     leftAt = Environment.TickCount64;
                     layout.SetSensor((ushort)(10 + target), true);
@@ -420,6 +540,22 @@ internal static class StationShuttleTests
             var end = runtime.Snapshot().Single();
             Check(!movement.IsLocoManaged(7) && end.Status == (mode == "dwellStop" ? "stopped" : "completed"),
                 mode + " " + end + " " + movement.Snapshot().LastOrDefault()?.Info);
+            Check(end.EventProgress == null, "stale event on completed card");
+            if (mode == "dwell")
+            {
+                Check(progress.Any(p => p is { Trigger: "beforeDeparture", Kind: "on", Function: 6, Name: "Engine", Seconds: 1 }),
+                    "missing engine countdown");
+                Check(progress.Any(p => p is { Trigger: "beforeDeparture", Kind: "delay", Function: -1, Seconds: 1 }),
+                    "standalone delay countdown");
+                Check(progress.Any(p => p is { Trigger: "departing", Kind: "pulse" }), "missing horn status");
+            }
+            if (mode == "dwell") Check(((TestStation)cc).Functions.Select(f => f.On).SequenceEqual([false,true,true,false,false,true,true,false]), "VIA actions");
+            if (mode == "dwellPass")
+            {
+                Check(waits.SequenceEqual([4]) && visits.SequenceEqual([2,3,4,1]), "pass through C and stop on return");
+                Check(((TestStation)cc).Functions.Select(f => f.On).SequenceEqual([true,false]), "passing pulse");
+                return;
+            }
             Check(waits.SequenceEqual(mode == "dwell" ? [2,4] : [2]) &&
                 visits.SequenceEqual(mode == "dwell" ? [2,3,4,1] : [2]), mode + " unexpected stops or departure");
             return;
@@ -430,7 +566,11 @@ internal static class StationShuttleTests
             var target = movement.Snapshot().Single(s => s.Status == "running").TargetBlockId!.Value;
             trips.Enqueue((source, target));
             if (mode == "movingStop") return;
-            if (mode == "movingLast" && source == 1) Check(runtime.FinishAfterCycle("run"), "flag in motion");
+            if (mode == "movingLast" && source == 1)
+            {
+                Check(runtime.FinishAllAfterCycle() == 1, "global flag in motion");
+                Check(runtime.FinishAllAfterCycle() == 0, "global flag must be idempotent");
+            }
             layout.SetSensor((ushort)(10 + target), true);
             layout.SetSensor((ushort)(10 + source), false);
         };
@@ -482,11 +622,24 @@ internal static class StationShuttleTests
             "missing station route accepted");
         Check(runtime.StartStationShuttle("wrong", plan with { LocoId = "another" }, tracking.IsCertainAt).Error ==
             "station_assignment_changed", "wrong assignment accepted");
+        if (mode == "once")
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "sd", "audio"));
+            File.WriteAllBytes(Path.Combine(directory.FullName, "platform.wav"), []);
+            File.WriteAllBytes(Path.Combine(directory.FullName, "removed.wav"), []);
+        }
+        if (mode == "repeat")
+        {
+            File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"), """
+                [{"id":"seven","address":7,"cruisingSpeed":24,"maxSpeed":30,"functions":[
+                 {"bindingId":33,"number":6},{"bindingId":34,"number":1},{"bindingId":34,"number":2},{"bindingId":35,"number":9}]}]
+                """);
+        }
         var start = runtime.StartStationShuttle("run", plan, tracking.IsCertainAt);
         Check(start.Ok && start.State?.StationRouteId == "route" && movement.IsLocoManaged(7), mode + " " + start.Error);
         Check(!runtime.StartStationShuttle("second", plan, tracking.IsCertainAt).Ok, "double booking");
         await Task.Delay(150);
-        Check(trips.IsEmpty && runtime.Snapshot().Single().Status == "waiting", "left for full station");
+        Check(trips.IsEmpty && (mode == "abort" || runtime.Snapshot().Single().Status == "waiting"), "left for full station");
         CheckQuickRouteBlocked(1, 4);
         if (mode == "stop") Check(driver.StopLocomotive(7), "stop");
         else if (mode == "abort") Check(driver.StopAllMovements(true) > 0, "abort");
@@ -498,9 +651,20 @@ internal static class StationShuttleTests
         }
         var deadline = Environment.TickCount64 + 12000;
         var handled = 0;
+        var acknowledged = 0;
         while (movement.IsLocoManaged(7) && Environment.TickCount64 < deadline)
         {
             var status = runtime.Snapshot().Single();
+            if (mode == "once" && status.EventProgress is { Kind: "playAudio", Name: "platform.wav" }
+                && audio.Count > acknowledged && acknowledged < 2)
+            {
+                var request = audio.ElementAt(acknowledged);
+                Check(trips.Count == acknowledged && request.WaitForEnd && request.FileName == "/sd/audio/platform.wav",
+                    "departure did not wait for audio");
+                Check(movement.CompleteAudio(request.RequestId, true), "missing audio request");
+                if (acknowledged == 0) File.Delete(Path.Combine(env.ContentRootPath, "sd", "audio", "removed.wav"));
+                acknowledged++;
+            }
             if (mode == "movingStop" && !trips.IsEmpty && handled == 0)
             {
                 handled = 1;
@@ -539,6 +703,27 @@ internal static class StationShuttleTests
         };
         if (mode == "randomBlocked") Check(draw.Counts.IsEmpty, "occupied tracks included in platform draw");
         Check(trips.SequenceEqual(expected), mode + " " + string.Join(", ", trips));
+        if (mode == "once") Check(eventWarnings.SequenceEqual([
+            (7, "movement_audio_file_missing", "missing.wav"),
+            (7, "movement_audio_file_missing", "removed.wav")]), "missing audio warnings");
+        if (mode == "once") Check(acknowledged == 2 && audio.Count == 3 && !audio.Last().WaitForEnd, "audio order");
+        var calls = ((TestStation)cc).Functions.ToArray();
+        if (mode == "repeat")
+        {
+            Check(calls.Select(f => f.On).SequenceEqual([true,false,true,false]), "two valid horn pulses");
+            Check(eventWarnings.SequenceEqual([(7, "movement_binding_skipped", "#32"),
+                (7, "movement_binding_ambiguous", "#34"), (7, "movement_binding_unsupported", "#35")]),
+                "one warning per binding issue");
+        }
+        Check(calls.All(f => f.Address == 7 && f.Fn == 6), "wrong binding");
+        if (mode == "last")
+        {
+            Check(audio.IsEmpty && eventWarnings.Count == 3 && eventWarnings.All(w => w == (7, "movement_audio_no_player", "platform.wav")),
+                "expected warnings for both blocking and background audio without a player");
+            Check(calls.Select(f => f.On).SequenceEqual([true, false]), "missing player interrupted subsequent actions");
+        }
+        if (mode == "once") Check(calls.Select(f => f.On).SequenceEqual([true,false,true,false,true,false,true]), "event order " + string.Join(",", calls));
+        if (mode == "abort") Check(calls.Select(f => f.On).SequenceEqual([true,false]), mode + " pulse cleanup");
         Check(state.Locos[7].Speed == 0, mode + " did not stop");
         Check(!driver.IsLocoManaged(7), mode + " left Quick Route locked");
         Check(driver.Snapshot().Length <= 2 && ((TestStation)cc).EmergencyCalls == (mode == "abort" ? 1 : 0),

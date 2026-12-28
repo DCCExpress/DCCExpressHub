@@ -74,6 +74,51 @@ function numberValue(value: NumberValue): number {
     : Number.parseInt(value, 10);
 }
 
+function AccessoryAddressPanel({ disabled, send }: {
+  disabled: boolean;
+  send: (action: "accessoryLearn", values: { address: number; active: boolean }) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [address, setAddress] = useState<NumberValue>(1);
+  const valid = typeof address === "number" && Number.isInteger(address) && address >= 1 && address <= 2044;
+  return (
+    <Tabs.Panel value="accessory-address" pt="md" keepMounted>
+      <Stack gap="md">
+        <Alert color="yellow" icon={<IconAlertTriangle size={18} />}>
+          {t("ui.accessoryAddressHint")}
+        </Alert>
+        <Card withBorder radius={5} p="lg">
+          <Stack gap="md">
+            <NumberInput
+              label={t("ui.linearAccessoryAddress")}
+              description="1–2044"
+              value={address}
+              onChange={setAddress}
+              min={1}
+              max={2044}
+              clampBehavior="none"
+              allowDecimal={false}
+              disabled={disabled}
+            />
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              {[false, true].map(active => (
+                <Button
+                  key={String(active)}
+                  variant="light"
+                  disabled={disabled || !valid}
+                  onClick={() => valid && void send("accessoryLearn", { address, active })}
+                >
+                  {t(active ? "ui.sendDirection1" : "ui.sendDirection0")}
+                </Button>
+              ))}
+            </SimpleGrid>
+          </Stack>
+        </Card>
+      </Stack>
+    </Tabs.Panel>
+  );
+}
+
 function ProgrammingResult({
   result,
 }: {
@@ -95,10 +140,14 @@ function ProgrammingResult({
     >
       {!result.ok && <Text size="sm" fw={700} c="red">NOK</Text>}
       <Text size="sm" fw={600}>
-        {result.message ?? (result.ok ? i18next.t("ui.commandCompleted") : i18next.t("ui.commandFailed"))}
+        {result.action === "accessoryLearn" && result.ok
+          ? i18next.t("ui.accessorySent")
+          : result.message === "Accessory programming command could not be sent."
+          ? i18next.t("ui.commandFailed")
+          : result.message ?? (result.ok ? i18next.t("ui.commandCompleted") : i18next.t("ui.commandFailed"))}
       </Text>
 
-      {result.ok && typeof result.value === "number" && result.value >= 0 && (
+      {result.action !== "accessoryLearn" && result.ok && typeof result.value === "number" && result.value >= 0 && (
         <Text size="sm"> {i18next.t("ui.returnedValue")} <strong>{result.value}</strong>
         </Text>
       )}
@@ -180,7 +229,6 @@ function DccExProgrammingPage({
 
   const [accessoryCv, setAccessoryCv] = useState<NumberValue>(1);
   const [accessoryCvValue, setAccessoryCvValue] = useState<NumberValue>(0);
-  const [accessoryAddress, setAccessoryAddress] = useState<NumberValue>(1);
 
   const [digiSwitchAddress, setDigiSwitchAddress] = useState<NumberValue>(1);
   const [digiSignalAddress, setDigiSignalAddress] = useState<NumberValue>(1);
@@ -761,8 +809,9 @@ function DccExProgrammingPage({
       <Tabs defaultValue="locomotive" keepMounted={false}>
         <Tabs.List grow>
           <Tabs.Tab value="locomotive" leftSection={<IconTrain size={16} />}> {i18next.t("ui.locomotive")} </Tabs.Tab>
-          <Tabs.Tab value="profile">Profile</Tabs.Tab>
+          <Tabs.Tab value="profile">{i18next.t("ui.decoderProfileTab")}</Tabs.Tab>
           <Tabs.Tab value="accessory" leftSection={<IconDeviceFloppy size={16} />}> {i18next.t("ui.accessory")} </Tabs.Tab>
+          <Tabs.Tab value="accessory-address" leftSection={<IconTool size={16} />}>{i18next.t("ui.addressLearning")}</Tabs.Tab>
           <Tabs.Tab value="digitools" leftSection={<IconTool size={16} />}>
             DigiTools
           </Tabs.Tab>
@@ -788,7 +837,7 @@ function DccExProgrammingPage({
                     setDccReadStatus(current => ({ ...current, address: "idle" }));
                   }}
                   error={dccReadStatus.address === "nok" ? "NOK" : undefined}
-                  placeholder={dccReadStatus.address === "reading" ? "Reading..." : undefined}
+                  placeholder={dccReadStatus.address === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                   min={1}
                   max={10239}
                   allowDecimal={false}
@@ -874,7 +923,7 @@ function DccExProgrammingPage({
                       setDccReadStatus(current => ({ ...current, locomotive: "idle" }));
                     }}
                     error={dccReadStatus.locomotive === "nok" ? "NOK" : undefined}
-                    placeholder={dccReadStatus.locomotive === "reading" ? "Reading..." : undefined}
+                    placeholder={dccReadStatus.locomotive === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                     min={0}
                     max={255}
                     allowDecimal={false}
@@ -940,8 +989,7 @@ function DccExProgrammingPage({
             <Alert
               color="yellow"
               icon={<IconAlertTriangle size={18} />}
-              title={i18next.t("ui.twoDifferentProgrammingMethods")}
-            > {i18next.t("ui.cvProgrammingUsesTheIsolatedProgOutputAddressLearningUses")} </Alert>
+            > {i18next.t("ui.accessoryProgHint")} </Alert>
 
             <Card withBorder radius={5} p="lg">
               <Stack gap="md">
@@ -965,7 +1013,7 @@ function DccExProgrammingPage({
                       setDccReadStatus(current => ({ ...current, accessory: "idle" }));
                     }}
                     error={dccReadStatus.accessory === "nok" ? "NOK" : undefined}
-                    placeholder={dccReadStatus.accessory === "reading" ? "Reading..." : undefined}
+                    placeholder={dccReadStatus.accessory === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                     min={0}
                     max={255}
                     allowDecimal={false}
@@ -999,7 +1047,7 @@ function DccExProgrammingPage({
                       void run(
                         "writeCv",
                         { cv: accCv, value: accValue },
-                        `Write accessory decoder CV ${accCv} = ${accValue} on the PROG output?`,
+                        i18next.t("ui.accessoryProgConfirm", { cv: accCv, value: accValue }),
                         "accessory",
                       )
                     }
@@ -1008,54 +1056,10 @@ function DccExProgrammingPage({
               </Stack>
             </Card>
 
-            <Card withBorder radius={5} p="lg">
-              <Stack gap="md">
-                <Title order={4}>{i18next.t("ui.addressLearning")}</Title>
-
-                <NumberInput
-                  label={i18next.t("ui.linearAccessoryAddress")}
-                  description={i18next.t("ui.dccExRange12044")}
-                  value={accessoryAddress}
-                  onChange={setAccessoryAddress}
-                  min={1}
-                  max={2044}
-                  allowDecimal={false}
-                />
-
-                <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  <Button
-                    variant="light"
-                    disabled={busy || disconnected}
-                    onClick={() =>
-                      void run(
-                        "accessoryLearn",
-                        {
-                          address: numberValue(accessoryAddress),
-                          active: false,
-                        },
-                      )
-                    }
-                  > {i18next.t("ui.sendDirection0")} </Button>
-
-                  <Button
-                    variant="light"
-                    disabled={busy || disconnected}
-                    onClick={() =>
-                      void run(
-                        "accessoryLearn",
-                        {
-                          address: numberValue(accessoryAddress),
-                          active: true,
-                        },
-                      )
-                    }
-                  > {i18next.t("ui.sendDirection1")} </Button>
-                </SimpleGrid>
-              </Stack>
-            </Card>
           </Stack>
         </Tabs.Panel>
 
+        <AccessoryAddressPanel disabled={busy || disconnected} send={run} />
         <Tabs.Panel value="digitools" pt="md">
           <Stack gap="md">
             <Alert
@@ -1244,6 +1248,8 @@ function Z21ProgrammingPage({
   const disconnected =
     status !== "connected";
 
+  const isLocoNet = ["loconet", "loconet-serial"].includes(info.type.toLowerCase());
+  const canReadAccessory = !isLocoNet && info.capabilities.accessoryPomRead;
   const serviceTarget = useDecoderTarget("prog", disconnected);
   const mainTarget = useDecoderTarget("pom:" + locoAddress, disconnected);
   const serviceProtected = !!protectedCv(numberValue(serviceCv), serviceTarget.decoder);
@@ -1253,6 +1259,7 @@ function Z21ProgrammingPage({
     action: ProgrammingCommandAction,
     values: {
       address?: number;
+      active?: boolean;
       cv?: number;
       value?: number;
     },
@@ -1648,8 +1655,8 @@ function Z21ProgrammingPage({
           </Title>
 
           <Text size="sm" c="dimmed">
-            {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-              ? "LocoNet · YD7010 · CV programming via PROG TRACK or POM"
+            {isLocoNet
+              ? i18next.t("ui.locoNetProgrammingTitle")
               : i18next.t("ui.z21ProgrammingSubtitle")}
           </Text>
         </div>
@@ -1687,9 +1694,7 @@ function Z21ProgrammingPage({
               {i18next.t("ui.programmingTrack")}
             </Tabs.Tab>
 
-            <Tabs.Tab value="profile">
-              Profile
-            </Tabs.Tab>
+            <Tabs.Tab value="profile">{i18next.t("ui.decoderProfileTab")}</Tabs.Tab>
 
             <Tabs.Tab
               value="loco-pom"
@@ -1705,6 +1710,7 @@ function Z21ProgrammingPage({
               {i18next.t("ui.accessoryPom")}
             </Tabs.Tab>
 
+            <Tabs.Tab value="accessory-address" leftSection={<IconTool size={16} />}>{i18next.t("ui.addressLearning")}</Tabs.Tab>
             <Tabs.Tab
               value="help"
               leftSection={<IconHelpCircle size={16} />}
@@ -1720,8 +1726,8 @@ function Z21ProgrammingPage({
                 icon={<IconAlertTriangle size={18} />}
                 title={i18next.t("ui.programmingTrackSafety")}
               >
-                {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-                  ? "Service-mode CV programming uses the YD7010 PROG TRACK output. Electrically isolate the programming track from the main layout. Only place the decoder being programmed on it."
+                {isLocoNet
+                  ? i18next.t("ui.locoNetProgHint")
                   : i18next.t("ui.z21ServiceModeInfo")}
               </Alert>
 
@@ -1742,7 +1748,7 @@ function Z21ProgrammingPage({
                         setZ21ReadStatus(current => ({ ...current, address: "idle" }));
                       }}
                       error={z21ReadStatus.address === "nok" ? "NOK" : undefined}
-                      placeholder={z21ReadStatus.address === "reading" ? "Reading..." : undefined}
+                      placeholder={z21ReadStatus.address === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                     min={1}
                     max={10239}
                     allowDecimal={false}
@@ -1802,7 +1808,7 @@ function Z21ProgrammingPage({
                         setZ21ReadStatus(current => ({ ...current, service: "idle" }));
                       }}
                       error={z21ReadStatus.service === "nok" ? "NOK" : undefined}
-                      placeholder={z21ReadStatus.service === "reading" ? "Reading..." : undefined}
+                      placeholder={z21ReadStatus.service === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                       min={0}
                       max={255}
                       allowDecimal={false}
@@ -1914,7 +1920,7 @@ function Z21ProgrammingPage({
                         setZ21ReadStatus(current => ({ ...current, address: "idle" }));
                       }}
                       error={z21ReadStatus.address === "nok" ? "NOK" : undefined}
-                      placeholder={z21ReadStatus.address === "reading" ? "Reading..." : undefined}
+                      placeholder={z21ReadStatus.address === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                       min={1}
                       max={9999}
                       allowDecimal={false}
@@ -1941,7 +1947,7 @@ function Z21ProgrammingPage({
                         setZ21ReadStatus(current => ({ ...current, loco: "idle" }));
                       }}
                       error={z21ReadStatus.loco === "nok" ? "NOK" : undefined}
-                      placeholder={z21ReadStatus.loco === "reading" ? "Reading..." : undefined}
+                      placeholder={z21ReadStatus.loco === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                       min={0}
                       max={255}
                       allowDecimal={false}
@@ -2024,19 +2030,16 @@ function Z21ProgrammingPage({
 
           <Tabs.Panel value="accessory-pom" pt="md">
             <Stack gap="md">
-              {["loconet", "loconet-serial"].includes(info.type.toLowerCase()) && (
+              {isLocoNet && (
                 <Alert color="yellow" icon={<IconAlertTriangle size={18} />}>
-                  LocoNet accessory POM writes address the whole basic accessory decoder
-                  (decoder address 1–511), not an individual turnout or signal output.
-                  Writes are not verified by the decoder; accessory POM reads are unavailable.
+                  {i18next.t("ui.locoNetAccessoryPomHint")}
                 </Alert>
               )}
-              <Alert
-                color="blue"
-                icon={<IconHelpCircle size={18} />}
-              >
-                {i18next.t("locoEditor.cvRailCom")}
-              </Alert>
+              {canReadAccessory && (
+                <Alert color="blue" icon={<IconHelpCircle size={18} />}>
+                  {i18next.t("locoEditor.cvRailCom")}
+                </Alert>
+              )}
 
               <Card withBorder radius={5} p="lg">
                 <Stack gap="md">
@@ -2046,7 +2049,7 @@ function Z21ProgrammingPage({
                       value={accessoryAddress}
                       onChange={setAccessoryAddress}
                       min={1}
-                      max={["loconet", "loconet-serial"].includes(info.type.toLowerCase()) ? 511 : 512}
+                      max={isLocoNet ? 511 : 512}
                       allowDecimal={false}
                     />
 
@@ -2067,7 +2070,7 @@ function Z21ProgrammingPage({
                         setZ21ReadStatus(current => ({ ...current, accessory: "idle" }));
                       }}
                       error={z21ReadStatus.accessory === "nok" ? "NOK" : undefined}
-                      placeholder={z21ReadStatus.accessory === "reading" ? "Reading..." : undefined}
+                      placeholder={z21ReadStatus.accessory === "reading" ? i18next.t("ui.cvReadBusy") : undefined}
                       min={0}
                       max={255}
                       allowDecimal={false}
@@ -2083,11 +2086,6 @@ function Z21ProgrammingPage({
                     value={accessoryCvValue}
                   />
 
-                  <CvHelpPanel
-                    cv={accessoryCvNumber}
-                    value={accessoryCvValue}
-                    onChange={setAccessoryValue}
-                  />
                   </>}
 
                   <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -2097,7 +2095,7 @@ function Z21ProgrammingPage({
                       disabled={
                         busy ||
                         disconnected ||
-                        !info.capabilities.accessoryPomRead
+                        !canReadAccessory
                       }
                       onClick={() =>
                         void run(
@@ -2133,7 +2131,7 @@ function Z21ProgrammingPage({
                             value: accessoryCvValue,
                           },
                           undefined,
-                          `Write accessory decoder CV ${accessoryCvNumber} = ${accessoryCvValue} to decoder ${numberValue(accessoryAddress)} on the main track?`,
+                          i18next.t("ui.accessoryPomConfirm", { cv: accessoryCvNumber, value: accessoryCvValue, address: numberValue(accessoryAddress) }),
                         )
                       }
                     >
@@ -2145,14 +2143,15 @@ function Z21ProgrammingPage({
             </Stack>
           </Tabs.Panel>
 
+          <AccessoryAddressPanel disabled={busy || disconnected} send={run} />
           <Tabs.Panel value="help" pt="md">
             <Stack gap="md">
               <Alert
                 color="blue"
                 icon={<IconHelpCircle size={18} />}
               >
-                {["loconet", "loconet-serial"].includes(info.type.toLowerCase())
-                  ? "Use the YD7010 PROG TRACK for service-mode CV programming. Keep it electrically separate from the main track."
+                {isLocoNet
+                  ? i18next.t("ui.locoNetProgHint")
                   : i18next.t("ui.z21ServiceModeInfo")}
               </Alert>
 

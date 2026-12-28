@@ -348,6 +348,7 @@ export type MovementCommandAction =
   | "sequenceStart"
   | "sequenceFinish"
   | "sequenceFinishAfterCycle"
+  | "sequenceFinishAllAfterCycle"
   | "sequenceStop"
   | "sequenceAbort"
   | "stop"

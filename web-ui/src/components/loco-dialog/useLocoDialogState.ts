@@ -1,3 +1,4 @@
+import { duplicateBindingIds, migrateBindingNames } from "@/domain/functionBindingNames";
 import i18next from "i18next";
 import { useEffect, useMemo, useState } from "react";
 
@@ -61,7 +62,9 @@ export function useLocoDialogState(
         const loaded = data.map(ensureLocoFunctions);
         setLocos(loaded);
         setSavedLocos(loaded);
-        setFunctionBindings(bindings);
+        const unique = migrateBindingNames(bindings);
+        setFunctionBindings(unique);
+        if (unique.some((b, i) => b !== bindings[i])) setMessage(t("ui.functionBindingMigrated"));
         setSelectedId(data[0]?.id ?? "");
       } catch (error) {
         console.error(error);
@@ -236,6 +239,10 @@ export function useLocoDialogState(
   };
 
   const handleSave = async (): Promise<void> => {
+    if (duplicateBindingIds(functionBindings).size) {
+      setMessage(t("ui.functionBindingDuplicate"));
+      return;
+    }
     try {
       setSaving(true);
       setMessage("");

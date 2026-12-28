@@ -1,23 +1,9 @@
 #!/usr/bin/env bash
-# DCCExpressHub Linux configuration — mirrors desktop launcher.
+# Terminal setup shared by source builds and the self-contained Linux release.
 set -Eeuo pipefail
-export NCURSES_NO_UTF8_ACS=1
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$ROOT/desktop/DCCExpressHub.Net/.env.linux"
-BACKEND_DIR="$ROOT/desktop/DCCExpressHub.Net"
 WEB_ROOT="$ROOT/web-ui/dist"
-[[ -t 0 && -t 1 ]] || { echo 'Interactive terminal required.' >&2; exit 1; }
-if ! command -v dialog >/dev/null 2>&1; then
-  command -v apt-get >/dev/null 2>&1 || { echo 'dialog is required.' >&2; exit 1; }
-  read -r -p 'Install dialog now? [y/N] ' answer
-  [[ "${answer,,}" == y || "${answer,,}" == yes ]] || exit 1
-  if (( EUID == 0 )); then
-    apt-get update && apt-get install -y --no-install-recommends dialog
-  else
-    command -v sudo >/dev/null 2>&1 || { echo 'sudo is needed to install dialog.' >&2; exit 1; }
-    sudo apt-get update && sudo apt-get install -y --no-install-recommends dialog
-  fi
-fi
 [[ -f "$ENV_FILE" ]] && source "$ENV_FILE"
 protocol="${CommandCenter__Protocol:-dccex}"
 case "$protocol" in
@@ -35,7 +21,7 @@ declare -A s=(
   [ln_host]="${LocoNet__Host:-127.0.0.1}" [ln_port]="${LocoNet__LbServerPort:-1234}"
   [ln_serial]="${LocoNet__SerialPort:-/dev/ttyUSB0}"
   [ln_offset]="${LocoNet__SensorOffset:-0}"
-  [workspace]="${DCCEXPRESS_CONTENT_ROOT:-$BACKEND_DIR}"
+  [workspace]="${DCCEXPRESS_CONTENT_ROOT:-$HOME/dccexpress-workspace}"
 )
 url="${DCCEXPRESS_HTTP_URL:-http://0.0.0.0:5174}"
 mode=server; http_port=5174
@@ -43,26 +29,74 @@ if [[ "$url" =~ ^http://(127\.0\.0\.1|0\.0\.0\.0):([0-9]+)$ ]]; then
   [[ "${BASH_REMATCH[1]}" == 127.0.0.1 ]] && mode=local
   http_port="${BASH_REMATCH[2]}"
 fi
-out="$(mktemp)"
-cleanup_terminal() {
-  # Restore the screen/terminal even after an interrupted dialog.
-  printf '\033[0m' > /dev/tty 2>/dev/null || true
-  stty sane < /dev/tty 2>/dev/null || true
-  clear > /dev/tty 2>/dev/null || true
+
+cancel() { printf '\nSetup canceled. No settings saved.\n' >&2; exit 2; }
+trap cancel INT TERM HUP
+
+ask() {
+  printf '%s [%s]: ' "$1" "$2"
+  IFS= read -r answer || cancel
+  answer=${answer:-$2}
 }
-abort_configuration() {
-  trap - INT TERM HUP
-  cleanup_terminal
-  printf 'Configuration interrupted. Nothing was saved.\n' >&2
-  exit 130
+
+yes_no() {
+  local hint='y/N'
+  if [[ $2 == y ]]; then hint='Y/n'; fi
+  while true; do
+    printf '%s [%s] ' "$1" "$hint"
+    IFS= read -r answer || cancel
+    answer=${answer:-$2}
+    case ${answer,,} in
+      y|yes|i|igen) answer=y; return ;;
+      n|no|nem) answer=n; return ;;
+      *) echo 'Enter y or n.' ;;
+    esac
+  done
 }
-trap 'rm -f -- "$out"; cleanup_terminal' EXIT
-trap 'abort_configuration' INT TERM HUP
-dirty=0; saved=0
-# Present full protocol names everywhere. Internal identifiers must never leak
-# into user-facing menus (tcp vs loconet TCP would be ambiguous).
+
+number() {
+  while true; do
+    ask "$1" "$2"
+    if [[ $answer =~ ^[0-9]{1,5}$ ]] && (( 10#$answer >= $3 && 10#$answer <= $4 )); then
+      answer=$((10#$answer))
+      return
+    fi
+    printf 'Enter a number from %s to %s.\n' "$3" "$4"
+  done
+}
+
+network() {
+  local prefix=$1
+  while true; do
+    ask 'Command station IP or hostname' "${s[${prefix}_host]}"
+    if [[ -n $answer && $answer != *[[:space:]]* && $answer != */* ]]; then break; fi
+    echo 'Enter an IP address or hostname without a URL or spaces.'
+  done
+  s[${prefix}_host]=$answer
+  number "$2 port" "${s[${prefix}_port]}" 1 65535
+  s[${prefix}_port]=$answer
+}
+
+serial_device() {
+  local key=$1 file
+  local -a devices=()
+  for file in /dev/serial/by-id/* /dev/ttyACM* /dev/ttyUSB*; do
+    [[ -e $file ]] || continue
+    devices+=("$file")
+    printf '  %s. %s\n' "${#devices[@]}" "$file"
+  done
+  while true; do
+    ask 'Serial device path or number' "${s[$key]}"
+    if [[ $answer =~ ^[0-9]{1,5}$ ]] && (( 10#$answer > 0 && 10#$answer <= ${#devices[@]} )); then
+      answer=${devices[10#$answer-1]}
+    fi
+    if [[ $answer == /* ]]; then s[$key]=$answer; return; fi
+    echo 'Enter a device path such as /dev/ttyUSB0 or a listed number.'
+  done
+}
+
 protocol_label() {
-  case "$protocol" in
+  case "${1:-$protocol}" in
     tcp) printf 'DCC-EX TCP' ;;
     serial) printf 'DCC-EX Serial' ;;
     z21) printf 'Z21 + R-BUS' ;;
@@ -79,142 +113,23 @@ connection_summary() {
     loconet-serial) printf 'LocoNet Serial (%s)' "${s[ln_serial]}" ;;
   esac
 }
-ui() {
-  : > "$out"
-  local -a buttons=(--ok-label 'OK' --cancel-label 'Back')
-  case " $* " in
-    *" --inputbox "*) buttons=(--ok-label 'OK' --cancel-label 'Cancel') ;;
-  esac
-  local status=0
-  dialog --ascii-lines --backtitle 'DCCExpressHub | Linux settings' \
-    --hline 'Nyilak: menü | Tab: gombváltás | Enter: kijelölt gomb | Esc: vissza | Ctrl+C: kilépés' \
-    "${buttons[@]}" --output-fd 3 "$@" 3>"$out" || status=$?
-  # SIGINT often terminates dialog with 130; never treat that as Cancel.
-  if (( status == 130 || status == 131 || status == 143 )); then abort_configuration; fi
-  return "$status"
-}
-readval() { REPLY="$(cat "$out")"; }
-message() { dialog --ascii-lines --ok-label 'OK' --msgbox "$1" 10 72; }
-edit() {
-  local key="$1" label="$2" next
-  if ui --title "$label" --inputbox "$label" 10 72 "${s[$key]}"; then
-    readval; next="$REPLY"
-    if [[ "$next" != "${s[$key]}" ]]; then s[$key]="$next"; dirty=1; fi
-  fi
-  return 0
-}
-change_protocol() {
-  if ui --no-tags --title 'Command station' --menu 'Select protocol' 17 76 6 \
-    tcp 'DCC-EX TCP' serial 'DCC-EX Serial' z21 'Z21 + R-BUS' \
-    loconet 'LocoNet TCP' loconet-serial 'LocoNet Serial'; then
-    readval
-    if [[ "$REPLY" != "$protocol" ]]; then protocol="$REPLY"; dirty=1; fi
-  fi
-  return 0
-}
-serial_devices() {
-  local key="$1" file
-  local -a items=(manual 'Enter device manually')
-  for file in /dev/serial/by-id/* /dev/ttyACM* /dev/ttyUSB*; do
-    [[ -e "$file" ]] && items+=("$file" 'Serial device')
-  done
-  if ui --title 'Serial devices' --menu 'Select device' 20 76 11 "${items[@]}"; then
-    readval
-    if [[ "$REPLY" == manual ]]; then edit "$key" 'Serial device'
-    elif [[ "$REPLY" != "${s[$key]}" ]]; then s[$key]="$REPLY"; dirty=1
-    fi
-  fi
-  return 0
-}
-connection() {
-  local selected
-  while true; do
-    case "$protocol" in
-      tcp)
-        ui --title 'DCC-EX TCP' --menu 'Connection settings' 16 77 5 \
-          1 'Protocol: DCC-EX TCP' 2 "IP / host: ${s[tcp_host]}" 3 "TCP port: ${s[tcp_port]}" || return 0 ;;
-      serial)
-        ui --title 'DCC-EX Serial' --menu 'Connection settings' 16 77 5 \
-          1 'Protocol: DCC-EX Serial' 2 "Serial device: ${s[serial]}" 4 'Choose serial device' || return 0 ;;
-      z21)
-        ui --title 'Z21 + R-BUS' --menu 'Connection settings' 17 77 6 \
-          1 'Protocol: Z21 + R-BUS' 2 "IP / host: ${s[z21_host]}" 3 "UDP port: ${s[z21_port]}" 5 "R-BUS offset: ${s[rbus]}" || return 0 ;;
-      loconet)
-        ui --title 'LocoNet TCP' --menu 'Connection settings' 17 77 6 \
-          1 'Protocol: LocoNet TCP' 2 "IP / host: ${s[ln_host]}" 3 "TCP port: ${s[ln_port]}" 6 "Sensor offset: ${s[ln_offset]}" || return 0 ;;
-      loconet-serial)
-        ui --title 'LocoNet Serial' --menu 'Connection settings' 17 77 6 \
-          1 'Protocol: LocoNet Serial' 2 "Serial device: ${s[ln_serial]}" 4 'Choose serial device' 6 "Sensor offset: ${s[ln_offset]}" || return 0 ;;
-    esac
-    readval; selected="$REPLY"
-    case "$selected" in
-      1) change_protocol ;;
-      2) case "$protocol" in
-           tcp) edit tcp_host 'IP / host' ;; serial) edit serial 'Serial device' ;;
-           z21) edit z21_host 'IP / host' ;; loconet) edit ln_host 'IP / host' ;;
-           loconet-serial) edit ln_serial 'Serial device' ;; esac ;;
-      3) case "$protocol" in
-           tcp) edit tcp_port 'TCP port' ;; z21) edit z21_port 'UDP port' ;;
-           loconet) edit ln_port 'TCP port' ;; esac ;;
-      4) [[ "$protocol" == serial ]] && serial_devices serial || serial_devices ln_serial ;;
-      5) edit rbus 'R-BUS offset' ;;
-      6) edit ln_offset 'Sensor offset' ;;
-    esac
-  done
-}
-web_settings() {
-  local chosen
-  while true; do
-    ui --title 'Web server' --menu 'Local or LAN access' 15 76 5 \
-      1 "Mode: $mode" 2 "HTTP port: $http_port" || return 0
-    readval; chosen="$REPLY"
-    case "$chosen" in
-      1) if ui --title 'Run mode' --menu 'Select mode' 12 68 4 \
-            local 'Local (127.0.0.1)' server 'Server (0.0.0.0)'; then
-           readval
-           if [[ "$REPLY" != "$mode" ]]; then mode="$REPLY"; dirty=1; fi
-         fi ;;
-      2) if ui --title 'HTTP port' --inputbox 'HTTP port' 10 70 "$http_port"; then
-           readval
-           if [[ "$REPLY" != "$http_port" ]]; then http_port="$REPLY"; dirty=1; fi
-         fi ;;
-    esac
-  done
-}
-valid_port() { [[ "$1" =~ ^[0-9]+$ ]] && ((10#$1 >= 1 && 10#$1 <= 65535)); }
-valid_offset() { [[ "$1" =~ ^[0-9]+$ ]] && ((10#$1 <= $2)); }
-valid_host() { [[ -n "$1" && ! "$1" =~ [[:space:]] ]]; }
-validate() {
-  valid_port "$http_port" || { message 'Invalid HTTP port (1-65535).'; return 1; }
-  [[ "${s[workspace]}" == /* ]] || { message 'Workspace must be an absolute Linux path.'; return 1; }
-  case "$protocol" in
-    tcp) valid_host "${s[tcp_host]}" && valid_port "${s[tcp_port]}" || { message 'Invalid DCC-EX TCP host/port.'; return 1; } ;;
-    serial) [[ -n "${s[serial]}" ]] || { message 'Serial device is required.'; return 1; } ;;
-    z21) valid_host "${s[z21_host]}" && valid_port "${s[z21_port]}" && valid_offset "${s[rbus]}" 65375 || { message 'Invalid Z21 host/port/R-BUS offset.'; return 1; } ;;
-    loconet) valid_host "${s[ln_host]}" && valid_port "${s[ln_port]}" && valid_offset "${s[ln_offset]}" 61439 || { message 'Invalid LocoNet host/port/offset.'; return 1; } ;;
-    loconet-serial) [[ -n "${s[ln_serial]}" ]] && valid_offset "${s[ln_offset]}" 61439 || { message 'Invalid LocoNet serial/offset.'; return 1; } ;;
-  esac
-  return 0
-}
 connection_test() {
-  validate || return 0
   local host port device
   case "$protocol" in
     tcp) host="${s[tcp_host]}"; port="${s[tcp_port]}" ;;
     loconet) host="${s[ln_host]}"; port="${s[ln_port]}" ;;
     serial) device="${s[serial]}" ;;
     loconet-serial) device="${s[ln_serial]}" ;;
-    z21) message 'Z21 is UDP. A genuine Z21 response test is not yet implemented here.'; return 0 ;;
   esac
   if [[ -n "${device:-}" ]]; then
     if [[ -e "$device" && -r "$device" && -w "$device" ]]; then
-      message "$(protocol_label): Serial device accessible: $device (protocol not verified)."
-    else message "$(protocol_label): Serial device missing/inaccessible: $device"; fi
+      echo "$(protocol_label): Serial device accessible: $device (protocol not verified)."
+    else echo "$(protocol_label): Serial device missing/inaccessible: $device"; fi
   elif command -v timeout >/dev/null 2>&1; then
     if timeout 3 bash -c 'exec 3<>/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
-      message "$(protocol_label): TCP socket open: $host:$port (protocol not verified)."
-    else message "$(protocol_label): TCP connection failed: $host:$port"; fi
-  else message 'TCP test requires the standard timeout command.'; fi
+      echo "$(protocol_label): TCP socket open: $host:$port (protocol not verified)."
+    else echo "$(protocol_label): TCP connection failed: $host:$port"; fi
+  else echo 'TCP test requires the standard timeout command.'; fi
 }
 known_key() {
   case "$1" in
@@ -224,9 +139,8 @@ known_key() {
 }
 put() { printf 'export %s=%q\n' "$1" "$2" >> "$temp_env"; }
 save_settings() {
-  validate || return 0
-  dialog --ascii-lines --yes-label 'Save' --no-label 'Cancel' --yesno 'Save configuration? A backup of the current file will be created.' 9 72 || return 0
-  local line key backup
+  mkdir -p -- "${s[workspace]}"
+  local temp_env line key backup
   mkdir -p -- "$(dirname -- "$ENV_FILE")"
   temp_env="$(mktemp "$(dirname -- "$ENV_FILE")/.env.linux.tmp.XXXXXX")"
   chmod 600 "$temp_env"
@@ -238,37 +152,91 @@ save_settings() {
       fi
       printf '%s\n' "$line" >> "$temp_env"
     done < "$ENV_FILE"
-    backup="$ENV_FILE.bak.$(date +%Y%m%d-%H%M%S)"
+    backup="$ENV_FILE.bak.$(date +%Y%m%d-%H%M%S-%N)"
     cp -p -- "$ENV_FILE" "$backup"
   fi
   put DCCEXPRESS_HTTP_URL "http://$([[ "$mode" == local ]] && printf 127.0.0.1 || printf 0.0.0.0):$http_port"
   put DCCEXPRESS_CONTENT_ROOT "${s[workspace]}"
   put DCCEXPRESS_WEB_ROOT "$WEB_ROOT"
+  if [[ $protocol == loconet* && -n ${LocoNet__BinaryPort:-} ]]; then
+    put LocoNet__BinaryPort "$LocoNet__BinaryPort"
+  fi
   case "$protocol" in
     tcp) put CommandCenter__Protocol dccex; put DccEx__Transport Tcp; put DccEx__Host "${s[tcp_host]}"; put DccEx__Port "${s[tcp_port]}" ;;
-    serial) put CommandCenter__Protocol dccex; put DccEx__Transport Serial; put DccEx__SerialPort "${s[serial]}" ;;
+    serial) put CommandCenter__Protocol dccex; put DccEx__Transport Serial; put DccEx__SerialPort "${s[serial]}"; if [[ -n ${DccEx__BaudRate:-} ]]; then put DccEx__BaudRate "$DccEx__BaudRate"; fi ;;
     z21) put CommandCenter__Protocol z21; put Z21__Host "${s[z21_host]}"; put Z21__Port "${s[z21_port]}"; put Z21__RBusOffset "${s[rbus]}" ;;
-    loconet) put CommandCenter__Protocol loconet; put LocoNet__Host "${s[ln_host]}"; put LocoNet__LbServerPort "${s[ln_port]}"; put LocoNet__SensorOffset "${s[ln_offset]}"; put LocoNet__LbServerFeedback false; put LocoNet__BinaryFeedback false ;;
-    loconet-serial) put CommandCenter__Protocol loconet-serial; put LocoNet__SerialPort "${s[ln_serial]}"; put LocoNet__SerialBaudRate 115200; put LocoNet__SerialFeedback true; put LocoNet__SensorOffset "${s[ln_offset]}"; put LocoNet__LbServerFeedback false; put LocoNet__BinaryFeedback false ;;
+    loconet) put CommandCenter__Protocol loconet; put LocoNet__Host "${s[ln_host]}"; put LocoNet__LbServerPort "${s[ln_port]}"; put LocoNet__SensorOffset "${s[ln_offset]}"; put LocoNet__LbServerFeedback "${LocoNet__LbServerFeedback:-false}"; put LocoNet__BinaryFeedback "${LocoNet__BinaryFeedback:-false}" ;;
+    loconet-serial) put CommandCenter__Protocol loconet-serial; put LocoNet__SerialPort "${s[ln_serial]}"; put LocoNet__SerialBaudRate "${LocoNet__SerialBaudRate:-115200}"; put LocoNet__SerialFeedback true; put LocoNet__SensorOffset "${s[ln_offset]}"; put LocoNet__LbServerFeedback "${LocoNet__LbServerFeedback:-false}"; put LocoNet__BinaryFeedback "${LocoNet__BinaryFeedback:-false}" ;;
   esac
   mv -f -- "$temp_env" "$ENV_FILE"
-  saved=1; dirty=0
-  message 'Saved. Restart the Hub to apply changes.'
 }
-exit_menu() {
-  if ((dirty)); then
-    dialog --ascii-lines --yes-label 'Exit' --no-label 'Stay' --yesno 'Discard unsaved changes and exit?' 9 63
-  else return 0; fi
-}
-while true; do
-  ui --title 'DCCExpressHub Linux' --menu 'Beállítások - Enter: kiválasztás, Esc: kilépés' 19 80 8 \
-    1 "Command station: $(connection_summary)" 2 "Web server: $mode / HTTP port $http_port" \
-    3 "Workspace: ${s[workspace]}" 4 "Test $(protocol_label) connection" \
-    5 'Save settings' 6 'Exit' || { exit_menu && break; continue; }
-  readval
-  case "$REPLY" in
-    1) connection ;; 2) web_settings ;; 3) edit workspace 'Workspace directory' ;;
-    4) connection_test ;; 5) save_settings ;; 6) exit_menu && break ;;
-  esac
+
+printf '\nDCCExpressHub Linux setup\nPress Enter to keep a value. Ctrl+C cancels setup.\n\nCommand station\n'
+protocols=(tcp serial z21 loconet loconet-serial)
+default_choice=1
+for i in "${!protocols[@]}"; do
+  if [[ $protocol == "${protocols[i]}" ]]; then default_choice=$((i+1)); fi
+  printf '  %d. %s\n' "$((i+1))" "$(protocol_label "${protocols[i]}")"
 done
-((saved)) && exit 0 || exit 2
+number 'Select command station' "$default_choice" 1 5
+protocol=${protocols[answer-1]}
+case "$protocol" in
+  tcp) network tcp TCP ;;
+  serial) serial_device serial ;;
+  z21)
+    network z21 UDP
+    number 'R-BUS offset' "${s[rbus]}" 0 65375
+    s[rbus]=$answer ;;
+  loconet|loconet-serial)
+    if [[ $protocol == loconet ]]; then network ln TCP; else serial_device ln_serial; fi
+    number 'Sensor offset' "${s[ln_offset]}" 0 61439
+    s[ln_offset]=$answer ;;
+esac
+if [[ $protocol != z21 ]]; then
+  yes_no 'Test the connection now?' n
+  if [[ $answer == y ]]; then connection_test; fi
+fi
+
+printf '\nWeb server\n'
+lan=y
+if [[ $mode == local ]]; then lan=n; fi
+yes_no 'Allow access from the local network?' "$lan"
+if [[ $answer == y ]]; then mode=server; else mode=local; fi
+number 'HTTP port' "$http_port" 1 65535
+http_port=$answer
+
+while true; do
+  ask 'Workspace directory' "${s[workspace]}"
+  case "$answer" in
+    '~/'*) answer="$HOME/${answer:2}" ;;
+    /*) ;;
+    *) echo 'Use an absolute directory or a path starting with ~/.'; continue ;;
+  esac
+  if [[ -e $answer && ( ! -d $answer || ! -w $answer || ! -x $answer ) ]]; then
+    echo 'Choose a writable directory.'
+    continue
+  fi
+  s[workspace]=$answer
+  break
+done
+
+printf '\n%s\nWeb server: %s, port %s\nWorkspace: %s\n' "$(connection_summary)" "$mode" "$http_port" "${s[workspace]}"
+service=n
+if [[ ${1:-} == --service-choice ]]; then
+  if grep -aq '^Raspberry Pi' /proc/device-tree/model 2>/dev/null; then
+    echo 'The service lets anyone with local access to the Hub shut down this Pi.'
+  fi
+  if [[ -e "$HOME/.config/systemd/user/dccexpresshub.service" ]]; then
+    echo 'Stop all trains before restarting. Choosing no leaves the existing service unchanged.'
+    yes_no 'Use this installation for the Hub service and restart it now?' n
+  else
+    yes_no 'Run the Hub as a service now and at every boot?' n
+  fi
+  service=$answer
+fi
+yes_no 'Save these settings?' y
+if [[ $answer != y ]]; then cancel; fi
+save_settings
+echo 'Settings saved.'
+# The release launcher owns service installation. Source builds only save settings.
+if [[ $service == y ]]; then exit 11; fi

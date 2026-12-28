@@ -68,7 +68,7 @@ public sealed partial class WatsonWebServerService
                 await SendAsync(
                     ctx,
                     Service<CommandCenterApi>()
-                        .GetCapabilities());
+                        .GetCapabilities(Service<PiShutdownApi>().IsAvailable(ctx.Request.Source.IpAddress)));
             });
     }
 

@@ -4,6 +4,11 @@ import { wsClient } from "./wsClient";
 const states = new Map<string, SequentialMovementStatePayload>();
 const listeners = new Set<() => void>();
 let installed = false;
+let snapshotReady = false;
+
+export function hasSequenceSnapshot(): boolean {
+  return snapshotReady;
+}
 
 function publish(): void {
   for (const listener of listeners) listener();
@@ -39,6 +44,7 @@ function install(): void {
       const snapshot = (message.data.extra as
         { states?: SequentialMovementStatePayload[] } | undefined)?.states;
       if (!Array.isArray(snapshot)) return;
+      snapshotReady = true;
       states.clear();
       for (const state of snapshot) {
         if (state?.sequenceId) update(state);
@@ -49,6 +55,7 @@ function install(): void {
 
   wsClient.subscribeStatus(status => {
     if (status !== "connected") {
+      snapshotReady = false;
       states.clear();
       publish();
       return;

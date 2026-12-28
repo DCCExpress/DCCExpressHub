@@ -24,6 +24,7 @@ import { SwitchmanHutElement } from "../elements/SwitchmanHutElement";
 import { GardenHouseElement } from "../elements/GardenHouseElement";
 import { TrackSignalElement } from "../elements/TrackSignalElement";
 import { EmergencyButtonElement } from "../elements/EmergencyButtonElement";
+import { AutomationButtonElement } from "../elements/AutomationButtonElement";
 import { AudioButtonElement } from "../elements/AudioButtonElement";
 import { AudioListButtonElement } from "../elements/AudioListButtonElement";
 import { RouteButtonElement } from "../elements/RouteButtonElement";
@@ -92,6 +93,8 @@ export class ElementFactory {
       case ELEMENT_TYPES.BUTTON_SCRIPT:
         return ButtonScriptElement.fromJSON(data);
 
+      case ELEMENT_TYPES.BUTTON_AUTOMATION:
+        return AutomationButtonElement.fromJSON(data);
       case ELEMENT_TYPES.BUTTON_EMERGENCY:
         return EmergencyButtonElement.fromJSON(data);
 

@@ -1,3 +1,4 @@
+import { migrateBindingNames } from "../domain/functionBindingNames";
 import i18next from "i18next";
 import { backupKind, isWorkspaceZip } from "../domain/backupFile";
 import {
@@ -486,9 +487,9 @@ export async function importFullBackup(
     functionBindings !== null
   ) {
     try {
-      await saveFunctionBindings(
-        functionBindings
-      );
+      const unique = migrateBindingNames(functionBindings);
+      await saveFunctionBindings(unique);
+      if (unique.some((b, i) => b !== functionBindings[i])) warnings.push(i18next.t("ui.functionBindingMigrated"));
 
       completed.push(
         `${functionBindings.length} function bindings`

@@ -1,5 +1,8 @@
 using DCCExpressHub.Net.CommandCenter;
 using Microsoft.Extensions.Configuration;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 
 namespace DCCExpressHub.Net.Web;
 
@@ -45,40 +48,38 @@ public sealed class RuntimeSystemApi
                     _runtime.SensorSnapshot()
             });
 
+    private static string? LanAddress(string host)
+    {
+        static bool Usable(IPAddress ip) =>
+            ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip)
+            && !ip.Equals(IPAddress.Any) && ip.GetAddressBytes() is not [169, 254, _, _];
+
+        if (host != "0.0.0.0")
+            return IPAddress.TryParse(host, out var bound) && Usable(bound) ? bound.ToString() : null;
+
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up &&
+                    n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)
+                .Select(n => n.GetIPProperties())
+                .OrderByDescending(p => p.GatewayAddresses.Any(g => Usable(g.Address)))
+                .SelectMany(p => p.UnicastAddresses)
+                .Select(a => a.Address)
+                .FirstOrDefault(Usable)?.ToString();
+        }
+        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException or SocketException)
+        {
+            return null;
+        }
+    }
+
     public HubApiResponse GetStatus()
     {
         var x =
             _commandCenterConfig.Current;
 
-        var urls =
-            Environment.GetEnvironmentVariable(
-                "DCCEXPRESS_HTTP_URL") ??
-            Environment.GetEnvironmentVariable(
-                "DCCEXPRESS_DESKTOP_URL") ??
-            _configuration["Urls"] ??
-            "http://0.0.0.0:5174";
-
-        var httpPort =
-            5174;
-
-        var firstUrl =
-            urls.Split(
-                    ';',
-                    StringSplitOptions.RemoveEmptyEntries |
-                    StringSplitOptions.TrimEntries)
-                .FirstOrDefault();
-
-        if (
-            firstUrl is not null &&
-            Uri.TryCreate(
-                firstUrl,
-                UriKind.Absolute,
-                out var uri)
-        )
-        {
-            httpPort =
-                uri.Port;
-        }
+        var (host, httpPort) = WatsonWebServerService.ResolveEndpoint(_configuration);
 
         return HubApiResponse.Ok(
             new
@@ -88,8 +89,7 @@ public sealed class RuntimeSystemApi
                     false,
                 wifiSsid =
                     "",
-                deviceIp =
-                    "",
+                deviceIp = LanAddress(host) ?? "",
                 rssi =
                     0,
                 csbConnected =

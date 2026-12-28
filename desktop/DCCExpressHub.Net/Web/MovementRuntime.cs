@@ -114,6 +114,12 @@ public sealed class MovementRouteRefModel
 public sealed class MovementPageModel
 {
     // Server-only data, populated from the saved station template.
+    internal MovementEventMonitor? EventMonitor { get; set; }
+    internal bool EventsLoaded { get; set; }
+    internal MovementEventAction[] EventActions { get; set; } = [];
+    internal Dictionary<int, string> EventVias { get; } = [];
+    internal string EventFrom { get; set; } = "";
+    internal string EventTo { get; set; } = "";
     internal Dictionary<int, SequentialMovementRuntime.Step>? StationViaWaits { get; set; }
     internal (int Leg, int Block)[] StationViaPlatforms { get; set; } = [];
 
@@ -254,6 +260,9 @@ public sealed partial class MovementRuntime
 
     sealed class Execution
     {
+        public readonly object StationOwner = new();
+        public CancellationTokenSource? EventLifetime;
+        public Task EventTail = Task.CompletedTask;
         // Station-to-station AUTO may change the destination only while stopped
         // at an already reached block, before claiming the next Dispatcher leg.
         public required MovementPageModel Page { get; set; }
@@ -1493,44 +1502,17 @@ public sealed partial class MovementRuntime
         return completed;
     }
 
-    void ApplyFunctionState(
-        Execution execution,
-        int functionNumber,
-        bool active)
+    void ApplyFunctionState(Execution execution, int functionNumber, bool active) =>
+        ApplyFunctionState(execution.LocoAddress, execution.Forward, functionNumber, active);
+
+    void ApplyFunctionState(int address, bool forward, int functionNumber, bool active)
     {
-        if (functionNumber is < 0 or > 31)
-            return;
-
-        var live =
-            _hubState.Locos.GetValueOrDefault(
-                execution.LocoAddress,
-                new(
-                    execution.LocoAddress,
-                    0,
-                    execution.Forward,
-                    0));
-
-        var bit =
-            1u <<
-            functionNumber;
-
-        var updated =
-            live with
-            {
-                FunctionsMask =
-                    active
-                        ? live.FunctionsMask |
-                          bit
-                        : live.FunctionsMask &
-                          ~bit
-            };
-
-        _hubState.Locos[
-            execution.LocoAddress] =
-            updated;
-
-        LocoChanged?.Invoke(
-            updated);
+        if (functionNumber is < 0 or > 31) return;
+        var bit = 1u << functionNumber;
+        var updated = _hubState.Locos.AddOrUpdate(address,
+            new LocoFeedback(address, 0, forward, active ? bit : 0u),
+            (_, live) => live with { FunctionsMask = active ? live.FunctionsMask | bit : live.FunctionsMask & ~bit });
+        LocoChanged?.Invoke(updated);
     }
 
     async Task ArmDirection(Execution execution)
@@ -1720,14 +1702,18 @@ public sealed partial class MovementRuntime
             );
     }
 
-    async Task<bool> RequestAudio(
+    Task<bool> RequestAudio(
         Execution execution,
         string fileName,
-        bool waitForEnd)
+        bool waitForEnd) =>
+        RequestAudio(execution.Page.Id, fileName, waitForEnd, execution.Cancellation.Token);
+
+    async Task<bool> RequestAudio(string source, string fileName, bool waitForEnd, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var requestId =
             "movement-backend:" +
-            execution.Page.Id +
+            source +
             ":" +
             Guid.NewGuid().ToString("N");
 
@@ -1750,17 +1736,12 @@ public sealed partial class MovementRuntime
             return false;
 
         using var registration =
-            execution.Cancellation.Token.Register(
-                () => tcs.TrySetCanceled(execution.Cancellation.Token));
-
-        AudioRequested?.Invoke(
-            new MovementAudioRequest(
-                requestId,
-                fileName,
-                true));
+            token.Register(
+                () => tcs.TrySetCanceled(token));
 
         try
         {
+            AudioRequested?.Invoke(new MovementAudioRequest(requestId, fileName, true));
             return await tcs.Task;
         }
         finally
@@ -1773,8 +1754,7 @@ public sealed partial class MovementRuntime
         string requestId,
         bool ok)
     {
-        return _pendingAudio.TryGetValue(requestId, out var pending) &&
-               pending.TrySetResult(ok);
+        return _pendingAudio.TryGetValue(requestId, out var pending) && pending.TrySetResult(ok);
     }
 
     public void FailPendingAudio()
@@ -2997,6 +2977,19 @@ public sealed partial class MovementRuntime
                 continue;
             }
 
+            var station = execution.Page.StationCertain != null;
+            if (station)
+            {
+                var section = StationResources(new(execution.Page, execution.Plan), leg.Index).ToHashSet();
+                if (!_dispatcher.TryClaimStationSection(execution.StationOwner, execution.LocoAddress, section))
+                {
+                    if (execution.State.Info != "Waiting for route authority")
+                        Patch(execution, info: "Waiting for route authority", setInfo: true);
+                    await Task.Delay(150, execution.Cancellation.Token);
+                    continue;
+                }
+            }
+
             var result =
                 await _dispatcher.AcquireLegAsync(
                     new DispatcherLegRequest(
@@ -3023,7 +3016,11 @@ public sealed partial class MovementRuntime
                             .OrderBy(
                                 token => token)
                             .ToArray(),
-                        0, ArrivalOrientationReversed: arrivalReversed),
+                        0, ArrivalOrientationReversed: arrivalReversed)
+                    {
+                        StationOwner = station ? execution.StationOwner : null,
+                        SettingTurnouts = station ? () => Patch(execution, info: "Setting station turnouts", setInfo: true) : null
+                    },
                     execution.Cancellation.Token);
 
             if (result.Ok && result.Lease is not null)
@@ -3042,6 +3039,9 @@ public sealed partial class MovementRuntime
 
                 return result.Lease;
             }
+
+            if (station && (leg.Index == 0 || execution.Page.StationViaWaits?.ContainsKey(leg.Index - 1) == true))
+                _dispatcher.ReleaseStationSection(execution.StationOwner);
 
             if (!RetryableDispatcherFailure(
                     result))
@@ -3310,6 +3310,48 @@ public sealed partial class MovementRuntime
                 execution,
                 leg);
 
+            var leavingStop = execution.Page.StationCertain != null &&
+                (leg.Index == 0 || execution.Page.StationViaWaits?.ContainsKey(leg.Index - 1) == true);
+            var origin = leg.Index == 0 ? execution.Page.EventFrom :
+                execution.Page.EventVias.GetValueOrDefault(leg.Index - 1, "");
+            if (leavingStop)
+            {
+                async Task<bool> Ready()
+                {
+                    while (!execution.FinishAtNextBlock)
+                    {
+                        await WaitForExternalHolds(execution, leg);
+                        await WaitForHeldLegReady(execution, lease, leg);
+                        execution.Cancellation.Token.ThrowIfCancellationRequested();
+                        if (!_hubState.TrackPower || _hubState.EmergencyStop)
+                            throw new InvalidOperationException(_hubState.EmergencyStop ? "emergency_stop_active" : "track_power_off");
+                        if (leg.From.BlockId is int source && execution.Page.StationCertain?.Invoke(execution.LocoAddress, source) == false)
+                            throw new InvalidOperationException("station_shuttle_tracking");
+                        // A lock does not prove that the reported position stayed
+                        // unchanged throughout an announcement or engine run-up.
+                        var aligned = lease.TurnoutStates.All(t =>
+                            _layout.TryGetTurnoutClosed(t.Address, out var closed) && closed == t.Closed);
+                        if (aligned && !IsHeld(execution) &&
+                            AutoSectionBlocker(execution.Page, execution.Plan, leg.Index, held: lease) == null)
+                            return !execution.FinishAtNextBlock;
+                        var reason = aligned ? "Waiting for clear station section" : "Waiting for station turnout alignment";
+                        if (execution.State.Info != reason)
+                            Patch(execution, info: reason, setInfo: true);
+                        await Task.Delay(150, execution.Cancellation.Token);
+                    }
+                    return false;
+                }
+
+                if (!await Ready()) return;
+                foreach (var trigger in new[] { "beforeDeparture", "departing" })
+                {
+                    Patch(execution, info: trigger == "beforeDeparture" ? "Station route secured" : "Station departing", setInfo: true);
+                    await PlayEvents(execution.Page.EventActions, execution.LocoAddress, trigger,
+                        origin, leg.Index == 0, execution.Cancellation.Token, execution.Page.EventMonitor);
+                    if (!await Ready()) return;
+                }
+            }
+
             EmitTrainEvent(
                 execution,
                 "starting",
@@ -3331,6 +3373,8 @@ public sealed partial class MovementRuntime
             execution.DesiredSpeed = execution.Page.Speed;
             execution.Moving = true;
             await ApplySpeed(execution, force: true);
+
+            if (leavingStop) QueueRollingEvent(execution, "departed", origin, leg.Index == 0);
 
             if (!execution.MotionStartedPublished &&
                 execution.DesiredSpeed > 0)
@@ -3652,6 +3696,10 @@ public sealed partial class MovementRuntime
                 "arrived",
                 leg.To);
 
+            if (!finalLeg && execution.Page.StationViaWaits?.ContainsKey(leg.Index) != true &&
+                execution.Page.EventVias.TryGetValue(leg.Index, out var passing))
+                QueueRollingEvent(execution, "passing", passing, false);
+
             // Give TrainEvent-triggered backend Flow branches a deterministic
             // window to register movement.hold() before the next leg can
             // acquire authority or keep rolling.
@@ -3678,6 +3726,10 @@ public sealed partial class MovementRuntime
                     desiredSpeed: 0);
 
                 await ApplySpeed(execution, force: true);
+
+                await EndRollingEvents(execution);
+                if (execution.Page.StationCertain != null)
+                    _dispatcher.ReleaseStationSection(execution.StationOwner);
 
                 if (leg.To.BlockId is >= 1 and <= 65535 &&
                     execution.AfterArrivedBlocks.Add(
@@ -4023,6 +4075,15 @@ public sealed partial class MovementRuntime
             for (var legIndex = 0; legIndex < execution.Plan.Legs.Length; legIndex++)
             {
                 await TraverseLeg(execution, execution.Plan.Legs[legIndex]);
+                // TraverseLeg releases the incoming lease after a confirmed stop.
+                // Keep trailing protection but never hold a free route for an announcement.
+                var endpoint = legIndex == execution.Plan.Legs.Length - 1;
+                if (execution.Page.EventActions.Length > 0 &&
+                    execution.CurrentBlockId == execution.Plan.Legs[legIndex].To.BlockId &&
+                    (endpoint || execution.Page.StationViaWaits?.ContainsKey(legIndex) == true))
+                    await PlayEvents(execution.Page.EventActions, execution.LocoAddress, "arrived",
+                        endpoint ? execution.Page.EventTo : execution.Page.EventVias[legIndex],
+                        endpoint, execution.Cancellation.Token, execution.Page.EventMonitor);
                 // A diversion may have changed both the plan and the VIA block.
                 if (!execution.FinishAtNextBlock &&
                     execution.Page.StationViaWaits?.TryGetValue(legIndex, out var stop) == true)
@@ -4190,7 +4251,10 @@ public sealed partial class MovementRuntime
         finally
         {
             if (execution.Page.StationCertain != null)
+            {
+                _dispatcher.ReleaseStationSection(execution.StationOwner);
                 EndStationDeparture(execution.LocoAddress);
+            }
             ReleaseAllPreparedLegs(
                 execution);
 
@@ -4203,7 +4267,9 @@ public sealed partial class MovementRuntime
                 _executions.Remove(
                     execution.Page.Id);
 
-            execution.Cancellation.Dispose();
+            try { await EndRollingEvents(execution); }
+            catch (Exception ex) { _log.LogError(ex, "Function cleanup failed for {Loco}", execution.LocoAddress); }
+            finally { execution.Cancellation.Dispose(); }
         }
     }
 
@@ -4459,10 +4525,12 @@ public sealed partial class MovementRuntime
 
     // Keep the entire plan for topology, precision and orientation checks.
     // Only live occupancy and reservations beyond a scheduled stop can wait.
-    string? AutoSectionBlocker(MovementPageModel page, MovementPlanModel plan, int firstLeg, bool preflight = false)
+    string? AutoSectionBlocker(MovementPageModel page, MovementPlanModel plan, int firstLeg, bool preflight = false, DispatcherLegLeaseInfo? held = null)
     {
         var end = page.StationViaWaits == null ? plan.Legs.Length - 1 : page.SectionEnd(firstLeg);
         var leases = _dispatcher.Snapshot();
+        if (page.StationCertain != null && _dispatcher.StationSectionBusy(page.ExpectedLocoAddress ?? 0,
+            StationResources(new(page, plan), firstLeg).ToHashSet())) return "route_resource_reserved";
         var lastCheck = preflight ? plan.Legs.Length - 1 : end;
         for (var i = firstLeg; i <= lastCheck; i++)
         {
@@ -4475,8 +4543,9 @@ public sealed partial class MovementRuntime
                 !_layout.TryGetSensorState(live.SensorAddress, out occupied)))
                 return "route_sensor_unknown";
             if (i > end) continue;
-            if (occupied || live.Occupied || live.LocoAddress > 0 || live.TargetLocoAddress > 0 ||
-                (!preflight && (live.TargetOnly || !string.IsNullOrEmpty(live.LocoId))))
+            var ownTarget = i == firstLeg && held != null && live.LocoId == held.TargetMarker;
+            if (occupied || live.Occupied || live.LocoAddress > 0 || (page.StationCertain != null && live.TrailingLoco != 0) ||
+                (!ownTarget && (live.TargetLocoAddress > 0 || (!preflight && (live.TargetOnly || !string.IsNullOrEmpty(live.LocoId))))))
                 return "route_block_occupied_or_reserved";
             if (!SafetyFree(EffectiveSafetySensors(page, leg)))
                 return "route_safety_sensor_not_free";

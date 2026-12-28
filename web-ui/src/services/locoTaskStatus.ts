@@ -126,9 +126,25 @@ export function sequenceLegDetail(
   return locoTaskDetail(task, t);
 }
 
+function eventDetail(sequence: SequentialMovementStatePayload | null, t: TFunction): string {
+  const event = sequence?.eventProgress;
+  if (!event) return "";
+  const fn = "F" + event.function;
+  const label = event.name && event.name !== fn ? event.name + " (" + fn + ")" : fn;
+  return [
+    event.seconds > 0 ? t("ui.sequenceWaitDuration", { seconds: event.seconds }) : "",
+    event.kind === "delay" ? t("ui.movementActionDelay")
+      : event.kind === "playAudio" ? [event.name, t("ui.movementActionPlayAudio")].filter(Boolean).join(" · ")
+      : label + " · " + t("ui.evt_" + event.kind),
+    sequence?.stationRouteId && event.trigger === "beforeDeparture" ? t("ui.stationSecured")
+      : sequence?.stationRouteId && event.trigger === "departing" ? t("ui.stationDeparting")
+      : t("ui.evt_" + event.trigger),
+  ].filter(Boolean).join(" · ");
+}
+
 export function locoTaskDetail(task: LocoTaskStatus, t: TFunction): string {
   if (task.driver?.status === "paused") return driverPauseMessage(task.driver, t);
-  return formatTaskMessage(task.message, t);
+  return eventDetail(task.sequence, t) || formatTaskMessage(task.message, t);
 }
 
 /** A sequence owns the wait between legs. During a leg, only a stopped
@@ -140,16 +156,37 @@ export function taskWaitReason(
   t: TFunction,
   scope: "traffic" | "card" = "traffic",
 ): string {
+  if (sequence?.eventProgress) {
+    const rolling = ["departed", "passing"].includes(sequence.eventProgress.trigger);
+    return rolling && scope === "traffic" ? "" : eventDetail(sequence, t);
+  }
   const scheduled = sequence?.status === "waiting";
   const info = (scheduled ? sequence.info : movement?.info ?? sequence?.info)?.trim() ?? "";
   // The card also shows the next expected sensor while the train is moving.
   if (!scheduled && scope === "traffic" && movement?.moving) return "";
+  if (sequence?.stationRouteId && !movement?.moving) {
+    const phase = stationPhase(info, t);
+    if (phase) return phase;
+  }
   if (!scheduled && !/^(?:Waiting\b|Movement held at\b)/i.test(info)) return "";
   const text = info.replace(/\bblock\s+#(\d+)\b/gi, (_, id: string) => blockName(Number(id)));
   return formatTaskMessage(text, t) || t("ui.waiting");
 }
 
+function stationPhase(info: string, t: TFunction): string {
+  switch (info) {
+    case "Waiting for clear station section": return t("ui.stationClearWait");
+    case "Waiting for station turnout alignment": return t("ui.stationAlignmentWait");
+    case "Setting station turnouts": return t("ui.stationSettingTurnouts");
+    case "Station route secured": return t("ui.stationSecured");
+    case "Station departing": return t("ui.stationDeparting");
+    default: return "";
+  }
+}
+
 function formatTaskMessage(text: string, t: TFunction): string {
+  const phase = stationPhase(text, t);
+  if (phase) return phase;
   const section = /^Waiting at (.+) for a clear route to the next stop$/.exec(text);
   if (section) return t("ui.stationSectionWait", { block: section[1] });
   const platform = /^Waiting for an available platform at (.+)$/.exec(text);

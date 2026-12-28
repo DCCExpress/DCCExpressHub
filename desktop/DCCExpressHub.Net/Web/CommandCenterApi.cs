@@ -676,12 +676,13 @@ public sealed class CommandCenterApi
             });
     }
 
-    public HubApiResponse GetCapabilities() =>
+    public HubApiResponse GetCapabilities(bool piShutdown = false) =>
         HubApiResponse.Ok(
             new
             {
                 ok = true,
                 javascriptAutomation = false,
+                piShutdown,
                 fileManager = true,
                 deviceConfiguration = true,
                 gamepad = true,

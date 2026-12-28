@@ -87,6 +87,9 @@ import LocoPanel from "@/layout/LocoPanel";
 import LayoutStatusBar from "@/components/LayoutStatusBar";
 import AutomationPanel from "@/components/AutomationPanel";
 import MovementTaskManager from "@/components/movement/MovementTaskManager";
+import { AutomationButtons } from "@/components/movement/AutomationButtons";
+import { AutomationButtonSettings } from "@/components/movement/AutomationButtonSettings";
+import { AutomationButtonElement } from "@/models/editor/elements/AutomationButtonElement";
 import TimetableDialog from "@/components/TimetableDialog";
 import TimetablePanel from "@/components/TimetablePanel";
 import { RouteRevision } from "@/components/routes/RouteIssue";
@@ -394,6 +397,7 @@ const RAILWAY_PICKER_ITEMS: PickerItem[] = [
   { type: ELEMENT_TYPES.CLOCK, get label() { return i18next.t("fastClock.title"); }, preview: createClockPreview() },
   { type: ELEMENT_TYPES.LABEL, get label() { return i18next.t("ui.label"); }, preview: new LabelElement(0, 0) },
   { type: ELEMENT_TYPES.BUTTON_EMERGENCY, label: "Emergency Stop", preview: new EmergencyButtonElement(0, 0) },
+  { type: ELEMENT_TYPES.BUTTON_AUTOMATION, get label() { return i18next.t("ui.locoAutomatic"); }, preview: new AutomationButtonElement(0, 0) },
 ];
 
 const DECORATION_PICKER_ITEMS: PickerItem[] = [
@@ -577,6 +581,7 @@ function updateProperty(element: BaseElement, property: IEditableProperty, rawVa
 }
 
 function LitePropertyPanel({
+  movements,
   locos, precision,
   selectedElement,
   layout,
@@ -590,6 +595,7 @@ function LitePropertyPanel({
   selectionRevision,
 }: {
   selectedElement: BaseElement | null;
+  movements: MovementDocument;
   locos: Loco[];
   precision: boolean;
   layout: LayoutView;
@@ -837,7 +843,7 @@ function LitePropertyPanel({
             fw={800}
             truncate
           >
-            {getElementTypeName(selectedElement.type)}
+            {selectedElement instanceof AutomationButtonElement ? t("ui.autoButton") : getElementTypeName(selectedElement.type)}
           </Text>
 
           {selectedElement instanceof
@@ -864,6 +870,10 @@ function LitePropertyPanel({
           )}
         </Group>
 
+        {selectedElement instanceof AutomationButtonElement && (
+          <AutomationButtonSettings button={selectedElement} layout={layout} movements={movements}
+            before={onBeforeLayoutChange} changed={() => { onLayoutEdited(); invalidate(); }} />
+        )}
         {selectedElement instanceof IndustryElement && selectedElement.profile && (
           <Card radius="md" p="sm" style={{ background: selectedElement.profile.color, color: "white" }}>
             <Text size="xs" fw={700} tt="uppercase" opacity={0.8}>{cityText("profile")}</Text>
@@ -2292,6 +2302,7 @@ export default function LiteLayoutPage({
 
   return (
     <RouteRevision.Provider value={routeRevision}>
+    {!editMode && <AutomationButtons layout={layout} locos={locos} movements={movementDocument} invalidate={invalidate} />}
     <Stack gap={6} className={tabletMode ? "lite-layout-page lite-layout-page-tablet" : "lite-layout-page"}>
       <input
         ref={importFileRef}
@@ -2586,6 +2597,7 @@ export default function LiteLayoutPage({
                     }
                   </Title>
                   <LitePropertyPanel
+                    movements={movementDocument}
                     locos={locos} precision={precisionMode}
                     selectedElement={selectedElement}
                     layout={layout}

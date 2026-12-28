@@ -1,5 +1,7 @@
 
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
+import i18next from "i18next";
+import { AutomationButtonElement } from "../../models/editor/elements/AutomationButtonElement";
 import { getBridgePlacement } from "./bridgePlacement";
 import { getTrackCanvasHitElement } from "./trackCanvasRuntimeHitTest";
 import type {
@@ -121,6 +123,11 @@ export function handleTrackCanvasMouseMove(
 
   const hoveredElement =
     getTrackCanvasHitElement(currentLayout, grid.x, grid.y, editModeRef.current, showBuildings, showEconomyCards, showLabels);
+
+  if (!editModeRef.current && hoveredElement instanceof AutomationButtonElement) {
+    canvas.title = i18next.t(hoveredElement.mode === "flag" ? "ui.autoButtonFinish" :
+      hoveredElement.mode === "ending" ? "ui.autoButtonEnding" : "ui.autoButtonHint");
+  }
 
   if (toolRef.current.mode === "draw" && currentCursorRef.current) {
     const cursorAnchor = getCenteredElementGridAnchor(

@@ -18,6 +18,7 @@ import { reviewSequence, routeStartCheck } from "./routeValidation";
 import { RouteIssue, useRouteTable, useRouteStartCheck } from "./RouteIssue";
 import i18next from "i18next";
 import { saveAutomationMovement } from "@/services/automationApi";
+import { sequenceCommand } from "@/services/sequenceCommands";
 import { wsApi } from "@/services/wsApi";
 import { wsClient } from "@/services/wsClient";
 import {
@@ -214,11 +215,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
         const issue = reviewSequence(sequence, currentRouteTable(layout), blockName, false, routeStartCheck(layout)).issue;
         if (issue) throw new Error(issue);
       }
-      const requestId = `seq-${Date.now()}-${Math.random()}`;
-      const response = await wsApi.request("movementCommand",
-        { requestId, action, sequenceId, ...start }, "movementResponse",
-        item => item.requestId === requestId, 15000);
-      if (!response.ok) throw new Error(response.message ?? "Sequence command rejected.");
+      const response = await sequenceCommand(action, sequenceId, start);
       const extra = response.extra as unknown as { state?: SequentialMovementStatePayload } | undefined;
       if (extra?.state) setStates(current => ({ ...current, [sequenceId]: extra.state! }));
       if (action === "sequenceStart") setStartDialog(null);

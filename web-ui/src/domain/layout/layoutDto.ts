@@ -325,6 +325,12 @@ export interface EmergencyButtonElementDto extends BaseElementDto {
   type: "emergencybutton";
 }
 
+export interface AutomationButtonElementDto extends BaseElementDto {
+  type: "automationbutton";
+  stationRouteIds: string[];
+  sequenceIds: string[];
+}
+
 export interface AudioButtonElementDto extends BaseElementDto {
   type: "audiobutton";
   fileName: string;
@@ -521,6 +527,7 @@ export type LayoutElementDto =
   | ButtonScriptElementDto
   | AudioButtonElementDto
   | EmergencyButtonElementDto
+  | AutomationButtonElementDto
   | AudioListButtonElementDto
   | RouteButtonElementDto
   | ExtendedRouteButtonElementDto
