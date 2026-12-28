@@ -396,6 +396,34 @@ internal static class StationShuttleTests
             var waitsAt = new List<int>();
             var homeBlocked = false;
             var sawTimer = false;
+            var blockedBeforeStart = false;
+            var waitedForClearance = false;
+            var returnStarts = 0;
+            if (mode == "viaRandom")
+            {
+                // Outbound: another occupancy appears after the lease is granted
+                // but before the first throttle command on D2 -> B1.
+                movement.Changed += child => {
+                    if (child is { CurrentBlockId: 6, TargetBlockId: 3 } && !blockedBeforeStart)
+                    {
+                        blockedBeforeStart = true;
+                        layout.SetSensor(13, true);
+                    }
+                };
+                movement.LocoChanged += loco => {
+                    if (loco.Speed <= 0) return;
+                    var child = movement.Snapshot().SingleOrDefault(x => x.Status == "running");
+                    // Even a brief throttle pulse between simulator polls is unsafe.
+                    if (child is { CurrentBlockId: 6, TargetBlockId: 3 })
+                        Check(Volatile.Read(ref waitedForClearance), "throttle sent before B1 clearance");
+                    if (child is not { CurrentBlockId: 6, TargetBlockId: 4 }) return;
+                    // Return: let the simulator reach C2 and clear D2 before
+                    // the movement loop resumes after sending cruise speed.
+                    Interlocked.Increment(ref returnStarts);
+                    Check(SpinWait.SpinUntil(() => layout.TryGetSensorState(14, out var arrived) && arrived &&
+                        layout.TryGetSensorState(16, out var left) && !left, 3000), "missing fast C2 arrival");
+                };
+            }
             var result = runtime.StartStationShuttle(mode, plan, tracking.IsCertainAt);
             Check(result.Ok, mode + " " + result.Error);
             var visits = new List<int>();
@@ -412,6 +440,13 @@ internal static class StationShuttleTests
             while (movement.IsLocoManaged(7) && Environment.TickCount64 < until)
             {
                 var child = movement.Snapshot().SingleOrDefault(x => x.Status == "running");
+                if (mode == "viaRandom" && !waitedForClearance &&
+                    child is { CurrentBlockId: 6, TargetBlockId: 3, Info: "Waiting for safety sensor #13 before departure" })
+                {
+                    Check(state.Locos[7].Speed == 0, "speed while B1 occupied");
+                    Volatile.Write(ref waitedForClearance, true);
+                    layout.SetSensor(13, false);
+                }
                 if (sections && child != null)
                 {
                     var parent = runtime.Snapshot().Single();
@@ -458,6 +493,9 @@ internal static class StationShuttleTests
                 if (child?.TargetBlockId is int target && child.CurrentBlockId is int from &&
                     state.Locos.TryGetValue(7, out var moving) && moving.Speed > 0 && visits.LastOrDefault() != target)
                 {
+                    if (mode == "viaRandom" && from == 6 && target == 3)
+                        Check(waitedForClearance && layout.TryGetSensorState(13, out var busy) && !busy,
+                            "started through occupied B1");
                     visits.Add(target);
                     layout.SetSensor((ushort)(10 + target), true);
                     layout.SetSensor((ushort)(10 + from), false);
@@ -466,7 +504,11 @@ internal static class StationShuttleTests
             }
             var end = runtime.Snapshot().Single();
             Check(!movement.IsLocoManaged(7) && end.Status == (mode == "sectionStop" ? "stopped" : "completed"),
-                mode + " " + end + " " + string.Join(",", visits) + " waits " + string.Join(",", waitsAt));
+                mode + " " + end + " " + string.Join(",", visits) + " waits " + string.Join(",", waitsAt) +
+                " child " + movement.Snapshot().FirstOrDefault(x => x.Status == "running"));
+            if (mode == "viaRandom")
+                Check(blockedBeforeStart && waitedForClearance && returnStarts == 1,
+                    $"D2 clearance and single departure to C2 (starts: {returnStarts})");
             if (sections)
             {
                 Check(waitsAt.SequenceEqual(mode == "sectionWait" ? [7,2,7] : [7]), "wrong blocked stops " + string.Join(",", waitsAt));

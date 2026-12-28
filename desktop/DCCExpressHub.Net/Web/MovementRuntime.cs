@@ -256,6 +256,13 @@ public sealed partial class MovementRuntime
         public bool Fired { get; set; }
     }
 
+    sealed record DepartureObservation(BlockLeaveState Leave, long ReedBaseline);
+    sealed class PreparedLeg(DispatcherLegLeaseInfo lease)
+    {
+        public DispatcherLegLeaseInfo Lease { get; } = lease;
+        public DepartureObservation? Departure { get; set; }
+    }
+
     internal sealed record StationAlternative(MovementPageModel Page, MovementPlanModel Plan);
 
     sealed class Execution
@@ -314,7 +321,7 @@ public sealed partial class MovementRuntime
             [];
         public HashSet<string> ExternalHolds { get; } =
             new(StringComparer.Ordinal);
-        public Dictionary<int, DispatcherLegLeaseInfo> PreparedLegLeases { get; } =
+        public Dictionary<int, PreparedLeg> PreparedLegLeases { get; } =
             [];
         public HashSet<int> AfterArrivedBlocks { get; } = [];
     }
@@ -925,6 +932,7 @@ public sealed partial class MovementRuntime
             prepared =
                 execution.PreparedLegLeases
                     .Values
+                    .Select(preparedLeg => preparedLeg.Lease)
                     .ToArray();
 
             execution.PreparedLegLeases.Clear();
@@ -942,7 +950,7 @@ public sealed partial class MovementRuntime
     bool TryStorePreparedLegLease(
         Execution execution,
         int legIndex,
-        DispatcherLegLeaseInfo lease)
+        PreparedLeg prepared)
     {
         // Lock order is deliberate: Hold() registers ExternalHolds first and
         // only then releases PreparedLegLeases. This makes "check held + store"
@@ -955,7 +963,7 @@ public sealed partial class MovementRuntime
             lock (execution.PreparedLegLeases)
                 execution.PreparedLegLeases[
                     legIndex] =
-                    lease;
+                    prepared;
 
             return true;
         }
@@ -2329,6 +2337,12 @@ public sealed partial class MovementRuntime
         }
     }
 
+    DepartureObservation ObserveDeparture(MovementPlanLegModel leg) =>
+        new(CreateBlockLeaveState(leg),
+            _layout.ReedDetectionMode && leg.To.SensorAddress is >= 1 and <= 65535
+                ? _layout.SensorOnGeneration((ushort)leg.To.SensorAddress.Value)
+                : 0);
+
     BlockLeaveState CreateBlockLeaveState(
         MovementPlanLegModel leg)
     {
@@ -3141,12 +3155,13 @@ public sealed partial class MovementRuntime
             execution,
             leg);
 
-        DispatcherLegLeaseInfo? preparedLease;
+        PreparedLeg? prepared;
 
         lock (execution.PreparedLegLeases)
             execution.PreparedLegLeases.Remove(
                 leg.Index,
-                out preparedLease);
+                out prepared);
+        var preparedLease = prepared?.Lease;
 
         if (leg.DepartWhen.Length > 0)
         {
@@ -3301,10 +3316,18 @@ public sealed partial class MovementRuntime
                 leg.From.Key,
                 "depart");
 
-            await WaitForHeldLegReady(
-                execution,
-                lease,
-                leg);
+            // A through train can reach the next detector while the previous
+            // leg is still processing LEAVE. Check ownership in motion, not
+            // pre-departure clearance of sensors the train now occupies.
+            var departure = preparedLease != null && execution.Moving ? prepared?.Departure : null;
+            if (departure != null)
+            {
+                var authority = _dispatcher.ValidateHeldLegAuthority(lease.OwnerId);
+                if (!authority.Ok)
+                    throw new InvalidOperationException(authority.Error ?? "movement_authority_lost_before_departure");
+            }
+            else
+                await WaitForHeldLegReady(execution, lease, leg);
 
             await WaitForExternalHolds(
                 execution,
@@ -3364,15 +3387,17 @@ public sealed partial class MovementRuntime
                 execution.PrecisionStopped = false;
                 brake = Brake(brakeLifetime!.Token);
             }
-            var reedArrivalBaseline = _layout.ReedDetectionMode &&
-                leg.To.SensorAddress is >= 1 and <= 65535
-                    ? _layout.SensorOnGeneration((ushort)leg.To.SensorAddress.Value)
-                    : 0;
-            // A short pause can have been released while awaiting the route,
-            // before WaitForExternalHolds observed it. Depart at validated cruise.
-            execution.DesiredSpeed = execution.Page.Speed;
-            execution.Moving = true;
-            await ApplySpeed(execution, force: true);
+            if (departure == null || !execution.Moving)
+            {
+                if (departure != null)
+                    await WaitForHeldLegReady(execution, lease, leg);
+                departure = ObserveDeparture(leg);
+                execution.DesiredSpeed = execution.Page.Speed;
+                execution.Moving = true;
+                await ApplySpeed(execution, force: true);
+            }
+            var reedArrivalBaseline = departure.ReedBaseline;
+            var blockLeaveState = departure.Leave;
 
             if (leavingStop) QueueRollingEvent(execution, "departed", origin, leg.Index == 0);
 
@@ -3426,10 +3451,6 @@ public sealed partial class MovementRuntime
                 blockApproachState.Fired =
                     true;
             }
-
-            var blockLeaveState =
-                CreateBlockLeaveState(
-                    leg);
 
             MovementPlanResourceModel? previousSegment =
                 execution.Plan.Resources.FirstOrDefault(resource =>
@@ -3811,10 +3832,11 @@ public sealed partial class MovementRuntime
                             execution,
                             next);
 
+                    var preparedNext = new PreparedLeg(nextLease);
                     if (!TryStorePreparedLegLease(
                             execution,
                             next.Index,
-                            nextLease))
+                            preparedNext))
                     {
                         _dispatcher.ReleaseLeg(
                             nextLease.OwnerId);
@@ -3838,30 +3860,22 @@ public sealed partial class MovementRuntime
                             force:
                                 true);
                     }
-                    else
+                    // A detector may have changed since acquisition. In that case
+                    // stay stopped and let TraverseLeg wait under this lease.
+                    else if (_dispatcher.ValidateHeldLeg(nextLease.OwnerId).Ok &&
+                             !execution.FinishAtNextBlock && !IsHeld(execution))
                     {
-                        execution.Moving =
-                            true;
-
-                        execution.DesiredSpeed =
-                            execution.Page.Speed;
-
-                        Patch(
-                            execution,
-                            desiredSpeed:
-                                execution.DesiredSpeed,
-                            info:
-                                "Next leg prepared and protected: " +
-                                next.From.Name +
-                                " -> " +
-                                next.To.Name,
-                            setInfo:
-                                true);
-
-                        await ApplySpeed(
-                            execution,
-                            force:
-                                true);
+                        var observation = ObserveDeparture(next);
+                        execution.Moving = true;
+                        execution.DesiredSpeed = execution.Page.Speed;
+                        await ApplySpeed(execution, force: true);
+                        if (execution.Moving)
+                        {
+                            preparedNext.Departure = observation;
+                            Patch(execution, desiredSpeed: execution.DesiredSpeed,
+                                info: $"Next leg prepared and protected: {next.From.Name} -> {next.To.Name}",
+                                setInfo: true);
+                        }
                     }
                 }
 
