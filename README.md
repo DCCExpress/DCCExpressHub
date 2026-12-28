@@ -20,9 +20,11 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**[Alpha 16 development build · 0.1.0-alpha.16](https://github.com/DCCExpress/DCCExpressHub/tree/alpha16)** · [Raspberry Pi installation](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
+**[Alpha 16 development build · 0.1.0-alpha.16](https://github.com/DCCExpress/DCCExpressHub/tree/alpha16)** · [Linux & Raspberry Pi – Hub Manager](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
 
-**Published user guide** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
+**Alpha 16 user guide** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
+
+The guide covers work in progress. Some features may be missing from the published builds, including the Alpha 15 package used in the Raspberry Pi example.
 
 🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
@@ -66,7 +68,7 @@ If a train stops between blocks, check the whole train’s position, the block a
 
 - **Locomotive control** — speed, direction, and functions.
 - **Turnouts and signals** — operate accessories from the control panel or track layout.
-- **Visual layout editor** — create and manage your model railway track plan.
+- **[Visual layout editor](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#elements)** — draw the track plan, set turnouts with a Route button or start selected Station-to-Station and Sequential movements with an Automation button.
 - **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
 - **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
 - **[Shunting puzzle](#playing-the-shunting-puzzle)** — rearrange real wagons to match a target order and track your time, pulls and coupling operations.
@@ -81,7 +83,7 @@ If a train stops between blocks, check the whole train’s position, the block a
 
 ## Alpha 16
 
-The new [Hub Manager](#hub-manager-on-raspberry-pi) runs independently of the Hub. Install a published Linux release, edit command station settings, restart the Hub or switch back to the previous installation from a browser.
+The new [Hub Manager](#hub-manager-on-linux-and-raspberry-pi) runs independently of the Hub. Install a published Linux release, edit command station settings, restart the Hub or switch back to the previous installation from a browser.
 
 Plan a sequence [on the track diagram](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#sequential-step-2) or [run two station shuttles](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station). Back up your workspace before upgrading. See [Releases](https://github.com/DCCExpress/DCCExpressHub/releases) for packages and [build instructions](README-INSTALL.txt) for source builds.
 
@@ -369,7 +371,9 @@ DCCExpressHub runs on Linux as a server. Open its interface from a browser on th
 
 **Prebuilt server (experimental)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
 
-#### Hub Manager on Raspberry Pi
+#### Hub Manager on Linux and Raspberry Pi
+
+**Chapter 22 · Linux & Raspberry Pi – Hub Manager** · [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de#raspberry-pi) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu#raspberry-pi)
 
 On 64-bit Debian 13 or Raspberry Pi OS with systemd, sign in as the account that will run the Hub. Use a trusted local network. The Manager uses HTTP on port 8080, so keep it off the public internet.
 
@@ -392,9 +396,7 @@ The **Linux system** card controls the entire host. Stop the Hub first, then con
 
 Choose the command station settings, install and press **Start**. Stop trains and turn off track power before restarting or stopping the Hub. Stop the Hub before changing versions. Back up your workspace first. Restoring a previous installation switches the program and configuration back, leaving shared workspace data unchanged.
 
-#### Raspberry Pi (64-bit)
-
-**Chapter 22 · Illustrated installation guide** · [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de#raspberry-pi) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu#raspberry-pi)
+#### Manual Raspberry Pi installation (64-bit)
 
 For manual installation without Manager, this example uses the published Alpha 15 package. On Debian or Raspberry Pi OS, check that `dpkg --print-architecture` prints `arm64`. Stop any previous Hub instance. The prebuilt server runs without a separate .NET SDK, Node.js, npm or Git installation.
 
