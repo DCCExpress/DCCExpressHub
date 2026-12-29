@@ -178,6 +178,8 @@
   "sequenceZoomOut": "Zoom out",
   "sequenceFit": "Fit route",
   "sequenceWaitRange": "{{block}} – Minimum wait exceeds maximum wait.",
+  "movementViewSettings": "View settings",
+  "movementReadOnly": "Read only",
   "stationEditorTitle": "Station-to-Station settings",
   "stationFrom": "Departure station",
   "stationTo": "Destination station",

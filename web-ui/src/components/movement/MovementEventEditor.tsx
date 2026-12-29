@@ -7,18 +7,20 @@ import { getFunctionBindings } from "@/api/domainApi";
 import { bindingLabel } from "@/services/stationShuttleError";
 import type { Loco, FunctionBinding } from "@/domain/domainTypes";
 import { moveEventAction, boundFunction, invalidBinding, missingBinding, eventPlaces, triggers, validAction, type EventPlace, type MovementEventAction } from "@/domain/movementEvents";
+import MovementFields from "@/components/movement/MovementFields";
 import EventSteps from "./EventSteps";
 import { useMovementTranslation } from "./movementI18n";
 
 type Props = {
   loco?: Loco | undefined;
   sequence?: boolean;
+  readOnly: boolean;
   places: EventPlace[];
   actions: MovementEventAction[];
   onChange: (actions: MovementEventAction[]) => void;
 };
 
-export default function MovementEventEditor({ loco, sequence, places, actions, onChange }: Props) {
+export default function MovementEventEditor({ loco, sequence, places, actions, onChange, readOnly }: Props) {
   const mt = useMovementTranslation();
   const [bindings, setBindings] = useState<FunctionBinding[]>([]);
   useEffect(() => {
@@ -58,59 +60,63 @@ export default function MovementEventEditor({ loco, sequence, places, actions, o
         <Stack gap="xs">
           <Group justify="space-between">
             <Text size="sm" style={{ flex: "1 1 300px" }}>{mt(sequence && event === "passing" ? "seqEventPassHint" : "evtHint_" + event)}</Text>
-            <Button size="xs" variant="light" color="teal" leftSection={<IconClock size={15}/>} disabled={actions.length >= 64}
-              onClick={() => onChange([...actions, { event, scope: "all", kind: "delay",
-                bindingId: 0, delayMs: 1000, pulseMs: 0 }])}>{mt("movementActionDelay")}</Button>
-            <Button size="xs" variant="light" leftSection={<IconVolume size={15}/>} disabled={actions.length >= 64}
-              onClick={() => onChange([...actions, { event, scope: "all", kind: "playAudio", audioName: "",
-                audioWaitForEnd: false, bindingId: 0, delayMs: 0, pulseMs: 0 }])}>{mt("movementActionPlayAudio")}</Button>
-            <Button size="xs" leftSection={<IconPlus size={14}/>} disabled={!options.length || actions.length >= 64}
-              onClick={() => onChange([...actions, { event, scope: "all", kind: "off",
-                bindingId: Number(options[0]!.value), delayMs: 0, pulseMs: 500 }])}>{mt("evtAdd")}</Button>
+            {!readOnly && <>
+              <Button size="xs" variant="light" color="teal" leftSection={<IconClock size={15}/>} disabled={actions.length >= 64}
+                onClick={() => onChange([...actions, { event, scope: "all", kind: "delay",
+                  bindingId: 0, delayMs: 1000, pulseMs: 0 }])}>{mt("movementActionDelay")}</Button>
+              <Button size="xs" variant="light" leftSection={<IconVolume size={15}/>} disabled={actions.length >= 64}
+                onClick={() => onChange([...actions, { event, scope: "all", kind: "playAudio", audioName: "",
+                  audioWaitForEnd: false, bindingId: 0, delayMs: 0, pulseMs: 0 }])}>{mt("movementActionPlayAudio")}</Button>
+              <Button size="xs" leftSection={<IconPlus size={14}/>} disabled={!options.length || actions.length >= 64}
+                onClick={() => onChange([...actions, { event, scope: "all", kind: "off",
+                  bindingId: Number(options[0]!.value), delayMs: 0, pulseMs: 500 }])}>{mt("evtAdd")}</Button>
+            </>}
           </Group>
-          {!options.length && <Text size="xs" c="dimmed">{mt("evtAudioOnly")}</Text>}
-          <EventSteps onMove={(from, to) => onChange(moveEventAction(actions, event, from, to))}>
-            {rows.map(({ action: a, index: i }, position) => {
-              const patch = (change: Partial<MovementEventAction>) => onChange(actions.map((item, j) => i === j ? { ...item, ...change } : item));
-              const missing = unresolved(a);
-              const invalid = !scopes.some(p => p.value === a.scope);
-              return <Group key={i} align="end" gap="xs">
-                <Select size="xs" flex="1 1 135px" label={mt("evtPlace")} allowDeselect={false} error={invalid}
-                  data={scopes.map(({ value, label }) => ({ value, label }))} value={invalid ? null : a.scope}
-                  placeholder={a.scope} onChange={v => v && patch({ scope: v })}/>
-                {a.kind === "delay" ? (
-                  <Group c="teal" gap={5} h={30} wrap="nowrap">
-                    <IconClock size={16}/><Text size="sm" fw={600}>{mt("movementActionDelay")}</Text>
-                  </Group>
-                ) : a.kind === "playAudio" ? <>
-                  <Box flex="2 1 230px" miw={0}>
-                    <AudioFileInput compact label={mt("movementAudioFile")} allowManualInput={false}
-                      value={a.audioName ?? ""} onChange={audioName => patch({ audioName })}
-                      onTest={source => { void audioManager.play(source ?? a.audioName ?? ""); }}/>
-                  </Box>
-                  <Checkbox size="xs" mb={6} label={mt("movementWaitAudioEnd")} checked={!!a.audioWaitForEnd}
-                    onChange={e => patch({ audioWaitForEnd: e.currentTarget.checked })}/>
-                </> : <>
-                  <Select size="xs" flex="1 1 155px" label={mt("evtBinding")} allowDeselect={false} searchable
-                    data={options} value={missing ? null : String(a.bindingId)} error={invalidBinding(loco, a)}
-                    placeholder={"⚠ " + bindingLabel(a.bindingId, bindings.find(b => b.id === a.bindingId)?.name)}
-                    onChange={v => v && patch({ bindingId: Number(v) })}/>
-                  <Select size="xs" w={105} label={mt("evtKind")} allowDeselect={false} value={a.kind}
-                    data={["on","off","pulse"].map(value => ({ value, label: mt("evt_" + value) }))}
-                    onChange={v => v && patch({ kind: v as MovementEventAction["kind"] })}/>
-                  <NumberInput size="xs" w={105} label={mt("evtLength")} min={1} max={600000} allowDecimal={false}
-                    disabled={a.kind !== "pulse"} value={a.pulseMs} onChange={v => patch({ pulseMs: Number(v) })}/>
-                </>}
-                <NumberInput size="xs" w={140} label={mt(a.kind === "delay" ? "movementDelayMs" : "evtDelay")} min={a.kind === "delay" ? 1 : 0} max={600000} allowDecimal={false}
-                  value={a.delayMs} onChange={v => patch({ delayMs: Number(v) })}/>
-                <Group gap={3}>
-                  <ActionIcon aria-label={mt("evtUp")} variant="subtle" disabled={!position} onClick={() => onChange(moveEventAction(actions, event, position, position - 1))}><IconArrowUp size={16}/></ActionIcon>
-                  <ActionIcon aria-label={mt("evtDown")} variant="subtle" disabled={position === rows.length - 1} onClick={() => onChange(moveEventAction(actions, event, position, position + 1))}><IconArrowDown size={16}/></ActionIcon>
-                  <ActionIcon aria-label={mt("evtDelete")} variant="subtle" color="red" onClick={() => onChange(actions.filter((_,j) => j !== i))}><IconTrash size={16}/></ActionIcon>
-                </Group>
-              </Group>;
-            })}
-          </EventSteps>
+          {!readOnly && !options.length && <Text size="xs" c="dimmed">{mt("evtAudioOnly")}</Text>}
+          <MovementFields readOnly={readOnly}>
+            <EventSteps readOnly={readOnly} onMove={(from, to) => onChange(moveEventAction(actions, event, from, to))}>
+              {rows.map(({ action: a, index: i }, position) => {
+                const patch = (change: Partial<MovementEventAction>) => onChange(actions.map((item, j) => i === j ? { ...item, ...change } : item));
+                const missing = unresolved(a);
+                const invalid = !scopes.some(p => p.value === a.scope);
+                return <Group key={i} align="end" gap="xs">
+                  <Select size="xs" flex="1 1 135px" label={mt("evtPlace")} allowDeselect={false} error={invalid}
+                    data={scopes.map(({ value, label }) => ({ value, label }))} value={invalid ? null : a.scope}
+                    placeholder={a.scope} onChange={v => v && patch({ scope: v })}/>
+                  {a.kind === "delay" ? (
+                    <Group c="teal" gap={5} h={30} wrap="nowrap">
+                      <IconClock size={16}/><Text size="sm" fw={600}>{mt("movementActionDelay")}</Text>
+                    </Group>
+                  ) : a.kind === "playAudio" ? <>
+                    <Box flex="2 1 230px" miw={0}>
+                      <AudioFileInput compact label={mt("movementAudioFile")} allowManualInput={false}
+                        value={a.audioName ?? ""} onChange={audioName => patch({ audioName })}
+                        onTest={source => { void audioManager.play(source ?? a.audioName ?? ""); }}/>
+                    </Box>
+                    <Checkbox size="xs" mb={6} label={mt("movementWaitAudioEnd")} checked={!!a.audioWaitForEnd}
+                      onChange={e => patch({ audioWaitForEnd: e.currentTarget.checked })}/>
+                  </> : <>
+                    <Select size="xs" flex="1 1 155px" label={mt("evtBinding")} allowDeselect={false} searchable
+                      data={options} value={missing ? null : String(a.bindingId)} error={invalidBinding(loco, a)}
+                      placeholder={"⚠ " + bindingLabel(a.bindingId, bindings.find(b => b.id === a.bindingId)?.name)}
+                      onChange={v => v && patch({ bindingId: Number(v) })}/>
+                    <Select size="xs" w={105} label={mt("evtKind")} allowDeselect={false} value={a.kind}
+                      data={["on","off","pulse"].map(value => ({ value, label: mt("evt_" + value) }))}
+                      onChange={v => v && patch({ kind: v as MovementEventAction["kind"] })}/>
+                    <NumberInput size="xs" w={105} label={mt("evtLength")} min={1} max={600000} allowDecimal={false}
+                      disabled={a.kind !== "pulse"} value={a.pulseMs} onChange={v => patch({ pulseMs: Number(v) })}/>
+                  </>}
+                  <NumberInput size="xs" w={140} label={mt(a.kind === "delay" ? "movementDelayMs" : "evtDelay")} min={a.kind === "delay" ? 1 : 0} max={600000} allowDecimal={false}
+                    value={a.delayMs} onChange={v => patch({ delayMs: Number(v) })}/>
+                  {!readOnly && <Group gap={3}>
+                    <ActionIcon aria-label={mt("evtUp")} variant="subtle" disabled={!position} onClick={() => onChange(moveEventAction(actions, event, position, position - 1))}><IconArrowUp size={16}/></ActionIcon>
+                    <ActionIcon aria-label={mt("evtDown")} variant="subtle" disabled={position === rows.length - 1} onClick={() => onChange(moveEventAction(actions, event, position, position + 1))}><IconArrowDown size={16}/></ActionIcon>
+                    <ActionIcon aria-label={mt("evtDelete")} variant="subtle" color="red" onClick={() => onChange(actions.filter((_,j) => j !== i))}><IconTrash size={16}/></ActionIcon>
+                  </Group>}
+                </Group>;
+              })}
+            </EventSteps>
+          </MovementFields>
         </Stack>
       </Tabs.Panel>
     ))}

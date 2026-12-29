@@ -178,6 +178,8 @@
   "sequenceZoomOut": "Kicsinyítés",
   "sequenceFit": "Útvonal a nézetbe",
   "sequenceWaitRange": "{{block}} – A legrövidebb várakozás nem lehet hosszabb a maximálisnál.",
+  "movementViewSettings": "Beállítások megtekintése",
+  "movementReadOnly": "Csak olvasható",
   "stationEditorTitle": "Állomások közötti menet beállításai",
   "stationFrom": "Induló állomás",
   "stationTo": "Célállomás",

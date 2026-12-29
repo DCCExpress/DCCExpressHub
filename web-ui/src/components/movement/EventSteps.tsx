@@ -6,7 +6,8 @@ import "./EventSteps.css";
 
 type Drag = { from: number; to: number; pointer: number; y: number; x: number };
 
-export default function EventSteps({ children, onMove }: {
+export default function EventSteps({ children, onMove, readOnly }: {
+  readOnly: boolean;
   children: ReactNode[];
   onMove: (from: number, to: number) => void;
 }) {
@@ -74,10 +75,11 @@ export default function EventSteps({ children, onMove }: {
   return <div ref={grid} className="event-steps">
     {children.map((child, index) => {
       const label = mt("evtDrag", { step: index + 1 });
+      const number = <Badge size="sm" color="blue" variant="light" miw={21} px={5}>{index + 1}</Badge>;
       return <Paper key={index} withBorder radius="md" p="xs" className="event-step-row"
         data-source={marker?.from === index || undefined}
         data-insert={marker?.to === index && marker.from !== index ? (marker.from < index ? "after" : "before") : undefined}>
-        <UnstyledButton className="event-step-handle" aria-label={label} title={label}
+        {readOnly ? number : <UnstyledButton className="event-step-handle" aria-label={label} title={label}
           style={{ cursor: dragging ? "grabbing" : "grab", touchAction: "none" }}
           onPointerDown={e => {
             if (children.length < 2 || !e.isPrimary || e.button !== 0) return;
@@ -103,8 +105,8 @@ export default function EventSteps({ children, onMove }: {
             grid.current?.querySelectorAll<HTMLButtonElement>(".event-step-handle")[to]?.focus();
           }}>
           <IconGripVertical size={18}/>
-          <Badge size="sm" color="blue" variant="light" miw={21} px={5}>{index + 1}</Badge>
-        </UnstyledButton>
+          {number}
+        </UnstyledButton>}
         {child}
       </Paper>;
     })}

@@ -424,6 +424,7 @@
     "notes_done": "Done",
     "notes_placeholder": "Decoder model, function keys, maintenance…",
     "loconame": "Name",
+    "reorder_loco": "Move {{name}} #{{address}} ({{position}}/{{count}}). Drag or use the up and down arrow keys.",
     "mozdonylista": "Locomotive list",
     "new_function": "New function",
     "newloco": "New locomotive",

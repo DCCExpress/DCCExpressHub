@@ -178,6 +178,8 @@
   "sequenceZoomOut": "Verkleinern",
   "sequenceFit": "Fahrstraße einpassen",
   "sequenceWaitRange": "{{block}} – Die Mindestwartezeit überschreitet die maximale Wartezeit.",
+  "movementViewSettings": "Einstellungen anzeigen",
+  "movementReadOnly": "Schreibgeschützt",
   "stationEditorTitle": "Einstellungen für Bahnhof-zu-Bahnhof-Fahrten",
   "stationFrom": "Startbahnhof",
   "stationTo": "Zielbahnhof",

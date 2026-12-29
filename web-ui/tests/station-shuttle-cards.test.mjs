@@ -52,6 +52,26 @@ test("shuttle waits keep automatic controls, live leg and a localized TaskMan re
   assert.deepEqual(currentSequenceLeg(undefined, running, diverted, layout), { current: 4, target: 1, seconds: undefined });
 });
 
+test("view-only controls follow the running template, not other routes or completed runs", async () => {
+  const { activeRun, movementRuns } = await load("components/movement/useMovementRuns");
+  for (const status of ["running", "waiting", "finishing"]) {
+    const sequence = { sequenceId: "morning", status };
+    const station = { sequenceId: "trip-1", stationRouteId: "line", status };
+    const done = { ...station, sequenceId: "trip-2", status: "completed" };
+    const runs = movementRuns([sequence, station, done], []);
+    assert.equal(activeRun(sequence), true);
+    assert.equal(runs.stationRuns("line").active, true);
+    assert.equal(runs.stationRuns("copy").active, false);
+    assert.equal(runs.stationRuns("morning").active, false);
+    assert.equal(movementRuns([done], []).stationRuns("line").active, false);
+  }
+  for (const status of ["stopped", "aborted", "error", "completed"]) {
+    assert.equal(activeRun({ status }), false);
+  }
+  const task = { pageId: "quick-route-loco-3-station-old-1", state: { status: "stopping" } };
+  assert.equal(movementRuns([], [task]).stationRuns("old").active, true);
+});
+
 test("two trains sharing a station template retain independent controls and reconnect cleanly", async t => {
   const { wsClient } = await load("services/wsClient");
   const { getSequentialMovementStates } = await load("services/sequentialMovementStates");

@@ -1,0 +1,54 @@
+.loco-row {
+  cursor: pointer;
+  user-select: none;
+  overflow-anchor: none;
+}
+
+.loco-grip {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-width: 22px;
+  color: var(--mantine-color-dimmed);
+  border-radius: var(--mantine-radius-sm);
+  cursor: grab;
+  touch-action: none;
+}
+
+.loco-grip:is(:hover, :focus-visible) {
+  background: var(--mantine-color-blue-light);
+  color: var(--mantine-color-blue-light-color);
+}
+
+.loco-rows[data-dragging] .loco-row {
+  cursor: grabbing;
+}
+
+.loco-rows[data-dragging] .loco-row > * {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .loco-rows[data-dragging] .loco-row:not([data-gap]) {
+    transition: transform 140ms ease-out;
+  }
+}
+
+/* The original card keeps its measured size and becomes the empty slot. */
+.loco-row[data-gap] {
+  outline: 2px dashed var(--mantine-color-blue-5);
+  outline-offset: -2px;
+  background: var(--mantine-color-blue-light);
+}
+
+.loco-row[data-gap] > * {
+  opacity: 0;
+}
+
+.loco-drag-preview.mantine-Card-root {
+  position: fixed;
+  z-index: var(--mantine-z-index-max);
+  pointer-events: none;
+  max-width: min(280px, 85vw);
+  border-color: var(--mantine-color-blue-5);
+}

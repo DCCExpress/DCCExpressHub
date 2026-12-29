@@ -23,7 +23,7 @@ export default function LocoDialog({ opened, onClose, onSaved, loadLocos, saveLo
   return (
     <AppModal
       opened={opened}
-      closeOnEscape={!state.notesExpanded}
+      closeOnEscape={!state.notesExpanded && !state.reordering}
       trapFocus={!state.notesExpanded}
       onClose={onClose}
       title={t("locodialog.locomotives")}

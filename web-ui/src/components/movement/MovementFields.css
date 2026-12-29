@@ -1,0 +1,35 @@
+.movement-fields {
+  display: contents;
+}
+
+/* Keep the values legible while the fieldset blocks keyboard editing. */
+.movement-fields:disabled {
+  pointer-events: none;
+  --mantine-color-disabled-color: var(--mantine-color-text);
+}
+
+.movement-fields:disabled .mantine-Input-input {
+  opacity: 1;
+  color: var(--mantine-color-text);
+  -webkit-text-fill-color: currentColor;
+}
+
+.movement-fields:disabled .mantine-SegmentedControl-label[data-active] {
+  color: var(--mantine-color-white);
+}
+
+.movement-fields:disabled .mantine-Switch-input:checked + .mantine-Switch-track {
+  --switch-bg: var(--switch-color);
+}
+
+.movement-fields:disabled .mantine-Switch-thumb {
+  background: var(--mantine-color-white);
+}
+
+.movement-fields:disabled :is(.mantine-Select-input, .mantine-NumberInput-input) {
+  padding-inline-end: var(--mantine-spacing-xs);
+}
+
+.movement-fields:disabled :is(.mantine-NumberInput-controls, .mantine-Select-section) {
+  display: none;
+}

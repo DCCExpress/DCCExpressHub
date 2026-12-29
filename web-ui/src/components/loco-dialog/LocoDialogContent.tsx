@@ -111,6 +111,9 @@ export default function LocoDialogContent({
         selectedId={selectedId}
         onSelect={setSelectedId}
         onActiveChange={setLocoActive}
+        onReorder={state.reorderLoco}
+        onDraggingChange={state.setReordering}
+        reorderDisabled={state.saving || state.uploading}
         onAdd={addLoco}
         
         onDeleteSelected={requestLocoDeletion}

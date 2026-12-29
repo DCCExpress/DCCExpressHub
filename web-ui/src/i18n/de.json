@@ -424,6 +424,7 @@
     "notes_done": "Fertig",
     "notes_placeholder": "Decodertyp, Funktionstasten, Wartung…",
     "loconame": "Name",
+    "reorder_loco": "{{name}} #{{address}} verschieben ({{position}}/{{count}}). Ziehen oder die Pfeiltasten nach oben und unten verwenden.",
     "mozdonylista": "Lokomotivliste",
     "new_function": "Neue Funktion",
     "newloco": "Neue Lokomotive",

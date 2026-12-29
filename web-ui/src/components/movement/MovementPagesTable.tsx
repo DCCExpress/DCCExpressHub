@@ -26,6 +26,7 @@ import {
   IconAlertTriangle,
   IconCopy,
   IconEdit,
+  IconEye,
   IconPlayerStop,
   IconPlayerPlay,
   IconPlus,
@@ -48,7 +49,7 @@ import StationShuttleRun from "./StationShuttleRun";
 import SequentialMovementsTab from "@/components/routes/SequentialMovementsTab";
 import { RouteIssue, useRouteStartCheck, useRouteTable } from "@/components/routes/RouteIssue";
 import { routeBlockNames, routeIssue, stationRouteIssue } from "@/components/routes/routeValidation";
-import { getSequentialMovementStates, subscribeSequentialMovementStates } from "@/services/sequentialMovementStates";
+import { useMovementRuns } from "./useMovementRuns";
 import { stationShuttleError } from "@/services/stationShuttleError";
 
 import type {
@@ -71,8 +72,6 @@ import {
   stopAllMovements,
   stopMovement,
   abortMovement,
-  getMovementTaskStates,
-  subscribeMovementTaskStates,
   subscribeMovementEngineState,
   type MovementEngineState,
 } from "../../services/movementEngine";
@@ -546,21 +545,11 @@ export default function MovementPagesTable({
     setSelectedTab(value);
     try { window.localStorage.setItem(MOVEMENT_COLLECTION_TAB_KEY, value); } catch { /* Storage not available. */ }
   };
-  const [sequenceStates, setSequenceStates] = useState(getSequentialMovementStates);
-  useEffect(() => subscribeSequentialMovementStates(() => setSequenceStates(getSequentialMovementStates())), []);
-  const activeSequences = sequenceStates.filter(state =>
-    state.status === "running" || state.status === "waiting" || state.status === "finishing");
-  const [liveTasks, setLiveTasks] = useState(getMovementTaskStates);
-  useEffect(() => subscribeMovementTaskStates(() => setLiveTasks(getMovementTaskStates())), []);
-  // Count each shuttle by its parent, never by its transient child movements.
-  const stationSingles = liveTasks.filter(({ pageId, state }) =>
-    pageId.startsWith("quick-route-loco-") && pageId.includes("-station-") &&
-    (state.status === "running" || state.status === "stopping"));
+  const { sequenceStates, liveTasks, activeSequences, stationSingles, stationRuns } = useMovementRuns();
   const [deletingStationRouteId, setDeletingStationRouteId] = useState<string | null>(null);
   const deleteStationRoute = async (route: StationRouteDefinition): Promise<void> => {
     if (!onPersistRouteTopology || deletingStationRouteId) return;
-    const active = activeSequences.some(state => state.stationRouteId === route.id) ||
-      stationSingles.some(({ pageId }) => pageId.includes(`-station-${route.id}-`));
+    const { active } = stationRuns(route.id);
     if (active) {
       showNotification({ color: "orange", title: mt("movementRunningTitle"), message: mt("movementStopBeforeDelete") });
       return;
@@ -1232,9 +1221,8 @@ export default function MovementPagesTable({
             const { loco } = launch;
             const issue = stationIssues.get(route.id) ?? launch.issue;
             const locked = !route.enabled && (!loco || !!assignedStationRoute(stationRoutes, route.id, route.locoId));
-            const runningTasks = stationSingles.filter(({pageId}) => pageId.includes(`-station-${route.id}-`));
-            const shuttles = activeSequences.filter(state => state.stationRouteId === route.id);
-            const active = runningTasks.length > 0 || shuttles.length > 0;
+            const { runningTasks, shuttles, active } = stationRuns(route.id);
+            const editLabel = mt(active ? "movementViewSettings" : "edit");
             const failure = sequenceStates.find(state => state.stationRouteId === route.id && state.status === "error");
             const stationName = (id: string) => stationNames.find(s => s.id === id)?.name ?? id;
             const viaLabel = (back: boolean) => stationWaypoints(route, back).map(v => {
@@ -1297,7 +1285,10 @@ export default function MovementPagesTable({
                       <Tooltip label={mt("stationAbortRuns")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} color="red" variant="light" aria-label={mt("stationAbortRuns")} disabled={!runningTasks.length} onClick={() => runningTasks.forEach(t => abortMovement(t.pageId))}><IconX size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
                     </>}
                     <Tooltip label={mt("preview")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light" aria-label={mt("preview")} onClick={() => showStationPreview(route)}><IconRoute size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
-                    <Tooltip label={mt("edit")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light" disabled={active || launch.starting} aria-label={mt("edit")} onClick={() => onOpenStationRoutes(route.id)}><IconEdit size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+                    <Tooltip label={editLabel}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} variant="light"
+                      disabled={!active && launch.starting} aria-label={editLabel} onClick={() => onOpenStationRoutes(route.id)}>
+                      {active ? <IconEye size={MOVEMENT_CARD_ICON_SIZE}/> : <IconEdit size={MOVEMENT_CARD_ICON_SIZE}/>}
+                    </ActionIcon></Tooltip>
                     {allowCreate && <Tooltip label={mt("stationClone")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE}
                       variant="light" aria-label={mt("stationClone")} onClick={() => onOpenStationRoutes(route.id, true)}>
                       <IconCopy size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>}

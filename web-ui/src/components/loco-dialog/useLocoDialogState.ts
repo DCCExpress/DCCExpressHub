@@ -1,3 +1,4 @@
+import { moveLoco } from "./locoOrder";
 import { duplicateBindingIds, migrateBindingNames } from "@/domain/functionBindingNames";
 import i18next from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -39,6 +40,7 @@ export function useLocoDialogState(
     setFunctionBindings,
   ] = useState<FunctionBinding[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [reordering, setReordering] = useState(false);
   const [notesExpanded, setNotesExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -126,6 +128,11 @@ export function useLocoDialogState(
           : loco
       )
     );
+  };
+
+  const reorderLoco = (id: string, to: number) => {
+    setLocos(previous => moveLoco(previous, id, to));
+    setMessage("");
   };
 
   const setLocoActive = (id: string, active: boolean): void => {
@@ -290,6 +297,8 @@ export function useLocoDialogState(
     setFunctionBindings,
     selectedId,
     setSelectedId,
+    reordering,
+    setReordering,
     notesExpanded,
     setNotesExpanded,
     loading,
@@ -303,6 +312,7 @@ export function useLocoDialogState(
     functionOptions,
     updateSelectedLoco,
     setLocoActive,
+    reorderLoco,
     addLoco,
     deleteSelectedLoco,
     addFunction,

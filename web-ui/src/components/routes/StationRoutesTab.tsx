@@ -1,3 +1,5 @@
+import MovementFields from "@/components/movement/MovementFields";
+import { useMovementReadOnly, useMovementRuns } from "@/components/movement/useMovementRuns";
 import MovementEventEditor from "@/components/movement/MovementEventEditor";
 import { invalidBinding, missingBinding, eventPlaces, validAction, type EventPlace } from "@/domain/movementEvents";
 import { bindingLabel } from "@/services/stationShuttleError";
@@ -43,6 +45,8 @@ const blank = (): StationRouteDefinition => ({
 export default function StationRoutesTab({ layout, editingRouteId, locos, clone, onSave, onChanged, editorOnly = false, onDismiss }: Props) {
   const mt = useMovementTranslation();
   const [draft, setDraft] = useState<StationRouteDefinition | null>(null);
+  const { stationRuns } = useMovementRuns();
+  const readOnly = useMovementReadOnly(draft?.id, !!draft && stationRuns(draft.id).active);
   const table = useRouteTable(layout, draft !== null);
   const check = useRouteStartCheck(layout, true);
   const [customReturn, setCustomReturn] = useState<StationRouteVia[]>([]);
@@ -80,7 +84,7 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
   const viaName = (via: StationRouteVia) => (via.type === "station" ? stations : blocks)
     .find(option => option.value === via.targetId)?.label ?? via.targetId;
   const update = (patch: Partial<StationRouteDefinition>) =>
-    setDraft(current => current ? { ...current, ...patch } : current);
+    setDraft(current => current && !readOnly ? { ...current, ...patch } : current);
   const viaPanel = (back: boolean) => {
     if (!draft) return null;
     const points = stationWaypoints(draft, back);
@@ -104,9 +108,9 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
           <Text size="sm" fw={600} c={back ? "teal" : "blue"}>
             {mt(back ? "stationInbound" : "stationOutbound")} · {nameFor(back ? draft.toStationId : draft.fromStationId) || "…"} → {nameFor(back ? draft.fromStationId : draft.toStationId) || "…"}
           </Text>
-          <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14}/>}
+          {!readOnly && <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14}/>}
             disabled={!canAdd}
-            onClick={() => set([...points, { type: next?.block.size ? "block" : "station", targetId: "", behavior: "pass" }])}>{mt("stationAddVia")}</Button>
+            onClick={() => set([...points, { type: next?.block.size ? "block" : "station", targetId: "", behavior: "pass" }])}>{mt("stationAddVia")}</Button>}
         </Group>
         {back && <Switch size="xs" checked={mirrored} label={mt("stationMirror")}
           onChange={e => {
@@ -141,14 +145,14 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
                 change(i, { wait, behavior: wait ? "stop" : "pass" });
               }}/>
           </Box>
-          <Group gap={5} wrap="nowrap" className="station-via-actions">
+          {!readOnly && <Group gap={5} wrap="nowrap" className="station-via-actions">
             <ActionIcon variant="subtle" aria-label={mt("movementMoveUp")} disabled={i === 0}
               onClick={() => move(i, -1)}><IconArrowUp size={15}/></ActionIcon>
             <ActionIcon variant="subtle" aria-label={mt("movementMoveDown")} disabled={i === points.length - 1}
               onClick={() => move(i, 1)}><IconArrowDown size={15}/></ActionIcon>
             <ActionIcon variant="subtle" aria-label={mt("remove")} color="red"
               onClick={() => set(points.filter((_, j) => i !== j))}><IconTrash size={15}/></ActionIcon>
-          </Group>
+          </Group>}
         </Box>)}
       </Stack>
     </Paper>;
@@ -193,6 +197,7 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
       ? mt("evtInvalid") : null;
   const valid = !actionError && !!draft?.name.trim() && hasLoco && !conflict && !invalidWait && complete && !pathMissing;
   const persist = async (next: StationRouteDefinition[]) => {
+    if (readOnly) return;
     setSaving(true);
     setError(null);
     const previous = layout.stationRoutes;
@@ -231,8 +236,8 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
               <Table.Td><Badge color={route.repeat ? "teal" : "gray"}>{mt(route.repeat ? "enabled" : "disabled")}</Badge></Table.Td>
               <Table.Td><Badge color={route.enabled ? "teal" : "gray"}>{route.enabled ? "Yes" : "No"}</Badge></Table.Td>
               <Table.Td><Group gap={4} wrap="nowrap">
-                <Button size="compact-xs" variant="light" onClick={() => setDraft({ ...route, via: route.via.map(v => ({...v})) })}>Edit</Button>
-                <ActionIcon color="red" variant="light" aria-label="Delete route" disabled={saving}
+                <Button size="compact-xs" variant="light" onClick={() => setDraft({ ...route, via: route.via.map(v => ({...v})) })}>{mt(stationRuns(route.id).active ? "movementViewSettings" : "edit")}</Button>
+                <ActionIcon color="red" variant="light" aria-label="Delete route" disabled={saving || stationRuns(route.id).active}
                   onClick={() => { if (window.confirm(`Delete station route "${route.name}"?`)) void persist(layout.stationRoutes.filter(r => r.id !== route.id)); }}><IconTrash size={15}/></ActionIcon>
               </Group></Table.Td>
             </Table.Tr>)}
@@ -242,81 +247,85 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
 
       </ScrollArea>
       </Stack>}
-      <AppModal opened={draft !== null} onClose={closeEditor} title={mt("stationEditorTitle")}
+      <AppModal opened={draft !== null} onClose={closeEditor} title={<>{mt("stationEditorTitle")}{readOnly && <Badge ml="sm" variant="white" color="blue">{mt("movementReadOnly")}</Badge>}</>}
         size="min(1160px, 94vw)" centered draggable
         styles={{ content: { height: "min(760px, 94dvh)", display: "flex", flexDirection: "column", overflow: "hidden" },
           body: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } }}>
         {draft && <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
           <ScrollArea style={{ flex: 1, minHeight: 0 }} offsetScrollbars>
             <Stack gap="sm" className="station-editor-fields">
-              <div className="station-name-row">
-                <TextInput className="station-field" label={mt("name")} value={draft.name} onChange={e => update({ name: e.currentTarget.value })}/>
-                <Switch label={mt("enabled")} checked={draft.enabled} onChange={e => update({enabled:e.currentTarget.checked})}/>
-              </div>
-              <Select className="station-field" label={mt("locomotive")} searchable required allowDeselect={false}
-                value={hasLoco ? draft.locoId! : null} placeholder={mt("stationAssign")}
-                error={conflict ? mt("stationOwned", { name: conflict.name }) : undefined}
-                data={locos.map(l => {
-                  const task = owner(l.id);
-                  return { value: l.id, disabled: !!task, label: l.name + " #" + l.address +
-                    (task ? " · 🔒 " + task.name : "") };
-                })} onChange={id => update({ locoId: id ?? undefined })}/>
-              <div className="station-endpoints">
-                <Select className="station-field" label={mt("stationFrom")} searchable data={stations} value={draft.fromStationId || null}
-                  onChange={id => {
-                    const fromStationId = id ?? "";
-                    const keep = draft.toStationId && fromStationId &&
-                      stationEditorChoices({ ...draft, fromStationId }, layoutBlocks, table, check)
-                        .destinations.has(draft.toStationId);
-                    update({ fromStationId, toStationId: keep ? draft.toStationId : "" });
-                  }}/>
-                <Select className="station-field" label={mt("stationTo")} searchable data={destinations}
-                  disabled={!draft.fromStationId || noDestination} value={draft.toStationId || null}
-                  onChange={toStationId => update({ toStationId: toStationId ?? "" })}/>
-              </div>
-              <Group gap="xl">
-                <Switch size="sm" color="teal" label={mt("stationRepeatContinuously")}
-                  checked={!!draft.repeat} onChange={e => update({ repeat: e.currentTarget.checked })}/>
-                <Group gap="xs">
-                  <Text size="sm" fw={500}>{mt("stationPlatformSelection")}</Text>
-                  <Tooltip label={mt("stationPlatformHint")} multiline w={280} withArrow>
-                    <SegmentedControl size="xs" color="blue" aria-label={mt("stationPlatformSelection")}
-                      value={draft.platformSelection ?? "auto"}
-                      onChange={value => update({ platformSelection: value === "random" ? "random" : "auto" })}
-                      data={[
-                        { value: "auto", label: mt("stationPlatformAuto") },
-                        { value: "random", label: mt("stationPlatformRandom") },
-                      ]}/>
-                  </Tooltip>
+              <MovementFields readOnly={readOnly}>
+                <div className="station-name-row">
+                  <TextInput className="station-field" label={mt("name")} value={draft.name} onChange={e => update({ name: e.currentTarget.value })}/>
+                  <Switch label={mt("enabled")} checked={draft.enabled} onChange={e => update({enabled:e.currentTarget.checked})}/>
+                </div>
+                <Select className="station-field" label={mt("locomotive")} searchable required allowDeselect={false}
+                  value={hasLoco ? draft.locoId! : null} placeholder={mt("stationAssign")}
+                  error={conflict ? mt("stationOwned", { name: conflict.name }) : undefined}
+                  data={locos.map(l => {
+                    const task = owner(l.id);
+                    return { value: l.id, disabled: !!task, label: l.name + " #" + l.address +
+                      (task ? " · 🔒 " + task.name : "") };
+                  })} onChange={id => update({ locoId: id ?? undefined })}/>
+                <div className="station-endpoints">
+                  <Select className="station-field" label={mt("stationFrom")} searchable data={stations} value={draft.fromStationId || null}
+                    onChange={id => {
+                      const fromStationId = id ?? "";
+                      const keep = draft.toStationId && fromStationId &&
+                        stationEditorChoices({ ...draft, fromStationId }, layoutBlocks, table, check)
+                          .destinations.has(draft.toStationId);
+                      update({ fromStationId, toStationId: keep ? draft.toStationId : "" });
+                    }}/>
+                  <Select className="station-field" label={mt("stationTo")} searchable data={destinations}
+                    disabled={!draft.fromStationId || noDestination} value={draft.toStationId || null}
+                    onChange={toStationId => update({ toStationId: toStationId ?? "" })}/>
+                </div>
+                <Group gap="xl">
+                  <Switch size="sm" color="teal" label={mt("stationRepeatContinuously")}
+                    checked={!!draft.repeat} onChange={e => update({ repeat: e.currentTarget.checked })}/>
+                  <Group gap="xs">
+                    <Text size="sm" fw={500}>{mt("stationPlatformSelection")}</Text>
+                    <Tooltip label={mt("stationPlatformHint")} multiline w={280} withArrow>
+                      <SegmentedControl size="xs" color="blue" aria-label={mt("stationPlatformSelection")}
+                        value={draft.platformSelection ?? "auto"}
+                        onChange={value => update({ platformSelection: value === "random" ? "random" : "auto" })}
+                        data={[
+                          { value: "auto", label: mt("stationPlatformAuto") },
+                          { value: "random", label: mt("stationPlatformRandom") },
+                        ]}/>
+                    </Tooltip>
+                  </Group>
                 </Group>
-              </Group>
+              </MovementFields>
               <Tabs defaultValue="route" keepMounted={false}>
                 <Tabs.List>
                   <Tabs.Tab value="route">{mt("evtRoute")}</Tabs.Tab>
                   <Tabs.Tab value="events" color={actionError ? "red" : skipped.length ? "orange" : "blue"}>{mt("evtTitle")} ({actions.length})</Tabs.Tab>
                 </Tabs.List>
                 <Tabs.Panel value="route" pt="sm">
-                  <Stack gap="sm">
-                    <Paper withBorder p="sm" radius="md">
-                      <Stack gap="xs">
-                        <Text fw={600} size="sm">{mt("stationWaitTitle")}</Text>
-                        {waits.map(({ field, wait, label }) =>
-                          <Group key={field} justify="space-between" gap="xs">
-                            <Text size="sm" fw={500} truncate="end"
-                              title={label} style={{ flex: "1 1 150px" }}>{label}</Text>
-                            <Box w="min(370px, 100%)">
-                              <RouteWaitFields step={wait} final fillWidth label={label}
-                                update={patch => update({ [field]: normalizeStationRouteWait({ ...wait, ...patch }) })}/>
-                            </Box>
-                          </Group>)}
-                      </Stack>
-                    </Paper>
-                    {viaPanel(false)}
-                    {viaPanel(true)}
-                  </Stack>
+                  <MovementFields readOnly={readOnly}>
+                    <Stack gap="sm">
+                      <Paper withBorder p="sm" radius="md">
+                        <Stack gap="xs">
+                          <Text fw={600} size="sm">{mt("stationWaitTitle")}</Text>
+                          {waits.map(({ field, wait, label }) =>
+                            <Group key={field} justify="space-between" gap="xs">
+                              <Text size="sm" fw={500} truncate="end"
+                                title={label} style={{ flex: "1 1 150px" }}>{label}</Text>
+                              <Box w="min(370px, 100%)">
+                                <RouteWaitFields step={wait} final fillWidth label={label}
+                                  update={patch => update({ [field]: normalizeStationRouteWait({ ...wait, ...patch }) })}/>
+                              </Box>
+                            </Group>)}
+                        </Stack>
+                      </Paper>
+                      {viaPanel(false)}
+                      {viaPanel(true)}
+                    </Stack>
+                  </MovementFields>
                 </Tabs.Panel>
                 <Tabs.Panel value="events" pt="sm">
-                  <MovementEventEditor loco={selectedLoco} places={places} actions={actions}
+                  <MovementEventEditor readOnly={readOnly} loco={selectedLoco} places={places} actions={actions}
                     onChange={eventActions => update({ eventActions })}/>
                 </Tabs.Panel>
               </Tabs>
@@ -331,8 +340,8 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
             {error || actionError || (invalidWait ? mt("sequenceWaitRange", { block: invalidWait.label }) : mt(noDestination ? "stationNoDestination" : "stationShuttleNoReturn"))}
           </Text>}
           <Group justify="flex-end">
-            <Button variant="default" disabled={saving} onClick={closeEditor}>{mt("cancel")}</Button>
-            <Button loading={saving} disabled={!valid} onClick={() => void persist(layout.stationRoutes.some(r => r.id === draft.id) ? layout.stationRoutes.map(r => r.id === draft.id ? draft : r) : [...layout.stationRoutes, draft])}>{mt("movementSave")}</Button>
+            <Button variant="default" disabled={saving} onClick={closeEditor}>{mt(readOnly ? "close" : "cancel")}</Button>
+            {!readOnly && <Button loading={saving} disabled={!valid} onClick={() => void persist(layout.stationRoutes.some(r => r.id === draft.id) ? layout.stationRoutes.map(r => r.id === draft.id ? draft : r) : [...layout.stationRoutes, draft])}>{mt("movementSave")}</Button>}
           </Group>
         </Stack>}
       </AppModal>

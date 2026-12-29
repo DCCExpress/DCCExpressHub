@@ -7,7 +7,7 @@ import {
   ActionIcon, Alert, Badge, Button, Collapse, Group, Menu, ScrollArea, Select,
   Paper, Stack, Table, Text, Tooltip,
 } from "@mantine/core";
-import { IconAlertTriangle, IconChevronDown, IconChevronUp, IconDotsVertical, IconEdit, IconPlayerPlay, IconPlayerStop, IconPlus, IconTrash, IconX, IconSquare, IconSquareCheck, IconRoute, IconCircleNumber1, IconRepeat } from "@tabler/icons-react";
+import { IconAlertTriangle, IconChevronDown, IconChevronUp, IconDotsVertical, IconEdit, IconEye, IconPlayerPlay, IconPlayerStop, IconPlus, IconTrash, IconX, IconSquare, IconSquareCheck, IconRoute, IconCircleNumber1, IconRepeat } from "@tabler/icons-react";
 import SequenceFinishButtons from "@/components/movement/SequenceFinishButtons";
 import SequenceStatusBadges from "@/components/movement/SequenceStatusBadges";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
@@ -19,8 +19,8 @@ import { RouteIssue, useRouteTable, useRouteStartCheck } from "./RouteIssue";
 import i18next from "i18next";
 import { saveAutomationMovement } from "@/services/automationApi";
 import { sequenceCommand } from "@/services/sequenceCommands";
-import { wsApi } from "@/services/wsApi";
-import { wsClient } from "@/services/wsClient";
+import { getSequentialMovementStates, subscribeSequentialMovementStates } from "@/services/sequentialMovementStates";
+import { activeRun, useMovementReadOnly } from "@/components/movement/useMovementRuns";
 import {
   sequenceCheckpoints, type MovementDocument, type SequentialMovementDefinition,
 } from "@/domain/movement";
@@ -34,6 +34,12 @@ import SequenceMapEditorDialog from "./SequenceMapEditorDialog";
 import LocoImage from "@/components/loco/LocoImage";
 import { useMovementTranslation } from "@/components/movement/movementI18n";
 import { MOVEMENT_CARD_ACTION_SIZE, MOVEMENT_CARD_ICON_SIZE } from "@/components/movement/movementCardActionSizing";
+
+function sequenceStatuses(): Record<string, SequentialMovementStatePayload> {
+  return Object.fromEntries(getSequentialMovementStates()
+    .filter(state => !state.stationRouteId)
+    .map(state => [state.sequenceId, state]));
+}
 
 type Props = {
   layout: LayoutView;
@@ -80,7 +86,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
   const [draft, setDraft] = useState<SequentialMovementDefinition | null>(null);
   const [mapEditor, setMapEditor] = useState(false);
   const Editor = mapEditor ? SequenceMapEditorDialog : SequentialMovementEditorDialog;
-  const [states, setStates] = useState<Record<string, SequentialMovementStatePayload>>({});
+  const [states, setStates] = useState(sequenceStatuses);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editorRouteTable = useRouteTable(layout, !!draft || movements.sequences.length > 0);
@@ -89,23 +95,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
     [sequence.id, reviewSequence(sequence, editorRouteTable, blockName, false, checkStart).issue])),
     [movements.sequences, editorRouteTable, checkStart, i18next.language]);
 
-  useEffect(() => {
-    const unsubscribe = wsClient.on("sequentialMovementStateChanged", state => {
-      if (!state.stationRouteId) setStates(current => ({ ...current, [state.sequenceId]: state }));
-    });
-    void wsApi.request("movementCommand",
-      { requestId: `sequence-snapshot-${Date.now()}`, action: "sequenceSnapshot" },
-      "movementResponse", response => response.action === "sequenceSnapshot", 10000)
-      .then(response => {
-        const extra = response.extra as unknown as { states?: SequentialMovementStatePayload[] } | undefined;
-        if (extra?.states) setStates(current => ({
-          ...current,
-          ...Object.fromEntries(extra.states!.filter(state => !state.stationRouteId).map(state => [state.sequenceId, state])),
-        }));
-      })
-      .catch(() => { /* Disconnected; the live subscription remains active. */ });
-    return unsubscribe;
-  }, []);
+  useEffect(() => subscribeSequentialMovementStates(() => setStates(sequenceStatuses())), []);
 
   const blank = (): SequentialMovementDefinition => ({
     id: `sequential-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -127,7 +117,8 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
   const closureWait = (state?: SequentialMovementStatePayload) =>
     state?.status === "waiting" && state.info?.startsWith("block_closed:")
       ? mt("closureWait", { block: state.info.slice("block_closed:".length) }) : "";
-  const active = (id: string) => ["running", "waiting", "finishing"].includes(status(id)?.status ?? "");
+  const active = (id: string) => activeRun(status(id));
+  const readOnly = useMovementReadOnly(draft?.id, !!draft && active(draft.id));
   const activeSequence = movements.sequences.find(sequence => sequence.id === startDialog?.sequenceId);
   const assignedLocos = layout.blocks.elements
     .filter((block): block is BlockElement => block instanceof BlockElement && block.locoAddress > 0)
@@ -184,7 +175,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
   };
 
   const save = async () => {
-    if (!draft?.segments.length) return;
+    if (readOnly || !draft?.segments.length) return;
     if (!draft.name.trim()) { setError("Enter a sequence name."); return; }
     if (draft.repeat && !draft.shuttle && (!draft.steps[0]?.blockId || draft.steps[0].blockId !== draft.steps[draft.steps.length - 1]?.blockId)) {
       setError("Restart Sequence requires the last block to match the first block."); return;
@@ -292,10 +283,11 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
       <Tooltip label="Abort / E-STOP"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="Abort sequence" color="red" variant="light"
         disabled={busy || !active(sequence.id)}
         onClick={() => void command("sequenceAbort", sequence.id)}><IconX size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
-      <Tooltip label="Edit"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="Edit sequence" color="violet" variant="light"
+      <Tooltip label={mt(active(sequence.id) ? "movementViewSettings" : "edit")}><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE}
+        aria-label={mt(active(sequence.id) ? "movementViewSettings" : "edit")} color="violet" variant="light"
         disabled={busy}
         onClick={() => { editSequence(sequence); }}>
-        <IconEdit size={MOVEMENT_CARD_ICON_SIZE}/></ActionIcon></Tooltip>
+        {active(sequence.id) ? <IconEye size={MOVEMENT_CARD_ICON_SIZE}/> : <IconEdit size={MOVEMENT_CARD_ICON_SIZE}/>}</ActionIcon></Tooltip>
       <Tooltip label="Delete"><ActionIcon size={MOVEMENT_CARD_ACTION_SIZE} aria-label="Delete sequence" color="red" variant="light"
         disabled={busy || active(sequence.id)}
         onClick={() => { if (window.confirm(`Delete sequence "${sequence.name}"?`))
@@ -467,6 +459,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
     </AppModal>
     {draft && <Editor
       draft={draft}
+      readOnly={readOnly}
       busy={busy}
       error={error ? formatRuntimeMessage(error) : null}
       layout={layout}
@@ -475,7 +468,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
       blockName={blockName}
       validationIssue={draftReview?.issue ?? null}
       rowIssues={draftReview?.rows ?? new Map()}
-      onChange={next => { setError(null); setDraft(next); }}
+      onChange={next => { if (!readOnly) { setError(null); setDraft(next); } }}
       onClose={() => setDraft(null)}
       onSave={() => void save()}
     />}

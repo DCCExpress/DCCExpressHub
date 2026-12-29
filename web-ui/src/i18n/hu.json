@@ -424,6 +424,7 @@
     "notes_done": "Kész",
     "notes_placeholder": "Dekóder típusa, funkciógombok, karbantartás…",
     "loconame": "Név",
+    "reorder_loco": "{{name}} #{{address}} áthelyezése ({{position}}/{{count}}). Húzd a kívánt helyre, vagy használd a fel és le nyilat.",
     "mozdonylista": "Mozdony lista",
     "new_function": "Új",
     "newloco": "Új",
