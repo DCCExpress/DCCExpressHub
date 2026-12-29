@@ -23,6 +23,8 @@ export default function LocoDialog({ opened, onClose, onSaved, loadLocos, saveLo
   return (
     <AppModal
       opened={opened}
+      closeOnEscape={!state.notesExpanded}
+      trapFocus={!state.notesExpanded}
       onClose={onClose}
       title={t("locodialog.locomotives")}
       size="min(1480px, 95vw)"
@@ -45,7 +47,7 @@ export default function LocoDialog({ opened, onClose, onSaved, loadLocos, saveLo
         <Group justify="space-between">
           <Text size="sm" c={ok ? "green" : "dimmed"}>{state.message || ""}</Text>
           <Group>
-            <Button onClick={() => void state.handleSave()} loading={state.saving}>{t("locodialog.save")}</Button>
+            <Button onClick={() => void state.handleSave()} loading={state.saving || state.uploading}>{t("locodialog.save")}</Button>
             <Button variant="light" onClick={onClose}>{t("locodialog.close")}</Button>
           </Group>
         </Group>

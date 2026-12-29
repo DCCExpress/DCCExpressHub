@@ -1,10 +1,12 @@
 import { showNotification } from "@mantine/notifications";
 import i18next from "i18next";
 import { useTranslation } from "react-i18next";
-import { useEffect, useState } from "react";
-import { Box, Button, Group, Modal, Popover, SegmentedControl, Stack, Text, Tooltip, useMantineColorScheme } from "@mantine/core";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { closureSnapshot, subscribeClosures } from "../../services/blockClosures";
+import AppModal from "../common/AppModal";
+import { Box, Button, TextInput, Group, Modal, Popover, SegmentedControl, Stack, Text, Tooltip, useMantineColorScheme } from "@mantine/core";
 import { cityText } from "@domain/cityEconomy";
-import { IconPackage, IconRoute, IconTrash, IconTrain } from "@tabler/icons-react";
+import { IconLock, IconLockOpen, IconPackage, IconRoute, IconTrash, IconTrain } from "@tabler/icons-react";
 
 import type { Loco } from "@domain/types";
 import type { BlockElement } from "../../models/editor/elements/BlockElement";
@@ -52,12 +54,17 @@ export function TrackCanvasBlockLocoPicker({
   popupX = 0,
   popupY = 0,
 }: TrackCanvasBlockLocoPickerProps) {
-  useTranslation();
+  const { t } = useTranslation();
+  const closures = useSyncExternalStore(subscribeClosures, closureSnapshot);
+  const closure = selectedBlock && closures.get(selectedBlock.id);
+  const [closureAction, setClosureAction] = useState<"close" | "open" | null>(null);
+  const [reason, setReason] = useState("");
+  const closureLabel = t(closure ? "ui.closureOpen" : "ui.closureClose");
   const { colorScheme } = useMantineColorScheme();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingLoco, setPendingLoco] = useState<Loco | null>(null);
   const [orientation, setOrientation] = useState("normal");
-  useEffect(() => { setPickerOpen(false); setPendingLoco(null); }, [opened, selectedBlock?.id]);
+  useEffect(() => { setClosureAction(null); setReason(""); setPickerOpen(false); setPendingLoco(null); }, [opened, selectedBlock?.id]);
 
   /*
    * Actual and target locomotive state are separate.
@@ -123,7 +130,7 @@ export function TrackCanvasBlockLocoPicker({
   const routeLoco = locos.find(loco => loco.address === selectedBlock?.locoAddress);
   return (
     <>
-    <Popover opened={opened && !pickerOpen && !pendingLoco && !blockSelectionActive} onChange={value => { if (!value) onClose(); }}
+    <Popover opened={opened && !closureAction && !pickerOpen && !pendingLoco && !blockSelectionActive} onChange={value => { if (!value) onClose(); }}
       withinPortal withArrow shadow="xl" zIndex={2100} position="bottom" offset={14} closeOnClickOutside closeOnEscape>
       <Popover.Target>
         <Box style={{ position: "fixed", left: popupX, top: popupY, width: 0, height: 0, pointerEvents: "none" }}/>
@@ -132,9 +139,13 @@ export function TrackCanvasBlockLocoPicker({
         <Group gap={4} wrap="nowrap">
           {([
             { key: "remove", label: "Remove locomotive", disabled: !canRemoveLoco, icon: <IconTrash size={28} />, action: removeBlockLoco },
-            { key: "select", label: "Select locomotive", disabled: false, icon: <IconTrain size={28} />, action: () => setPickerOpen(true) },
-            { key: "route", label: routeBlockedReason ?? i18next.t("ui.quickRouteDrive"), disabled: !routeLoco || !onBeginBlockSelection || !!routeBlockedReason, icon: <IconRoute size={28} />,
-              action: () => { if (!routeBlockedReason && routeLoco && onBeginBlockSelection) { onBeginBlockSelection(routeLoco); onClose(); } } },
+            { key: "select", label: "Select locomotive", disabled: !!closure, icon: <IconTrain size={28} />, action: () => setPickerOpen(true) },
+            { key: "route", label: routeBlockedReason ?? i18next.t("ui.quickRouteDrive"), disabled: !routeLoco || !onBeginBlockSelection || !!routeBlockedReason || !!closure, icon: <IconRoute size={28} />,
+              action: () => { if (!closure && !routeBlockedReason && routeLoco && onBeginBlockSelection) { onBeginBlockSelection(routeLoco); onClose(); } } },
+            { key: "closure", label: closure?.reason ? closureLabel + " · " + closure.reason : closureLabel,
+              disabled: !selectedBlock || (!closure && canRemoveLoco),
+              icon: closure ? <IconLockOpen color="var(--mantine-color-teal-5)" size={28} /> : <IconLock color="var(--mantine-color-red-5)" size={28} />,
+              action: () => setClosureAction(closure ? "open" : "close") },
             ...(onTransfer ? [{ key: "cargo", label: cityText("transfer"), disabled: !selectedBlock || selectedBlock.locoAddress <= 0,
               icon: <IconPackage size={28} />, action: () => {
                 if (!selectedBlock || selectedBlock.locoAddress <= 0 || !onTransfer) return;
@@ -148,7 +159,7 @@ export function TrackCanvasBlockLocoPicker({
                 aria-label={button.label} disabled={button.disabled}
                 onPointerDown={event => event.stopPropagation()}
                 onClick={button.action}
-                style={{ width: "min(76px, 22vw)", height: "min(76px, 22vw)", padding: 0, boxSizing: "border-box",
+                style={{ width: "min(68px, 17vw)", height: "min(68px, 17vw)", padding: 0, boxSizing: "border-box",
                   border: `1px solid ${colorScheme === "dark" ? "#666" : "black"}`, borderRadius: 4,
                   display: "grid", placeItems: "center", color: "var(--mantine-color-text)",
                   background: colorScheme === "dark" ? "var(--mantine-color-dark-7)" : "var(--mantine-color-gray-4)",
@@ -162,6 +173,28 @@ export function TrackCanvasBlockLocoPicker({
         </Group>
       </Popover.Dropdown>
     </Popover>
+    <AppModal opened={opened && !!closureAction} onClose={onClose} centered size="md" zIndex={3100}
+      title={t(closureAction === "open" ? "ui.closureOpen" : "ui.closureClose") + " · " + (selectedBlock?.name ?? "")}>
+      <Stack>
+        {closureAction === "close" ? <>
+          <TextInput autoFocus label={t("ui.closureReason")} maxLength={160} value={reason}
+            onChange={event => setReason(event.currentTarget.value)} />
+          <Text size="sm">{t("ui.closureManual")}</Text>
+        </> : <>
+          {closure?.reason && <Text style={{ overflowWrap: "anywhere" }}>{closure.reason}</Text>}
+          <Text size="sm">{t("ui.closureResume")}</Text>
+        </>}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>{t("ui.cancel")}</Button>
+          <Button color={closureAction === "close" ? "red" : "teal"} onClick={() => {
+            if (!selectedBlock || !closureAction) return;
+            if (!wsApi.setBlockClosure(selectedBlock.id, closureAction === "close", reason.trim()))
+              return showDisconnectedNotification();
+            onClose();
+          }}>{t(closureAction === "open" ? "ui.closureOpen" : "ui.closureClose")}</Button>
+        </Group>
+      </Stack>
+    </AppModal>
     <LocoPicker
       opened={opened && pickerOpen && !pendingLoco && !blockSelectionActive}
       locos={locos}

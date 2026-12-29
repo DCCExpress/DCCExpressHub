@@ -1007,15 +1007,16 @@ public sealed class TrainTrackingRuntime
                     current?.CurrentBlockId !=
                     blockId;
 
+                // Movement can commit an arrival while the ON notification is
+                // still reaching us. Check the same live state as ArrivalSatisfied;
+                // keep _sensorStates for edge detection in OnLayoutChanged.
                 if (!_layout.ReedDetectionMode &&
                     current is not null &&
                     blockChanged &&
                     _movement.IsLocoManaged(
                         locoAddress) &&
-                    (sensor <= 0 ||
-                     !_sensorStates.TryGetValue(
-                         sensor,
-                         out var occupied) ||
+                    (sensor is < 1 or > ushort.MaxValue ||
+                     !_layout.TryGetSensorState((ushort)sensor, out var occupied) ||
                      !occupied))
                 {
                     WriteLog(
@@ -1145,7 +1146,7 @@ public sealed class TrainTrackingRuntime
                  route.Turnouts)
         {
             if (turnout.Address is < 1 or > 65535 ||
-                !_layout.TryGetTurnoutClosed(
+                !_layout.TryGetConfirmedTurnoutClosed(
                     (ushort)turnout.Address,
                     out var closed) ||
                 closed !=
@@ -1494,13 +1495,13 @@ public sealed class TrainTrackingRuntime
                     (route.ToBlockName ?? BlockName(route.ToBlockId));
                 var badTurnouts = route.Turnouts.Where(turnout =>
                     turnout.Address is < 1 or > 65535 ||
-                    !_layout.TryGetTurnoutClosed((ushort)turnout.Address, out var actual) ||
+                    !_layout.TryGetConfirmedTurnoutClosed((ushort)turnout.Address, out var actual) ||
                     actual != turnout.Closed)
                     .Select(turnout =>
                     {
                         bool actual = false;
                         var known = turnout.Address is >= 1 and <= 65535 &&
-                            _layout.TryGetTurnoutClosed((ushort)turnout.Address,
+                            _layout.TryGetConfirmedTurnoutClosed((ushort)turnout.Address,
                                 out actual);
                         return "turnout #" + turnout.Address +
                             " expected " + (turnout.Closed ? "Closed" : "Thrown") +
@@ -1792,13 +1793,13 @@ public sealed class TrainTrackingRuntime
                                           string.Join(", ", route.Turnouts.Where(turnout =>
                                           {
                                               return turnout.Address is < 1 or > 65535 ||
-                                                  !_layout.TryGetTurnoutClosed((ushort)turnout.Address, out var actual) ||
+                                                  !_layout.TryGetConfirmedTurnoutClosed((ushort)turnout.Address, out var actual) ||
                                                   actual != turnout.Closed;
                                           }).Select(turnout =>
                                           {
                                               bool actual = false;
                                               var known = turnout.Address is >= 1 and <= 65535 &&
-                                                  _layout.TryGetTurnoutClosed((ushort)turnout.Address, out actual);
+                                                  _layout.TryGetConfirmedTurnoutClosed((ushort)turnout.Address, out actual);
                                               return "#" + turnout.Address + " expected " +
                                                   (turnout.Closed ? "Closed" : "Thrown") +
                                                   ", actual " + (known
@@ -2093,6 +2094,9 @@ public sealed class TrainTrackingRuntime
                         direction,
                         StringComparison.OrdinalIgnoreCase))
                 {
+                    // Keep the committed path for sensor attribution, but do
+                    // not advertise a path that is no longer confirmed.
+                    if (!RouteMatchesTurnouts(committed)) continue;
                     route = committed;
                 }
                 else if ((committed.LocoDirection is "forward" or "reverse") &&

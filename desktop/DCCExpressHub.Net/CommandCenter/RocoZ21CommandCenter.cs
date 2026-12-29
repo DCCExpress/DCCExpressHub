@@ -2356,23 +2356,28 @@ public class RocoZ21CommandCenter : BackgroundService, ICommandCenter
             var encodedSpeed =
                 rawSpeed & 0x7F;
 
+            // LAN_X_LOCO_INFO uses the drive encoding. In 28-step mode
+            // bit 4 is the half step, including both variants of stop/E-stop.
+            int speedSteps;
             int speed;
-
-            if (speedMode == 4)
+            switch (speedMode)
             {
-                speed =
-                    encodedSpeed <= 1
-                        ? 0
-                        : encodedSpeed - 1;
-            }
-            else
-            {
-                speed =
-                    encodedSpeed <= 1
-                        ? 0
-                        : Math.Min(
-                            126,
-                            encodedSpeed);
+                case 0 when encodedSpeed <= 15:
+                    speedSteps = 14;
+                    speed = Math.Max(0, encodedSpeed - 1) * 9;
+                    break;
+                case 2 when encodedSpeed <= 31:
+                    speedSteps = 28;
+                    var coarse = encodedSpeed & 15;
+                    var step = coarse <= 1 ? 0 : (coarse - 2) * 2 + 1 + (encodedSpeed >> 4);
+                    speed = (step * 126 + 14) / 28;
+                    break;
+                case 4:
+                    speedSteps = 128;
+                    speed = Math.Max(0, encodedSpeed - 1);
+                    break;
+                default:
+                    return;
             }
 
             uint functions = 0;
@@ -2407,7 +2412,7 @@ public class RocoZ21CommandCenter : BackgroundService, ICommandCenter
                     address,
                     speed,
                     (rawSpeed & 0x80) != 0,
-                    functions));
+                    functions) { SpeedSteps = speedSteps });
 
             return;
         }

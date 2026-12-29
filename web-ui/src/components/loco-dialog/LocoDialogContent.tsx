@@ -20,6 +20,7 @@ import type { LocoTrainType } from "@domain/types";
 import LocoActionsTab from "./LocoActionsTab";
 import LocoFunctionsTab from "./LocoFunctionsTab";
 import LocoGeneralTab from "./LocoGeneralTab";
+import { DecoderHistoryProvider } from "./DecoderHistoryProvider";
 import LocoCounterSettingsPanel from "./LocoCounterSettingsPanel";
 import LocoStatisticsTable from "./LocoStatisticsTable";
 import LocoCalibrationTab from "./LocoCalibrationTab";
@@ -117,7 +118,7 @@ export default function LocoDialogContent({
         t={t}
       />
 
-      <Card withBorder p="md" style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <Card className="loco-dialog-editor" withBorder p="md" style={{ flex: 1, minWidth: 0 }}>
         {!selectedLoco ? (
           <Stack align="center" justify="center" h="100%">
             <Text fw={600}>{t("locodialog.noselectedloco")}.</Text>
@@ -138,14 +139,23 @@ export default function LocoDialogContent({
               </Tabs.Tab>
             </Tabs.List>
 
-            <Tabs.Panel value="general" pt="md" style={{ flex: 1, minHeight: 0 }}>
-              <LocoGeneralTab
-                loco={selectedLoco}
-                onPatch={updateSelectedLoco}
-                onImageFile={setImageFromFile}
-                t={t}
-              />
-            </Tabs.Panel>
+            <DecoderHistoryProvider key={selectedLoco.id} locoId={selectedLoco.id}>
+              <Tabs.Panel value="general" pt="md" style={{ flex: 1, minHeight: 0 }}>
+                <LocoGeneralTab
+                  loco={selectedLoco}
+                  onPatch={updateSelectedLoco}
+                  onImageFile={setImageFromFile}
+                  notesExpanded={state.notesExpanded}
+                  setNotesExpanded={state.setNotesExpanded}
+                  t={t}
+                />
+              </Tabs.Panel>
+              <Tabs.Panel value="decoder" pt="md" style={{ flex: 1, minHeight: 0 }}>
+                <ScrollArea h="100%" type="auto">
+                  <LocoDecoderProfileEditor key={selectedLoco.address} loco={selectedLoco} />
+                </ScrollArea>
+              </Tabs.Panel>
+            </DecoderHistoryProvider>
 
             <Tabs.Panel value="functions" pt="md" style={{ flex: 1, minHeight: 0 }}>
               <LocoFunctionsTab
@@ -278,12 +288,6 @@ export default function LocoDialogContent({
                 loco={selectedLoco}
                 onPatch={updateSelectedLoco}
               />
-            </Tabs.Panel>
-
-            <Tabs.Panel value="decoder" pt="md" style={{flex:1,minHeight:0}}>
-              <ScrollArea h="100%" type="auto">
-                <LocoDecoderProfileEditor key={selectedLoco.id + ":" + selectedLoco.address} loco={selectedLoco} />
-              </ScrollArea>
             </Tabs.Panel>
 
             <Tabs.Panel

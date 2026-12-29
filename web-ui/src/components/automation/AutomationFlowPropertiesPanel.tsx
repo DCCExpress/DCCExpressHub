@@ -483,6 +483,7 @@ export default function AutomationFlowPropertiesPanel({
   onChange,
   onDelete,
 }: Props) {
+  const maxFunction = 28;
   const [
     functionBindings,
     setFunctionBindings,
@@ -882,7 +883,17 @@ export default function AutomationFlowPropertiesPanel({
         />
       )}
 
-      {(data.kind ===
+      {data.kind === "signalStateFilter" && (
+        <Text size="xs" c="dimmed">{t("ui.flowSignalFilterHelp",
+          "Pass the message only if all outputs are known and match the selected aspect now. This node does not wait or change the signal.")}</Text>
+      )}
+
+      {(data.kind === "sensorState" || data.kind === "turnoutState" || data.kind === "blockState") && (
+        <Text size="xs" c="dimmed">{t("ui.flowStateFilterHelp",
+          "Pass the incoming message only if the Hub knows the current state and it matches. No waiting or polling.")}</Text>
+      )}
+
+      {(data.kind === "sensorState" || data.kind ===
         "sensorInput" ||
         data.kind ===
           "waitForSensor" ||
@@ -900,6 +911,7 @@ export default function AutomationFlowPropertiesPanel({
               data.sensorAddress ??
               1
             }
+            allowDecimal={false}
             min={1}
             max={65535}
             onChange={
@@ -923,7 +935,7 @@ export default function AutomationFlowPropertiesPanel({
                     "Trigger state"
                   )
                 : data.kind ===
-                  "waitForSensor"
+                  "waitForSensor" || data.kind === "sensorState"
                   ? t(
                       "ui.flowExpectedState",
                       "Expected state"
@@ -944,13 +956,13 @@ export default function AutomationFlowPropertiesPanel({
                 value:
                   "true",
                 label:
-                  "ON / true",
+                  t("ui.flowSensorActive", "ON") + " (true)",
               },
               {
                 value:
                   "false",
                 label:
-                  "OFF / false",
+                  t("ui.flowSensorInactive", "OFF") + " (false)",
               },
             ]}
             allowDeselect={
@@ -980,6 +992,29 @@ export default function AutomationFlowPropertiesPanel({
               }
             </Text>
           )}
+        </>
+      )}
+
+      {data.kind === "blockState" && (
+        <>
+          <AutomationFlowBlockEditor data={data} onChange={onChange} />
+          <Select
+            label={t("ui.flowExpectedState", "Expected state")}
+            value={data.blockCondition ?? null}
+            allowDeselect={false}
+            data={[
+              { value: "occupied", label: t("ui.flowBlockOccupied", "Occupied") },
+              { value: "free", label: t("ui.flow_free", "Free") },
+              { value: "loco", label: t("ui.flowBlockSpecificLoco", "Specific locomotive") },
+            ]}
+            onChange={value => {
+              if (value === "occupied" || value === "free" || value === "loco") onChange({ blockCondition: value });
+            }}
+          />
+          {data.blockCondition === "loco" &&
+            <AutomationFlowLocoInputEditor mode="filter" data={data} onChange={onChange} />}
+          <Text size="xs" c="dimmed">{t("ui.flowBlockStateHint",
+            "A reservation alone does not count as arrival. A reserved block is not free.")}</Text>
         </>
       )}
 
@@ -1048,8 +1083,7 @@ export default function AutomationFlowPropertiesPanel({
         </>
       )}
 
-      {data.kind ===
-        "setTurnout" && (
+      {(data.kind === "turnoutState" || data.kind === "setTurnout") && (
         <AutomationFlowTurnoutEditor
           data={
             data
@@ -1697,8 +1731,8 @@ export default function AutomationFlowPropertiesPanel({
         </>
       )}
 
-      {data.kind ===
-        "locoFunction" && (
+      {(data.kind === "locoFunction" || (data.kind === "locoState" &&
+        (data.locoCondition === "functionOn" || data.locoCondition === "functionOff"))) && (
         <>
           <Select
             label={
@@ -1725,17 +1759,38 @@ export default function AutomationFlowPropertiesPanel({
             onChange={
               value =>
                 onChange({
-                  functionBindingId:
-                    value ===
-                      null
-                      ? null
-                      : Number(
-                          value
-                        ),
+                  functionBindingId: value === null ? null : Number(value),
+                  ...(data.kind === "locoState" ? {
+                    functionBindingLabel: functionBindingOptions.find(item => item.value === value)?.label ?? "",
+                  } : {}),
                 })
             }
           />
+          {data.kind === "locoState" && !data.functionBindingId && (
+            <Select
+              label={t("ui.flow_fn", "Function number")}
+              data={Array.from({ length: maxFunction + 1 }, (_, n) => ({ value: String(n), label: "F" + n }))}
+              error={(data.functionNumber ?? 0) > maxFunction
+                ? t("ui.flowFunctionUnavailable", "This command station does not support the selected function.") : null}
+              value={(data.functionNumber ?? -1) >= 0 ? String(data.functionNumber) : null}
+              searchable
+              allowDeselect={false}
+              onChange={value => onChange({ functionNumber: Number(value) })}
+            />
+          )}
+        </>
+      )}
 
+      {data.kind === "locoState" && (
+        <Text size="xs" c="dimmed">
+          {data.locoCondition === "functionOn" || data.locoCondition === "functionOff"
+            ? t("ui.flowLocoFunctionHint", "Choose a binding or an F-number. Missing, ambiguous or unsupported functions do not pass.")
+            : t("ui.flowLocoStateHint", "Checks the Hub’s DCC speed or decoder direction when the message arrives. Unknown states do not pass.")}
+        </Text>
+      )}
+
+      {data.kind === "locoFunction" && (
+        <>
           <Select
             label={t("ui.flow_operation","Operation")}
             data={[

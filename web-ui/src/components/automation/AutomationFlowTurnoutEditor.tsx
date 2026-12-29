@@ -54,6 +54,12 @@ function t(
   );
 }
 
+export function turnoutStateLabel(key?: string, fallback?: string): string {
+  if (key === "closed" || key === "thrown") return i18next.t("ui.flow_" + key);
+  if (key === "left" || key === "straight" || key === "right") return i18next.t("ui." + key);
+  return fallback || key || "";
+}
+
 export default function AutomationFlowTurnoutEditor({
   data,
   onChange,
@@ -573,8 +579,7 @@ export default function AutomationFlowTurnoutEditor({
                 state => ({
                   value:
                     state.value,
-                  label:
-                    state.label,
+                  label: turnoutStateLabel(state.value, state.label),
                 })
               )
             }
@@ -605,11 +610,10 @@ export default function AutomationFlowTurnoutEditor({
             {
               selected.kind ===
                 "threeway"
-                ? "W"
-                : selected.kind ===
-                    "double"
-                  ? "Double"
-                  : "Turnout"
+                ? t("ui.flowThreeWayType", "Three-way turnout")
+                : selected.kind === "double"
+                  ? t("ui.flowDoubleType", "Double turnout")
+                  : t("ui.flowTurnout", "Turnout")
             }
           </Text>
         </>

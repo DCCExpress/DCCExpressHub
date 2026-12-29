@@ -95,11 +95,6 @@ public sealed partial class ScriptRuntime
         bool Enabled,
         bool AutoStart);
 
-    sealed record SignalStateDef(
-        string Label,
-        int Aspect,
-        bool[] BasicOutputs);
-
     sealed record SignalDef(
         int Address,
         bool Extended,
@@ -1398,7 +1393,7 @@ public sealed partial class ScriptRuntime
     }
 
     Dictionary<int, int> FunctionBindings(
-        int locoAddress)
+        int locoAddress, bool requireUnique = false)
     {
         var result =
             new Dictionary<int, int>();
@@ -1453,11 +1448,9 @@ public sealed partial class ScriptRuntime
                         out var number))
                     continue;
 
-                if (bindingId > 0 &&
-                    number is >= 0 and <= 68)
-                    result.TryAdd(
-                        bindingId,
-                        number);
+                if (bindingId > 0 && number is >= 0 and <= 68 &&
+                    !result.TryAdd(bindingId, number) && requireUnique)
+                    result[bindingId] = -1;
             }
 
             break;
@@ -1778,104 +1771,13 @@ public sealed partial class ScriptRuntime
                             16)
                         : 1;
 
-                var states =
-                    new List<SignalStateDef>();
-
-                if (hasOutput &&
-                    output.TryGetProperty(
-                        "states",
-                        out var rawStates) &&
-                    rawStates.ValueKind ==
-                        JsonValueKind.Array)
-                {
-                    foreach (var state in
-                             rawStates.EnumerateArray())
-                    {
-                        var label =
-                            state.TryGetProperty(
-                                "label",
-                                out var labelElement) &&
-                            labelElement.ValueKind ==
-                                JsonValueKind.String
-                                ? (
-                                    labelElement.GetString() ??
-                                    ""
-                                  ).Trim()
-                                : "";
-
-                        if (label.Length == 0)
-                            continue;
-
-                        var aspect =
-                            state.TryGetProperty(
-                                "aspect",
-                                out var aspectElement) &&
-                            aspectElement.TryGetInt32(
-                                out var rawAspect)
-                                ? Math.Clamp(
-                                    rawAspect,
-                                    0,
-                                    255)
-                                : 0;
-
-                        var outputs =
-                            new bool[
-                                outputCount];
-
-                        if (state.TryGetProperty(
-                                "dccOutputs",
-                                out var rawOutputs) &&
-                            rawOutputs.ValueKind ==
-                                JsonValueKind.Array)
-                        {
-                            var index =
-                                0;
-
-                            foreach (var item in
-                                     rawOutputs.EnumerateArray())
-                            {
-                                if (index >=
-                                    outputs.Length)
-                                    break;
-
-                                outputs[index++] =
-                                    item.ValueKind ==
-                                        JsonValueKind.String &&
-                                    item.GetString() ==
-                                        "G";
-                            }
-                        }
-
-                        states.Add(
-                            new SignalStateDef(
-                                label,
-                                aspect,
-                                outputs));
-                    }
-                }
-
-                if (states.Count ==
-                    0)
-                {
-                    states.Add(
-                        new SignalStateDef(
-                            "Red",
-                            0,
-                            [true]));
-                    states.Add(
-                        new SignalStateDef(
-                            "Green",
-                            16,
-                            [false]));
-                }
-
                 matches.Add(
                     new SignalDef(
                         signalAddress,
                         extended,
                         hasOutput && output.TryGetProperty("protocol", out var protocol) && protocol.GetString() == "vpin",
                         outputCount,
-                        states.ToArray()));
+                        SignalStateDef.Read(output, outputCount)));
             }
         }
 

@@ -1,7 +1,8 @@
 import CruisingSpeedInfo from "@/components/common/CruisingSpeedInfo";
 import { movementText } from "@/components/movement/movementI18n";
 import { Alert, Badge, Button, Group, Modal, Select, Slider, Stack, Text } from "@mantine/core";
-import { useEffect, useMemo, useState } from "react";
+import { closureSnapshot, subscribeClosures } from "../../services/blockClosures";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Loco } from "@domain/types";
 import { wsClient } from "../../services/wsClient";
 import { getBlockTargetLocoAddress } from "../../services/blockTargetLocoRuntime";
@@ -23,6 +24,7 @@ async function loadTargets() {
 type Props = { loco: Loco; opened: boolean; onClose: () => void };
 
 export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) {
+  const closures = useSyncExternalStore(subscribeClosures, closureSnapshot);
   const [tracking, setTracking] = useState(getTrainTrackingState);
   const [blockLocos, setBlockLocos] = useState<Record<string, number>>({});
   useEffect(() => wsClient.on("blockStateChanged", data => {
@@ -71,7 +73,7 @@ export default function LocoTargetBlockDialog({ loco, opened, onClose }: Props) 
       .catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : String(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [opened, sourceId, validSource]);
+  }, [opened, sourceId, validSource, closures]);
 
   // Keep every generated path: two routes to the same destination may
   // use different via blocks and require different turnout settings.

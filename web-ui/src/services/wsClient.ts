@@ -197,6 +197,7 @@ class WsClient {
                  * subscribes.
                  */
                 if (message.type === "commandCenterInfo") {
+                    if (!message.data.alive) this.clearSpeedSteps();
                     this.latestCommandCenterInfo =
                         message.data;
                 }
@@ -712,6 +713,16 @@ class WsClient {
         };
     }
 
+    private clearSpeedSteps() {
+        for (const [address, data] of this.latestLocoStates) {
+            if (data.loco.speedSteps != null) {
+                this.latestLocoStates.set(address, {
+                    ...data, loco: { ...data.loco, speedSteps: null }
+                });
+            }
+        }
+    }
+
     private setStatus(
         status: WsConnectionStatus
     ) {
@@ -720,6 +731,7 @@ class WsClient {
         }
 
         this.status = status;
+        if (status !== "connected") this.clearSpeedSteps();
 
         if (WS_DEBUG) {
             console.info(

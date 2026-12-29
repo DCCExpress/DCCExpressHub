@@ -43,7 +43,8 @@ type Props = {
   ) => void;
   mode?:
     | "input"
-    | "output";
+    | "output"
+    | "filter";
 };
 
 function t(

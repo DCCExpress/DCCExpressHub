@@ -31,6 +31,7 @@ import { routeBlockNames, routeIssue, routeStartCheck } from "./routes/routeVali
 import { createMovementPage } from "../domain/movement";
 
 import { useLocoTasks } from "../layout/loco-panel/useLocoTasks";
+import { getBlockClosure, pathOpen } from "../services/blockClosures";
 import { quickRouteBlockReason, quickRouteError } from "../services/locoTaskStatus";
 import { activateDriveToBlockLoco, registerDriveToBlockCanvas, setDriveToBlockSelectionActive } from "../services/driveToBlockSelection";
 import { getTrackCanvasHitElement } from "./track-canvas/trackCanvasRuntimeHitTest";
@@ -149,7 +150,10 @@ export default function TrackCanvas({
   const paintRef = useRef<() => void>(() => {});
   const [canvasSize, setCanvasSize] = useState<CanvasSize>({ width: 0, height: 0 });
   const [locoPickerOpen, setLocoPickerOpen] = useState(false);
-  const [driveToBlockError, setDriveToBlockError] = useState<{ title: string; reason: string; action: string } | null>(null);
+  const [driveToBlockError, setDriveToBlockError] = useState<
+    "quickRouteTrackingOff" | "quickRouteTrackingNotReady" | "quickRouteNotTracked" |
+    "quickRouteBlockUnknown" | "quickRouteUnconfirmed" | null
+  >(null);
   const [blockPopupPoint, setBlockPopupPoint] = useState({ x: 0, y: 0 });
   const [selectedBlock, setSelectedBlock] = useState<BlockElement | null>(null);
   const [driveBlockLocos, setDriveBlockLocos] = useState<Record<string, number>>({});
@@ -165,9 +169,11 @@ export default function TrackCanvas({
     }
     driveBlockLocosRef.current = next;
     setDriveBlockLocos(next);
+    requestDraw();
   }), []);
   useEffect(() => subscribeTrainTrackingState(() => requestDraw()), []);
   const driveDestinationAvailable = (blockId: number) =>
+    !getBlockClosure(blockId) &&
     !getTrainTrackingState().locos.some(item => item.currentBlockId === blockId) &&
     !((driveBlockLocosRef.current[String(blockId)] ?? 0) > 0) &&
     !(getBlockTargetLocoAddress(blockId) > 0);
@@ -219,23 +225,12 @@ export default function TrackCanvas({
     const sourceId = current?.currentBlockId;
     if (!tracking.enabled || !tracking.active || !tracking.ready ||
         current?.confidence !== "certain" || sourceId == null) {
-      const hu = (i18n.resolvedLanguage ?? i18n.language).toLowerCase().startsWith("hu");
-      const reason = !tracking.enabled
-        ? (hu ? "A Train Tracking ki van kapcsolva." : "Train Tracking is disabled.")
-        : (!tracking.active || !tracking.ready)
-          ? (hu ? "A Train Tracking még nem aktív vagy nem áll készen." : "Train Tracking is not active or ready.")
-          : !current
-            ? (hu ? "A kiválasztott mozdony nem szerepel a követett mozdonyok között." : "The selected locomotive is not registered for tracking.")
-            : sourceId == null
-              ? (hu ? "A mozdony aktuális blokkja ismeretlen." : "The locomotive's current block is unknown.")
-              : (hu ? "A mozdony pozíciója nem megerősített." : "The locomotive's position is not confirmed.");
-      setDriveToBlockError({
-        title: hu ? "Drive to Block – indítás letiltva" : "Drive to Block – start blocked",
-        reason,
-        action: hu
-          ? "Ellenőrizd és engedélyezd a Train Trackinget, majd nézd meg, hogy a mozdony a megfelelő blokkban szerepel-e megerősített (Certain) pozícióval. A művelet nem indult el."
-          : "Check and enable Train Tracking, then verify the locomotive has the correct current block with confirmed (Certain) position. No movement was started.",
-      });
+      setDriveToBlockError(
+        !tracking.enabled ? "quickRouteTrackingOff" :
+        !tracking.active || !tracking.ready ? "quickRouteTrackingNotReady" :
+        !current ? "quickRouteNotTracked" :
+        sourceId == null ? "quickRouteBlockUnknown" : "quickRouteUnconfirmed"
+      );
       return;
     }
     // Lock the editor while the asynchronously loaded destinations are prepared.
@@ -253,7 +248,7 @@ export default function TrackCanvas({
         route.locoDirection !== "unknown" && route.blockPath.length >= 2);
       const next = { ...state, routes: paths.filter(route => !check(route)) };
       if (!next.routes.length) {
-        publishMovementStartRejection(loco, paths.map(check).find(Boolean) ?? "No reachable destination in the route topology.");
+        publishMovementStartRejection(loco, paths.map(route => check(route)).find(Boolean) ?? "No reachable destination in the route topology.");
         exitBlockSelection();
         return;
       }
@@ -277,6 +272,10 @@ export default function TrackCanvas({
     }
     if (!(hit instanceof BlockElement) || !state.routes.some(route => route.toBlockId === hit.id)) {
       exitBlockSelection();
+      return true;
+    }
+    if (getBlockClosure(hit.id)) {
+      publishMovementStartRejection(state.loco, t("ui.closureBlocked", { block: hit.name }));
       return true;
     }
     if (!driveDestinationAvailable(hit.id)) {
@@ -1068,7 +1067,7 @@ export default function TrackCanvas({
         if (!(block instanceof BlockElement) || !block.visible) continue;
         const isSource = block.id === blockSelection.sourceId;
         const isDestination = driveDestinationAvailable(block.id) &&
-          blockSelection.routes.some(route => route.toBlockId === block.id);
+          blockSelection.routes.some(route => route.toBlockId === block.id && pathOpen(route));
         if (!isSource && !isDestination) continue;
         // FROM is yellow; reachable destination blocks are lime.
         ctx.strokeStyle = isSource ? "#ffd43b" : "#82c91e";
@@ -1246,7 +1245,7 @@ export default function TrackCanvas({
         const hit = getTrackCanvasHitElement(layoutRef.current, grid.x, grid.y, false, visibilityRef.current.showBuildings, visibilityRef.current.showEconomyCards, visibilityRef.current.showLabels);
         canvas.style.cursor = hit instanceof BlockElement &&
           driveDestinationAvailable(hit.id) &&
-          blockSelectionRef.current.routes.some(route => route.toBlockId === hit.id)
+          blockSelectionRef.current.routes.some(route => route.toBlockId === hit.id && pathOpen(route))
           ? "pointer" : "default";
       }
     };
@@ -1861,7 +1860,7 @@ export default function TrackCanvas({
       <AppModal
         opened={driveToBlockError !== null}
         onClose={() => setDriveToBlockError(null)}
-        title={driveToBlockError?.title ?? "Drive to Block"}
+        title={t("ui.quickRouteBlockedTitle", { action: t("ui.quickRouteDrive") })}
         centered
         draggable
         closeOnClickOutside={false}
@@ -1870,9 +1869,14 @@ export default function TrackCanvas({
       >
         {driveToBlockError && <Stack gap="md">
           <Alert color="orange" icon={<IconAlertTriangle size={20} />}>
-            <Text size="sm">{driveToBlockError.reason}</Text>
+            <Text size="sm">{t(`ui.${driveToBlockError}`)}</Text>
           </Alert>
-          <Text size="sm">{driveToBlockError.action}</Text>
+          {driveToBlockError === "quickRouteUnconfirmed" ? <>
+            <Text size="sm">{t("ui.quickRouteResetHelp", {
+              tab: t("ui.automationTrackingTab"), reset: t("ui.trainTrackingReset"),
+            })}</Text>
+            <Text size="sm">{t("ui.quickRouteResetCheck")}</Text>
+          </> : <Text size="sm">{t("ui.quickRouteTrackingHelp", { tab: t("ui.automationTrackingTab") })}</Text>}
           <Group justify="flex-end">
             <Button onClick={() => setDriveToBlockError(null)}>OK</Button>
           </Group>

@@ -56,6 +56,9 @@ systemctl --user enable dccexpress-manager.service
 systemctl --user restart dccexpress-manager.service
 sleep 1
 systemctl --user is-active --quiet dccexpress-manager.service
-printf 'http://%s.local:8080/  [%s]\nAccess key: ' "$(hostname)" "$(hostname -I)"
+host=$(hostname 2>/dev/null || true)
+host=${host%%.*}
+if [[ -n $host && $host != localhost ]]; then host="$host.local"; else host=localhost; fi
+printf 'http://%s:8080/  [%s]\nAccess key: ' "$host" "$(hostname -I 2>/dev/null || true)"
 cat token
 SETUP

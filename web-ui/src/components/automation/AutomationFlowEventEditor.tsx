@@ -13,6 +13,7 @@ import i18next from "i18next";
 import { useEffect, useState } from "react";
 import {
   defaultFlowRule,
+  locoConditions,
   type AutomationFlowNodeData as Data,
   type FlowRule,
 } from "../../domain/automationFlow";
@@ -20,6 +21,7 @@ import type { SerializedLayoutDto } from "../../domain/layout/layoutDto";
 import type { AutomationBlockOption } from "../../services/automationBlockCatalog";
 import { AudioFileInput } from "../../layout/property-panel/AudioFilePropertyEditor";
 import { audioManager } from "../../services/audioManager";
+import AutomationFlowLocoInputEditor from "./AutomationFlowLocoInputEditor";
 import AutomationFlowBlockEditor from "./AutomationFlowBlockEditor";
 
 type Props = {
@@ -49,8 +51,9 @@ const fields = [
 ];
 
 function SignalEditor({ data, onChange }: Props) {
+  const filter = data.kind === "signalStateFilter";
   const [items, setItems] = useState<
-    { value: string; label: string; states: string[] }[]
+    { value: string; address: number; label: string; states: string[] }[]
   >([]);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -69,13 +72,18 @@ function SignalEditor({ data, onChange }: Props) {
               return [];
             const addr = out?.address ?? el.address;
             if (!addr) return [];
+            if (filter && (el.type === "tracklevelcrossing" || !Number.isInteger(el.id) ||
+              Number(el.id) < 1 || Number(el.id) > 65535 || addr < 1 || addr > 32767)) return [];
             const labels =
               out?.states?.map((s) => s.label.trim()).filter(Boolean) ?? [];
             return [
               {
-                value: String(addr),
+                value: String(filter ? el.id : addr),
+                address: addr,
                 label: (el.name || el.label || t("signal")) + " · #" + addr,
-                states: labels.length ? [...new Set(labels)] : ["Red", "Green"],
+                states: !labels.length ? ["Red", "Green"] : filter
+                  ? labels.filter(label => labels.filter(other => other.toLowerCase() === label.toLowerCase()).length === 1)
+                  : [...new Set(labels)],
               },
             ];
           }),
@@ -90,25 +98,35 @@ function SignalEditor({ data, onChange }: Props) {
         if (!controller.signal.aborted) setError(true);
       });
     return () => controller.abort();
-  }, []);
-  const selected = items.find((i) => i.value === String(data.accessoryAddress));
+  }, [filter]);
+  const selected = items.find((i) => i.address === data.accessoryAddress &&
+    (!filter || i.value === String(data.signalElementId)));
+  const aspect = data.signalState || null;
+  const missingAspect = filter && aspect !== null && !selected?.states.includes(aspect);
+  const invalid = filter && items.length > 0 &&
+    ((!!data.signalElementId && !selected) || selected?.states.length === 0 || missingAspect);
   return (
     <>
-      {error && <Alert color="yellow">{t("signalUnique")}</Alert>}
+      {(error || invalid) && <Alert color="yellow">{t(filter ? "signalFilterInvalid" : "signalUnique")}</Alert>}
       <Select
         searchable
         label={t("signal")}
         data={items}
         value={selected?.value ?? null}
         allowDeselect={false}
-        onChange={(v) =>
-          onChange({ accessoryAddress: Number(v), signalState: "" })
-        }
+        onChange={(v) => {
+          const item = items.find(i => i.value === v);
+          if (!item) return;
+          onChange({
+            accessoryAddress: item.address, signalState: "",
+            ...(filter ? { signalElementId: Number(v), signalLabel: item.label } : {}),
+          });
+        }}
       />
       <Select
         label={t("signalState")}
         disabled={!selected}
-        value={data.signalState || null}
+        value={missingAspect ? null : aspect}
         data={selected?.states ?? []}
         allowDeselect={false}
         onChange={(v) => onChange({ signalState: v ?? "" })}
@@ -387,8 +405,10 @@ export default function AutomationFlowEventEditor(props: Props) {
           />
         </>
       );
+    case "signalStateFilter":
     case "setSignal":
       return <SignalEditor {...props} />;
+    case "locoState":
     case "locoFunction":
     case "getLoco":
       return (
@@ -413,7 +433,10 @@ export default function AutomationFlowEventEditor(props: Props) {
               })
             }
           />
-          {data.locoSource === "fixed" && (
+          {data.locoSource === "fixed" && kind === "locoState" && (
+            <AutomationFlowLocoInputEditor mode="filter" data={data} onChange={onChange} />
+          )}
+          {data.locoSource === "fixed" && kind !== "locoState" && (
             <NumberInput
               label={t("address")}
               min={1}
@@ -426,7 +449,18 @@ export default function AutomationFlowEventEditor(props: Props) {
           {(data.locoSource === "block" || data.locoSource === "target") && (
             <AutomationFlowBlockEditor data={data} onChange={onChange} />
           )}
-          {kind === "getLoco" ? (
+          {kind === "locoState" ? (
+            <Select
+              label={i18next.t("ui.flowExpectedState")}
+              data={options([...locoConditions])}
+              value={data.locoCondition ?? null}
+              allowDeselect={false}
+              onChange={v => {
+                const locoCondition = locoConditions.find(c => c === v);
+                if (locoCondition) onChange({ locoCondition });
+              }}
+            />
+          ) : kind === "getLoco" ? (
             <Text size="xs">{t("locoHint")}</Text>
           ) : (
             !data.functionBindingId && (

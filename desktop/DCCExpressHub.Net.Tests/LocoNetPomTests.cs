@@ -23,6 +23,12 @@ internal static class LocoNetPomTests
         public readonly Queue<byte[]> Replies = new();
         public readonly Queue<Action> Scenarios = new();
         Action<byte[]>? receive;
+        public Task<bool>? NextSend;
+        public void Reconnect()
+        {
+            ConnectionChanged?.Invoke(false);
+            ConnectionChanged?.Invoke(true);
+        }
 
         public Task RunSessionAsync(Action<byte[]> received, CancellationToken ct)
         {
@@ -35,6 +41,11 @@ internal static class LocoNetPomTests
         public Task<bool> SendFrameAsync(ReadOnlyMemory<byte> frame, CancellationToken ct)
         {
             Sent.Add((frame.ToArray(), Stopwatch.GetTimestamp()));
+            if (NextSend is { } send)
+            {
+                NextSend = null;
+                return send;
+            }
             if (Scenarios.TryDequeue(out var respond)) respond();
             else Receive(Replies.Dequeue());
             return Task.FromResult(true);
@@ -152,8 +163,109 @@ internal static class LocoNetPomTests
         Console.WriteLine("LocoNet PROG CV17 ACK retry, diagnostics, write protection and cancellation: PASS");
     }
 
+    public static async Task Functions()
+    {
+        static void Check(bool ok, string detail)
+        {
+            if (!ok) throw new Exception("LocoNet functions: " + detail);
+        }
+        using var temp = new TempLayout();
+        var config = new ConfigurationBuilder().Build();
+        var wire = new Wire();
+        using var center = new LocoNetCommandCenter(wire, NullLogger<LocoNetCommandCenter>.Instance,
+            config, new RailComSenseSettings(config, new AppPaths(temp.Root)));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        var states = new Dictionary<int, LocoFeedback>();
+        center.LocoFeedbackChanged += l => states[l.Address] = l;
+        await center.StartAsync(ct);
+        try
+        {
+            await wire.Ready.Task.WaitAsync(ct);
+            async Task Slot(int address, byte slot)
+            {
+                wire.Replies.Enqueue([0xE7,14,slot,0x30,(byte)(address & 127),0,0,0,0,(byte)(address >> 7),0,0,0]);
+                Check(await center.RequestLocoAsync(address, ct), "slot acquisition");
+            }
+            async Task Set(int address, int fn, bool on, params byte[] expected)
+            {
+                wire.Scenarios.Enqueue(() => {});
+                Check(await center.SetLocoFunctionAsync(address, fn, on, ct), $"F{fn} send");
+                var frame = wire.Sent[^1].Frame;
+                Check(frame.Aggregate(0, (a,b) => a ^ b) == 255, "checksum");
+                if (expected.Length > 0) Check(frame[..^1].SequenceEqual(expected), Convert.ToHexString(frame));
+                Check(((states[address].FunctionsMask >> fn) & 1) == (on ? 1u : 0u), $"F{fn} feedback");
+            }
+            await Slot(3,1);
+            Check(states[3].SpeedSteps == 28, "initial slot speed steps");
+            Check(states[3].KnownFunctionsMask == 511, "slot invented high functions");
+            Check(!await center.SetLocoFunctionAsync(3,29,true,ct) && wire.Sent.Count == 1, "invalid function");
+            await Set(3,9,true,0xED,11,127,0x23,2,3,0x21,0,0,0);
+            await Set(3,12,true,0xED,11,127,0x23,2,3,0x29,0,0,0);
+            await Set(3,20,true,0xED,11,127,0x33,6,3,0x5E,0,0,0);
+            await Set(3,13,true,0xED,11,127,0x33,6,3,0x5E,1,0,0);
+            await Set(3,28,true,0xED,11,127,0x33,6,3,0x5F,0,0,0);
+            await Set(3,21,true,0xED,11,127,0x33,6,3,0x5F,1,0,0);
+            for (int fn = 0; fn <= 28; fn++) await Set(3,fn,true);
+            Check(states[3].FunctionsMask == 0x1fffffff && states[3].KnownFunctionsMask == 0x1fffffff, "all on");
+            wire.Scenarios.Enqueue(() => {});
+            wire.Scenarios.Enqueue(() => {});
+            Check(await center.SetLocoAsync(3,24,false,ct), "speed");
+            Check(states[3] is { Speed:24, Forward:false, FunctionsMask:0x1fffffff }, "speed lost functions");
+            int?[] modes = [28, null, 14, 128, 28, null, null, 128];
+            for (int mode = 0; mode < modes.Length; mode++)
+            {
+                wire.Receive(0xB5, 1, (byte)(0x30 | mode));
+                Check(states[3].SpeedSteps == modes[mode] && states[3].Speed == 24, $"STAT1 mode {mode}");
+            }
+            wire.Receive(0xE7,14,1,0x30,3,25,0x3f,0,0,0,15,0,0);
+            Check(states[3].SpeedSteps == 28, "slot refresh speed steps");
+            Check(states[3].FunctionsMask == 0x1fffffff, "slot refresh lost high functions");
+            for (int fn = 28; fn >= 0; fn--)
+            {
+                await Set(3,fn,false);
+                Check(states[3].FunctionsMask == (1u << fn) - 1, $"off F{fn} changed siblings");
+            }
+
+            // Long address 1234 = C4 D2. An early external F28 report precedes the slot.
+            wire.Receive(0xED,11,127,0x43,15,0x44,0x52,0x5F,0,0);
+            await Slot(1234,2);
+            Check(states[1234].FunctionsMask == (1u << 28), "long RX");
+            await Set(1234,21,true,0xED,11,127,0x43,15,0x44,0x52,0x5F,1,0);
+            await Set(1234,10,true,0xED,11,127,0x33,7,0x44,0x52,0x22,0,0);
+            wire.Receive(0xED,11,127,0x23,2,3,0x28,0,0,0);
+            wire.Receive(0xED,11,127,0x33,6,3,0x5E,2,0,0);
+            Check(states[3].FunctionsMask == ((1u<<12)|(1u<<14)|(1u<<20)), "short RX");
+            wire.Receive(0xA3,1,1);
+            wire.Receive(0xD4,0x20,1,8,1);
+            wire.Receive(0xD4,0x20,1,9,1);
+            wire.Receive(0xD4,0x20,1,5,0x40);
+            uint mask = (1u<<9)|(1u<<13)|(1u<<21)|(1u<<28);
+            Check(states[3].FunctionsMask == mask, "slot high RX");
+            wire.Receive(0xED,11,127,0x33,3,3,0x5F,0,0,0); // accessory, not short address 3
+            wire.Receive(0xED,11,127,0x53,2,3,0x5E,0,0,0);
+            wire.Receive(0xD4,0x21,1,8,0);
+            wire.NextSend = Task.FromResult(false);
+            Check(!await center.SetLocoFunctionAsync(3,9,false,ct) && states[3].FunctionsMask == mask, "failed write or unrelated RX");
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            wire.NextSend = pending.Task;
+            var first = center.SetLocoFunctionAsync(3,10,true,ct);
+            wire.Scenarios.Enqueue(() => {});
+            var second = center.SetLocoFunctionAsync(3,11,true,ct);
+            Check(!second.IsCompleted, "overlapping group writes");
+            pending.SetResult(true);
+            Check(await first && await second && wire.Sent[^1].Frame[6] == 0x27, "serialized writes");
+            wire.Reconnect();
+            await Slot(3,1);
+            Check(states[3] is {FunctionsMask:0,KnownFunctionsMask:511}, "stale high functions after reconnect");
+            Console.WriteLine("LocoNet F0-F28 groups, feedback, long addresses, speed and reconnect: PASS");
+        }
+        finally { await center.StopAsync(CancellationToken.None); }
+    }
+
     public static async Task Run()
     {
+        await Functions();
         using var temp = new TempLayout();
         var config = new ConfigurationBuilder().Build();
         var wire = new Wire();

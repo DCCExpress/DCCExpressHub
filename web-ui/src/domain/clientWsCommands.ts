@@ -506,6 +506,7 @@ export type ClientWsPayloadMap = {
   setSignalAspect: SetSignalAspectCommandPayload;
 
   setBlock: SetBlockCommandPayload;
+  setBlockClosure: { blockId: number; closed: boolean; reason: string };
   setBlockRemove: SetBlockRemoveCommandPayload;
   setBlocksReset: EmptyClientWsCommandPayload;
   getBlocks: EmptyClientWsCommandPayload;

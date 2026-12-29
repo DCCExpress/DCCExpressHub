@@ -21,7 +21,11 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
     private readonly Dictionary<int, int> _slots = new();
     private readonly Dictionary<int, byte> _dirf = new();
     private readonly Dictionary<int, byte> _snd = new();
+    // High functions belong to the decoder address, not the reusable slot.
+    private readonly Dictionary<int, (uint Value, uint Known)> _highFunctions = new();
+    private readonly SemaphoreSlim _highFunctionGate = new(1, 1);
     private readonly Dictionary<int, int> _speeds = new();
+    private readonly Dictionary<int, byte> _slotStatus = new();
     private readonly Dictionary<int, bool> _sensors = new();
     private readonly SemaphoreSlim _snapshotGate = new(1, 1);
     private readonly SemaphoreSlim _programmingGate = new(1, 1);
@@ -128,7 +132,9 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                 _slots.Clear();
                 _dirf.Clear();
                 _snd.Clear();
+                _highFunctions.Clear();
                 _speeds.Clear();
+                _slotStatus.Clear();
                 _sensors.Clear();
                 _pendingSlot?.TrySetCanceled();
                 _pendingSlot = null;
@@ -178,7 +184,18 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                 var speed = _speeds.GetValueOrDefault(slot);
                 uint mask = (uint)(((dirf & 0x10) != 0 ? 1 : 0) |
                     ((dirf & 0x0F) << 1) | ((snd & 0x0F) << 5));
-                feedback = new LocoFeedback(pair.Key, speed, (dirf & 0x20) == 0, mask);
+                var high = _highFunctions.GetValueOrDefault(pair.Key);
+                feedback = new LocoFeedback(pair.Key, speed, (dirf & 0x20) == 0, mask | high.Value)
+                {
+                    KnownFunctionsMask = LocoNetFunctions.SlotMask | high.Known,
+                    SpeedSteps = _slotStatus.TryGetValue(slot, out var status) ? (status & 7) switch
+                    {
+                        0 or 4 => 28,
+                        2 => 14,
+                        3 or 7 => 128,
+                        _ => null
+                    } : null
+                };
                 break;
             }
         }
@@ -240,13 +257,14 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                     _dirf[slot] = packet[6];
                     _snd[slot] = packet[10];
                     // LocoNet 1 is emergency step, 0 is stopped, 2..127 are 1..126.
+                    _slotStatus[slot] = status;
                     _speeds[slot] = packet[5] <= 1 ? 0 : packet[5] - 1;
                 }
             }
             if (known) PublishLocoSlot(slot);
             RawInfo?.Invoke($"LocoNet slot RX: loco #{address}, slot {slot}, status {status:X2}");
         }
-        else if (packet.Length == 4 && packet[0] is 0xA0 or 0xA1 or 0xA2)
+        else if (packet.Length == 4 && packet[0] is 0xA0 or 0xA1 or 0xA2 or 0xB5)
         {
             var slot = (int)packet[1];
             bool known;
@@ -260,10 +278,21 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
                         case 0xA0: _speeds[slot] = packet[2] <= 1 ? 0 : packet[2] - 1; break;
                         case 0xA1: _dirf[slot] = packet[2]; break;
                         case 0xA2: _snd[slot] = packet[2]; break;
+                        case 0xB5: _slotStatus[slot] = packet[2]; break;
                     }
                 }
             }
             if (known) PublishLocoSlot(slot);
+        }
+        else if (LocoNetFunctions.TryDecode(packet, out int locoAddress, out uint mask, out uint value))
+        {
+            UpdateHighFunctions(locoAddress, mask, value);
+        }
+        else if (LocoNetFunctions.TryDecodeSlot(packet, out int functionSlot, out mask, out value))
+        {
+            int target;
+            lock (_slotSync) target = _slots.FirstOrDefault(pair => pair.Value == functionSlot).Key;
+            if (target > 0) UpdateHighFunctions(target, mask, value);
         }
         else if (packet[0] == 0xB4 && packet.Length == 4)
         {
@@ -933,6 +962,7 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
             lock (_slotSync)
             {
                 _slots[address] = found.Slot;
+                _slotStatus[found.Slot] = found.Status;
                 _dirf[found.Slot] = found.Dirf;
                 _snd[found.Slot] = found.Snd;
                 _speeds[found.Slot] = found.Speed <= 1 ? 0 : found.Speed - 1;
@@ -965,15 +995,8 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
         if (!await SendPacketAsync(new byte[] {
             0xA0, (byte)slot.Value, (byte)(speed == 0 ? 0 : speed + 1)
         }, ct)) return false;
-        byte snd;
-        lock (_slotSync)
-        {
-            _speeds[slot.Value] = speed;
-            snd = _snd.GetValueOrDefault(slot.Value);
-        }
-        var functions = (uint)(((dirf & 0x10) != 0 ? 1 : 0) |
-            ((dirf & 0x0F) << 1) | ((snd & 0x0F) << 5));
-        LocoFeedbackChanged?.Invoke(new LocoFeedback(address, speed, forward, functions));
+        lock (_slotSync) _speeds[slot.Value] = speed;
+        PublishLocoSlot(slot.Value);
         return true;
     }
 
@@ -982,9 +1005,11 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
 
     public async Task<bool> SetLocoFunctionAsync(int address, int fn, bool active, CancellationToken ct = default)
     {
-        if (fn is < 0 or > 8) return false;
+        if (fn is < 0 or > 28) return false;
+        var generation = _connectionGeneration;
         var slot = await AcquireSlotAsync(address, ct);
         if (!slot.HasValue) return false;
+        if (fn >= 9) return await SetHighFunctionAsync(address, fn, active, generation, ct);
         byte value;
         byte op;
         lock (_slotSync)
@@ -1010,6 +1035,45 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
             return false;
         PublishLocoSlot(slot.Value);
         return true;
+    }
+
+    private bool UpdateHighFunctions(int address, uint mask, uint value, int? generation = null)
+    {
+        int slot;
+        lock (_slotSync)
+        {
+            if (!_connected || (generation.HasValue && generation != _connectionGeneration)) return false;
+            var old = _highFunctions.GetValueOrDefault(address);
+            var next = ((old.Value & ~mask) | (value & mask), old.Known | mask);
+            if (old == next) return true;
+            _highFunctions[address] = next;
+            // Keep early reports for a later slot acquisition without inventing speed or direction.
+            if (!_slots.TryGetValue(address, out slot)) return true;
+        }
+        PublishLocoSlot(slot);
+        return true;
+    }
+
+    private async Task<bool> SetHighFunctionAsync(int address, int fn, bool active, int generation, CancellationToken ct)
+    {
+        // Only serialize function-group edits. Speed, braking and emergency commands bypass this gate.
+        await _highFunctionGate.WaitAsync(ct);
+        try
+        {
+            uint bit = 1u << fn;
+            uint group = LocoNetFunctions.GroupMask(fn);
+            uint functions;
+            lock (_slotSync)
+            {
+                if (!_connected || generation != _connectionGeneration || !_slots.ContainsKey(address)) return false;
+                functions = _highFunctions.GetValueOrDefault(address).Value;
+            }
+            functions = active ? functions | bit : functions & ~bit;
+            if (!await SendPacketAsync(LocoNetFunctions.Encode(address, fn, functions), ct)) return false;
+            // A successful write records the requested group, not a decoder acknowledgement.
+            return UpdateHighFunctions(address, group, functions, generation);
+        }
+        finally { _highFunctionGate.Release(); }
     }
 
     public Task<bool> SetSignalAspectAsync(int address, int aspect, CancellationToken ct = default)

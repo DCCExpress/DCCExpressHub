@@ -66,6 +66,34 @@ test("start checks follow the chosen variant, including later legs and intermedi
   assert.equal(reviewSequence(loop, routes, names, false, routeStartCheck(layout)).issue, undefined);
 });
 
+test("closures disable fixed paths and timetable starts but keep waiting and editing possible", async () => {
+  const { updateClosures, subscribeClosures, pathOpen } = await load("services/blockClosures");
+  const layout = new LayoutView();
+  layout.clearAll();
+  const check = routeStartCheck(layout);
+  let changes = 0;
+  const unsubscribe = subscribeClosures(() => changes++);
+  try {
+    const snapshot = {2:{blockId:"2", closureReason:"", closureName:"B1"}};
+    updateClosures(snapshot);
+    updateClosures(snapshot);
+    assert.equal(changes, 1);
+    assert.equal(pathOpen(out), false);
+    assert.equal(pathOpen(back), true);
+    assert.match(reviewSequence(loop, table, names, false, check).issue, /Track closed · B1/);
+    assert.equal(reviewSequence(loop, table, names, true, check).issue, undefined);
+    assert.equal(routeStartCheck(layout, true)(out), undefined);
+    const actions = [{targetType:"sequential",targetId:"s"}, {targetType:"fromto",routeRef:ref(back)}];
+    assert.equal(timetableRouteIssues([{actions}], { pages: [], sequences:[loop] }, table, names, check).size, 1);
+    updateClosures({3:{blockId:"3",closureName:"C1",closureReason:"repair"}});
+    assert.match(check(out), /C1 · repair/);
+    updateClosures({3:{blockId:"3",locoAddress:7}});
+    assert.equal(pathOpen(out), true);
+    assert.equal(check(out), undefined);
+    assert.equal(changes, 3);
+  } finally { unsubscribe(); updateClosures({}); }
+});
+
 test("stale second route is reported by position and path even with all blocks present", () => {
   assert.equal(reviewSequence(loop, table, names).issue, undefined);
   const changed = [out, { ...back, variantId: "replacement" }];

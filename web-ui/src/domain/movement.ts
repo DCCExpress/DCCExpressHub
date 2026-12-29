@@ -146,6 +146,7 @@ export type SequentialMovementSegment = {
 };
 
 export type SequentialMovementDefinition = {
+  eventActions?: import("./movementEvents").MovementEventAction[];
   id: string;
   name: string;
   /** Only newly saved departure-direction sequences may execute. */
@@ -1083,6 +1084,7 @@ function normalizeSequentialMovements(raw: unknown): SequentialMovementDefinitio
       enabled: candidate.enabled !== false,
       speed: integerRange(candidate.speed, 20, 1, 126),
       steps,
+      ...(Array.isArray(candidate.eventActions) ? { eventActions: candidate.eventActions } : {}),
       ...(candidate.waitBeforeStart === true ? { waitBeforeStart: true } : {}),
       repeat: candidate.repeat === true,
       shuttle: candidate.shuttle === true,

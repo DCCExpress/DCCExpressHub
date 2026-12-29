@@ -26,7 +26,8 @@ import {
 } from "@/domain/movement";
 import type { SequentialMovementStatePayload } from "@/domain/wsTypes";
 import { publishMovementStartRejection } from "@/services/movementEngine";
-import { sequenceLegDetail, type LiveMovementTask } from "@/services/locoTaskStatus";
+import { stationShuttleError } from "@/services/stationShuttleError";
+import { eventDetail, sequenceLegDetail, type LiveMovementTask } from "@/services/locoTaskStatus";
 import AppModal from "@/components/common/AppModal";
 import SequentialMovementEditorDialog from "@/components/routes/SequentialMovementEditorDialog";
 import SequenceMapEditorDialog from "./SequenceMapEditorDialog";
@@ -64,7 +65,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
     message === "sequence_shuttle_unavailable" ? mt("sequenceShuttleUnavailable") :
     message === "sequence_shuttle_requires_open_path" ? mt("sequenceShuttleOpen") :
     message === "sequence_partial_route_unavailable" ? mt("sequencePartialUnavailable") :
-    (message ?? "")
+    stationShuttleError(message ?? "")
       .replace(/^Running route (\d+\/\d+)$/, (_, progress: string) => mt("sequenceRunningRoute", { progress }))
       .replace(/^invalid_sequence_segment:\s*/i, "Invalid sequence segment — ")
       .replace(/^sequence_segment_requires_stop:\s*/i, "Sequence stop required — ")
@@ -123,6 +124,9 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
   const draftReview = useMemo(() => draft ? reviewSequence(draft, editorRouteTable, blockName, true) : null,
     [draft, editorRouteTable, i18next.language]);
   const status = (id: string) => states[id];
+  const closureWait = (state?: SequentialMovementStatePayload) =>
+    state?.status === "waiting" && state.info?.startsWith("block_closed:")
+      ? mt("closureWait", { block: state.info.slice("block_closed:".length) }) : "";
   const active = (id: string) => ["running", "waiting", "finishing"].includes(status(id)?.status ?? "");
   const activeSequence = movements.sequences.find(sequence => sequence.id === startDialog?.sequenceId);
   const assignedLocos = layout.blocks.elements
@@ -161,7 +165,7 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
     ? editorRouteTable.filter(route => route.fromBlockId === selectedLocoBlock && route.toBlockId === firstBlockId &&
       route.locoDirection !== "unknown" && route.blockPath.length >= 2)
     : [];
-  const approachIssue = approachPaths.length && approachPaths.every(checkStart)
+  const approachIssue = approachPaths.length && approachPaths.every(route => checkStart(route))
     ? checkStart(approachPaths[0]!) : undefined;
   const startingSteps = startCheckpoints.flatMap((step, index) =>
     step.blockId === selectedLocoBlock && index < startCheckpoints.length - 1
@@ -326,7 +330,8 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
         <Stack gap="sm">
           {movements.sequences.map(sequence => {
             const runtime = status(sequence.id);
-            const info = formatRuntimeMessage(runtime?.info);
+            const wait = closureWait(runtime);
+            const info = eventDetail(runtime ?? null, i18next.t) || formatRuntimeMessage(runtime?.info);
             const legDetail = expandedCards[sequence.id] && sequenceLegDetail(runtime, liveTasks, blockName, i18next.t);
             const currentStepIndex = currentSequenceStepIndex(sequence, runtime, layout);
             return <Paper key={sequence.id} withBorder radius="sm" p="sm"
@@ -357,12 +362,12 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
                 <SequenceProgress sequence={sequence} runtime={runtime} currentStepIndex={currentStepIndex} blockName={blockName}>
                   {shuttleBadge(sequence)}
                 </SequenceProgress>
-                <RouteIssue message={routeIssues.get(sequence.id)} />
+                {wait ? <Text size="xs" c="orange">{wait}</Text> : <RouteIssue message={routeIssues.get(sequence.id)} />}
                 <Collapse expanded={Boolean(expandedCards[sequence.id])}>
                   <Stack gap="xs" pt="xs">
                     <SequencePathBadges sequence={sequence} blockName={blockName}
                       runtime={runtime} currentStepIndex={currentStepIndex} />
-                    {info && <Text size="xs" c="blue">{info}</Text>}
+                    {info && !wait && <Text size="xs" c="blue">{info}</Text>}
                     {legDetail && legDetail !== info && <Text size="xs">{legDetail}</Text>}
                     {runtime?.error && <Text size="xs" c="red">{formatRuntimeMessage(runtime.error)}</Text>}
                   </Stack>
@@ -384,12 +389,12 @@ export default function SequentialMovementsTab({ layout, movements, liveTasks = 
             <Table.Td>
               <SequenceProgress sequence={sequence} runtime={status(sequence.id)} blockName={blockName}
                 currentStepIndex={currentSequenceStepIndex(sequence, status(sequence.id), layout)} />
-              <RouteIssue message={routeIssues.get(sequence.id)} />
+              {!closureWait(status(sequence.id)) && <RouteIssue message={routeIssues.get(sequence.id)} />}
             </Table.Td>
             <Table.Td><CruisingSpeedInfo compact /></Table.Td>
             <Table.Td>
               <Group gap={4}><SequenceStatusBadges state={status(sequence.id)} enabled={sequence.enabled} /></Group>
-              <Text size="xs" c="dimmed">{formatRuntimeMessage(status(sequence.id)?.info ?? status(sequence.id)?.error)}</Text>
+              <Text size="xs" c="dimmed">{closureWait(status(sequence.id)) || eventDetail(status(sequence.id) ?? null, i18next.t) || formatRuntimeMessage(status(sequence.id)?.info ?? status(sequence.id)?.error)}</Text>
             </Table.Td>
             <Table.Td>{sequenceControls(sequence)}</Table.Td>
           </Table.Tr>)}

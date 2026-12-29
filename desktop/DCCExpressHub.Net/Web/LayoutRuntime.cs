@@ -4,6 +4,50 @@ namespace DCCExpressHub.Net.Web;
 
 public enum RuntimeAccessoryKind { Turnout, Signal, Accessory, VPin }
 
+// Scripts and Flow filters interpret the same saved signal images.
+internal sealed record SignalStateDef(string Label, int Aspect, bool[] BasicOutputs)
+{
+    internal static SignalStateDef[] Read(JsonElement output, int outputCount)
+    {
+        var states = new List<SignalStateDef>();
+        if (output.ValueKind == JsonValueKind.Object &&
+            output.TryGetProperty("states", out var rows) && rows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object ||
+                    !row.TryGetProperty("label", out var name) || name.ValueKind != JsonValueKind.String ||
+                    name.GetString()?.Trim() is not { Length: > 0 } label) continue;
+
+                var aspect = row.TryGetProperty("aspect", out var raw) && raw.ValueKind == JsonValueKind.Number &&
+                    raw.TryGetInt32(out var number) ? Math.Clamp(number, 0, 255) : 0;
+                var outputs = new bool[outputCount];
+                if (row.TryGetProperty("dccOutputs", out var bits) && bits.ValueKind == JsonValueKind.Array)
+                {
+                    var i = 0;
+                    foreach (var item in bits.EnumerateArray())
+                    {
+                        if (i == outputs.Length) break;
+                        outputs[i++] = item.ValueKind == JsonValueKind.String && item.GetString() == "G";
+                    }
+                }
+                states.Add(new(label, aspect, outputs));
+            }
+        }
+        return states.Count > 0 ? states.ToArray() :
+            [new("Red", 0, [true]), new("Green", 16, [false])];
+    }
+
+    internal int Value(bool extended)
+    {
+        if (extended) return Aspect;
+        var bits = 0;
+        for (var i = 0; i < BasicOutputs.Length; i++)
+            if (BasicOutputs[i]) bits |= 1 << i;
+        return bits;
+    }
+}
+
 // IMPORTANT: RuntimeAccessory is topology/binding metadata only.
 // Authoritative physical state lives in address-keyed maps in LayoutRuntime.
 public sealed class RuntimeAccessory
@@ -25,6 +69,7 @@ public sealed class RuntimeAccessory
     public bool SignalExtended { get; set; } = true;
     public bool SignalVPin { get; set; }
     public byte SignalOutputCount { get; set; } = 1;
+    internal SignalStateDef[] SignalStates { get; init; } = [];
 }
 
 // Layout reference only. Sensor state is authoritative in _sensorStates and
@@ -92,7 +137,7 @@ public sealed class RuntimeBlock
 
 public sealed record RuntimeSnapshotItem(string Type, object Data);
 
-public sealed class LayoutRuntime
+public sealed partial class LayoutRuntime
 {
     internal HubState State { get; }
     object _gate => State.PositionGate;
@@ -277,6 +322,7 @@ public sealed class LayoutRuntime
     {
         State = state ?? new HubState();
         _env = env;
+        LoadClosures();
         _sensorSettingsPath = Path.Combine(env.ContentRootPath, "data", "state", "sensor-settings.json");
         try
         {
@@ -551,6 +597,19 @@ public sealed class LayoutRuntime
                         block.TrailingLoco = old.TrailingLoco;
                 }
 
+                // A save rebuilds the topology. Keep startup drawings only for
+                // the same turnout output and mapping, never as live feedback.
+                foreach (var key in _restoredTurnoutDisplayStates.Keys.ToArray())
+                {
+                    bool Matches(RuntimeAccessory item) => item.Kind == RuntimeAccessoryKind.Turnout &&
+                        item.Address == key.Address && TurnoutMode(item) == key.Mode;
+                    var previous = _accessories.FirstOrDefault(Matches);
+                    if (previous is null || !bindings.Any(item => Matches(item) &&
+                        item.Id == previous.Id && item.ClosedValue == previous.ClosedValue &&
+                        (!item.TurnoutExtended || (item.TurnoutClosedAspect == previous.TurnoutClosedAspect &&
+                            item.TurnoutOpenedAspect == previous.TurnoutOpenedAspect))))
+                        _restoredTurnoutDisplayStates.Remove(key);
+                }
                 _accessories = bindings;
                 _sensors = sensors;
                 _blocks = blocks;
@@ -569,7 +628,6 @@ public sealed class LayoutRuntime
                 });
                 // Keep native <H>/<jT> state even when a turnout has not yet
                 // been saved to layout.json. Disconnect invalidates it separately.
-                _restoredTurnoutDisplayStates.Clear();
             }
 
             if (migrated > 0)
@@ -743,7 +801,8 @@ public sealed class LayoutRuntime
                 Address = (ushort)address,
                 SignalExtended = extended,
                 SignalVPin = signalVPin,
-                SignalOutputCount = (byte)Math.Clamp(outputCount, 1, 16)
+                SignalOutputCount = (byte)Math.Clamp(outputCount, 1, 16),
+                SignalStates = SignalStateDef.Read(so, Math.Clamp(outputCount, 1, 16))
             });
 
             if (extended)
@@ -851,18 +910,73 @@ public sealed class LayoutRuntime
             return _vpinStates.TryGetValue(address, out active);
     }
 
-    public bool TryGetTurnoutClosed(ushort address, out bool closed)
+    public bool TryGetTurnoutClosed(ushort address, out bool closed) =>
+        TryGetTurnoutClosed(address, out closed, requireConfirmation: false);
+
+    public bool TryGetConfirmedTurnoutClosed(ushort address, out bool closed) =>
+        TryGetTurnoutClosed(address, out closed, requireConfirmation: true);
+
+    bool HasLiveTurnoutState(RuntimeAccessory turnout) =>
+        turnout.TurnoutDccExId || _liveOutputs.Contains((turnout.Address, TurnoutMode(turnout)));
+
+    bool TryGetTurnoutClosed(ushort address, out bool closed, bool requireConfirmation)
     {
         lock (_gate)
         {
             var turnout = _accessories.FirstOrDefault(x =>
                 x.Kind == RuntimeAccessoryKind.Turnout && x.Address == address);
-            if (turnout is null)
+            if (turnout is null || (requireConfirmation && !HasLiveTurnoutState(turnout)))
             {
                 closed = false;
                 return false;
             }
             return TryGetTurnoutClosedForBinding(turnout, out closed);
+        }
+    }
+
+    // A target marker is a reservation, not the locomotive already in the block.
+    // Read the assignment and detector together so an arrival cannot split the check.
+    internal bool MatchesBlockState(int blockId, string condition, int locoAddress)
+    {
+        if (blockId is < 1 or > 65535) return false;
+        var reed = condition != "loco" && ReedDetectionMode;
+        lock (_gate)
+        {
+            var block = _blocks.FirstOrDefault(b => b.Id == blockId);
+            if (block == null) return false;
+            if (condition == "loco")
+                return locoAddress is >= 1 and <= 10239 && block.LocoAddress == locoAddress;
+
+            // Reed contacts only pulse. In that mode the Hub tracks occupancy
+            // between pulses. With continuous detection, unknown is never free.
+            var occupied = block.Occupied || block.TrailingLoco != 0;
+            if (!reed && !occupied)
+            {
+                if (block.SensorAddress == 0 || !_sensorStates.TryGetValue(block.SensorAddress, out occupied))
+                    return false;
+            }
+            return condition == "occupied" ? occupied
+                : condition == "free" && !occupied && !block.TargetOnly;
+        }
+    }
+
+    // Check both motors against one layout snapshot. An address alone is
+    // ambiguous when different output protocols use the same number.
+    internal bool MatchesTurnoutState(int elementId, int first, bool firstClosed, int second, bool secondClosed)
+    {
+        if (elementId <= 0 || first <= 0 || first == second) return false;
+        lock (_gate)
+        {
+            bool foundFirst = false, foundSecond = false;
+            foreach (var binding in _accessories)
+            {
+                if (binding.Kind != RuntimeAccessoryKind.Turnout || binding.Id != elementId) continue;
+                if (!TryGetTurnoutClosedForBinding(binding, out var closed)) return false;
+                if (binding.Address == first && !foundFirst && closed == firstClosed) foundFirst = true;
+                else if (second > 0 && binding.Address == second && !foundSecond && closed == secondClosed) foundSecond = true;
+                else return false;
+            }
+            return foundFirst && (second == 0 || foundSecond);
         }
     }
 
@@ -908,6 +1022,36 @@ public sealed class LayoutRuntime
 
             closed = physical == turnout.ClosedValue;
             return true;
+        }
+    }
+
+    internal bool MatchesSignalState(int elementId, int address, string label)
+    {
+        if (elementId is < 1 or > 65535 || address is < 1 or > 32767 || string.IsNullOrWhiteSpace(label))
+            return false;
+        lock (_gate)
+        {
+            var signal = _accessories.FirstOrDefault(x => x.Kind == RuntimeAccessoryKind.Signal &&
+                x.Id == elementId && x.Address == address);
+            if (signal is null || !TryGetSignalValue((ushort)address, out var value, (ushort)elementId))
+                return false;
+
+            // The address maps also contain initial zeroes before the first live update.
+            var mode = signal.SignalExtended ? "extended" : signal.SignalVPin ? "vpin" : "accessory";
+            var count = signal.SignalExtended ? 1 : signal.SignalOutputCount;
+            for (var i = 0; i < count; i++)
+                if (!_liveOutputs.Contains(((ushort)(address + i), mode))) return false;
+
+            // Both the chosen name and the observed output pattern must be unambiguous.
+            var matched = false;
+            foreach (var state in signal.SignalStates)
+            {
+                var sameLabel = string.Equals(state.Label, label, StringComparison.OrdinalIgnoreCase);
+                var sameValue = state.Value(signal.SignalExtended) == value;
+                if (sameLabel != sameValue || (sameLabel && matched)) return false;
+                matched |= sameLabel;
+            }
+            return matched;
         }
     }
 
@@ -1091,7 +1235,7 @@ public sealed class LayoutRuntime
             var address = turnout.Address;
             var outputMode = TurnoutMode(turnout);
             bool logicalKnown = TryGetTurnoutClosedForBinding(turnout, out var logicalClosed);
-            bool confirmed = logicalKnown && (turnout.TurnoutDccExId || _liveOutputs.Contains((address, outputMode)));
+            bool confirmed = logicalKnown && HasLiveTurnoutState(turnout);
             bool physicalValue = logicalKnown
                 ? logicalClosed ? turnout.ClosedValue : !turnout.ClosedValue
                 : false;
@@ -1602,6 +1746,9 @@ public sealed class LayoutRuntime
             if (target is null)
                 return false;
 
+            if (_closures.ContainsKey(id) && locoId.StartsWith(RuntimeBlock.TargetLocoPrefix, StringComparison.Ordinal))
+                return false;
+
             if (expectedTargetMarker is not null &&
                 (!target.TargetOnly ||
                  !string.Equals(
@@ -1637,7 +1784,7 @@ public sealed class LayoutRuntime
         lock (_gate)
         {
             var block = _blocks.FirstOrDefault(x => x.Id == id);
-            if (block is null || block.HasRuntimeState || block.TrailingLoco != 0)
+            if (block is null || _closures.ContainsKey(id) || block.HasRuntimeState || block.TrailingLoco != 0)
                 return false;
 
             block.Arrival = reversed.HasValue ? new(marker, source, reversed.Value) : null;
@@ -1736,6 +1883,13 @@ public sealed class LayoutRuntime
                 {
                     state["locoAddress"] =
                         block.LocoAddress;
+                }
+
+                if (_closures.TryGetValue(block.Id, out var reason))
+                {
+                    state["closureReason"] = reason;
+                    state["closureSensor"] = block.SensorAddress;
+                    state["closureName"] = block.Name;
                 }
 
                 snapshot[

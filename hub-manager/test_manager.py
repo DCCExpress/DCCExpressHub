@@ -24,10 +24,12 @@ class ManagerTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
+        self.model = self.home / "model"
         base = self.home / ".local/share/dccexpress-manager"
         base.mkdir(parents=True)
         self.active = self.enabled = False
         for mocked in [patch.object(m, "BASE", base), patch.object(m, "UNIT_FILE", self.home / m.UNIT),
+                       patch.object(m, "DEVICE_MODEL", self.model),
                        patch.object(m, "ctl", self.systemctl), patch.object(m.Path, "home", return_value=self.home)]:
             mocked.start()
             self.addCleanup(mocked.stop)
@@ -104,6 +106,74 @@ class ManagerTest(unittest.TestCase):
             self.assertEqual(result["temperature"], 42.5)
             (zone / "temp").write_text("error")
             self.assertNotIn("temperature", m.health(path, path))
+
+    def test_pi_shutdown_fresh_install_and_reselection(self):
+        self.model.write_bytes(b"Raspberry Pi 3 Model B Plus Rev 1.3\0")
+        flag = "Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"
+        self.install("0.1.0-alpha.16")
+        unit = m.UNIT_FILE.read_text()
+        self.assertIn("[Service]\nWorkingDirectory=", unit)
+        self.assertIn(flag + "ExecStart=", unit)
+        m.UNIT_FILE.write_text(unit.replace(flag, ""))  # Manager 1.0.5
+        self.install("0.1.0-alpha.16")
+        self.assertEqual(m.UNIT_FILE.read_text(), unit)
+        self.assertFalse(self.active)
+        self.assertFalse((m.BASE / "previous.service").exists())
+
+    def test_pi_shutdown_upgrade_and_rollback(self):
+        first = self.install("0.1.0-alpha.15")
+        self.model.write_bytes(b"Raspberry Pi 5 Model B Rev 1.0\0")
+        second = self.install("0.1.0-alpha.16")
+        for expected in [second, first, second]:
+            self.assertEqual(m.folder().name, expected["version"])
+            self.assertEqual(m.UNIT_FILE.read_text().count("Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"), 1)
+            self.assertFalse(self.active)
+            m.action(dict(action="rollback"))
+
+    def test_pi_existing_service_migrates_only_on_request(self):
+        info = self.install("0.1.0-alpha.16")
+        old = m.UNIT_FILE.read_text()
+        self.model.write_bytes(b"Raspberry Pi 4 Model B Rev 1.4\0")
+        m.action(dict(action="status"))
+        self.assertEqual(m.UNIT_FILE.read_text(), old)
+        for command in ("start", "restart", "apply", "enable"):
+            with self.subTest(command=command):
+                m.UNIT_FILE.write_text(old)
+                with patch.object(m, "ctl", wraps=self.systemctl) as ctl:
+                    m.action(dict(action=command, config=info["config"]))
+                    m.action(dict(action=command, config=info["config"]))
+                    self.assertEqual(sum(call.args == ("daemon-reload",) for call in ctl.call_args_list), 1)
+                self.assertEqual(m.UNIT_FILE.read_text().count("Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"), 1)
+
+    def test_pi_reload_failure_restores_unit_without_starting_hub(self):
+        self.install("alpha16")
+        old = m.UNIT_FILE.read_text()
+        self.model.write_bytes(b"Raspberry Pi 5\0")
+        def fail_reload(cmd, *args, **kwargs):
+            if cmd == "daemon-reload" and m.UNIT_FILE.read_text() != old:
+                raise OSError("reload failed")
+            return self.systemctl(cmd, *args, **kwargs)
+        with patch.object(m, "ctl", side_effect=fail_reload), self.assertRaisesRegex(OSError, "reload failed"):
+            m.action(dict(action="start"))
+        self.assertEqual(m.UNIT_FILE.read_text(), old)
+        self.assertFalse(self.active)
+
+    def test_shutdown_not_enabled_on_other_hosts_or_custom_units(self):
+        self.install("alpha15")
+        self.assertNotIn("DCCEXPRESS_PI_SHUTDOWN", m.UNIT_FILE.read_text())
+        self.model.write_bytes(b"Other ARM64 board\0")
+        self.install("alpha16")
+        unit = m.UNIT_FILE.read_text()
+        self.assertNotIn("DCCEXPRESS_PI_SHUTDOWN", unit)
+        self.model.write_bytes(b"Raspberry Pi 5\0")
+        manual = unit.replace(m.HUB_LAUNCH, "ExecStart=/bin/bash ./start-hub.sh --service")
+        self.assertEqual(m.with_pi_shutdown(manual), manual)
+        disabled = unit.replace(m.HUB_LAUNCH, "Environment=DCCEXPRESS_PI_SHUTDOWN=0\n" + m.HUB_LAUNCH)
+        m.UNIT_FILE.write_text(disabled)
+        m.action(dict(action="enable"))
+        self.assertEqual(m.UNIT_FILE.read_text(), disabled)
+        self.install("alpha17")
+        self.assertIn("Environment=DCCEXPRESS_PI_SHUTDOWN=0\n", m.UNIT_FILE.read_text())
 
     def test_roundtrip(self):
         first = self.install("alpha15")

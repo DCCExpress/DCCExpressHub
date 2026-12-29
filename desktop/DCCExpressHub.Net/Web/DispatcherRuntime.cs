@@ -254,6 +254,23 @@ public sealed class DispatcherRuntime
             "block:" +
             blockId);
 
+    public string? SetBlockClosure(ushort id, bool closed, string reason = "")
+    {
+        lock (_gate)
+        {
+            var token = BlockResourceToken(id);
+            if (closed && (_resourceOwners.ContainsKey(token) || _destinationOwners.ContainsKey(id) ||
+                _stationSections.Values.Any(s => s.Tokens.Contains(token)))) return "busy";
+            var error = _runtime.ChangeClosure(id, closed, reason);
+            if (error != null) return error;
+        }
+        _runtime.PublishClosures();
+        return null;
+    }
+
+    bool IncludesClosedBlock(IReadOnlyCollection<uint> tokens) =>
+        _runtime.ClosedBlockIds().Any(id => tokens.Contains(BlockResourceToken(id)));
+
     static uint[] NormalizeResources(
         ushort fromBlockId,
         ushort toBlockId,
@@ -322,6 +339,7 @@ public sealed class DispatcherRuntime
         if (source is null)
             return "source_block_not_found";
 
+        if (_runtime.IsBlockClosed(source.Id)) return "block_closed:" + source.Name;
         if (!source.Occupied)
             return "source_block_empty";
 
@@ -342,6 +360,7 @@ public sealed class DispatcherRuntime
         if (destination is null)
             return "destination_block_not_found";
 
+        if (_runtime.IsBlockClosed(destination.Id)) return "block_closed:" + destination.Name;
         if (destination.HasRuntimeState || destination.TrailingLoco != 0)
             return "destination_block_busy";
 
@@ -382,7 +401,7 @@ public sealed class DispatcherRuntime
     {
         lock (_gate)
         {
-            if (_stationSections.Any(s => s.Key != owner && s.Value.Tokens.Overlaps(tokens)) ||
+            if (IncludesClosedBlock(tokens) || _stationSections.Any(s => s.Key != owner && s.Value.Tokens.Overlaps(tokens)) ||
                 tokens.Any(_resourceOwners.ContainsKey) || _turnoutRequests.Values.Any(tokens.Overlaps))
                 return false;
             _stationSections[owner] = (address, tokens);
@@ -411,6 +430,7 @@ public sealed class DispatcherRuntime
         {
             blockingResource =
                 null;
+            if (IncludesClosedBlock(resourceTokens)) return false;
 
             if (_destinationOwners.TryGetValue(
                     destinationBlockId,
@@ -502,6 +522,7 @@ public sealed class DispatcherRuntime
         {
             blockingResource =
                 null;
+            if (IncludesClosedBlock(resourceTokens)) return false;
 
             if (SectionConflict(null, resourceTokens, turnoutTokens)) return false;
 
@@ -608,6 +629,12 @@ public sealed class DispatcherRuntime
                 return "destination_block_not_found";
             }
 
+            if (_runtime.IsBlockClosed(block.Id))
+            {
+                blockingBlock = block.Id;
+                return "block_closed:" + block.Name;
+            }
+
             if (block.HasRuntimeState)
             {
                 blockingBlock =
@@ -665,11 +692,11 @@ public sealed class DispatcherRuntime
         // turnouts for every protected route acquisition; SetTurnoutAsync performs the
         // command-station feedback confirmation.
         //
-        // Extended/VPin outputs keep their previous cache short-circuit.
+        // Extended/VPin outputs may skip a command only for a live match.
         // Native <T> is ALWAYS reasserted for a protected route acquisition.
         if ((turnout.TurnoutExtended ||
              turnout.TurnoutVPin) &&
-            _runtime.TryGetTurnoutClosed(
+            _runtime.TryGetConfirmedTurnoutClosed(
                 requirement.Address,
                 out var current) &&
             current == requirement.Closed)
@@ -953,7 +980,7 @@ public sealed class DispatcherRuntime
                     runtimeTurnout is null ||
                     (!runtimeTurnout.TurnoutExtended &&
                      !runtimeTurnout.TurnoutVPin) ||
-                    !_runtime.TryGetTurnoutClosed(
+                    !_runtime.TryGetConfirmedTurnoutClosed(
                         turnout.Address,
                         out var currentClosed) ||
                     currentClosed !=
@@ -1273,7 +1300,7 @@ public sealed class DispatcherRuntime
                     runtimeTurnout is null ||
                     (!runtimeTurnout.TurnoutExtended &&
                      !runtimeTurnout.TurnoutVPin) ||
-                    !_runtime.TryGetTurnoutClosed(
+                    !_runtime.TryGetConfirmedTurnoutClosed(
                         turnout.Address,
                         out var currentClosed) ||
                     currentClosed !=

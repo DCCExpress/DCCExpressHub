@@ -162,7 +162,11 @@ EOF
     echo 'Hub service installed. It will start automatically at boot.'
     echo "$manager status | $manager stop | $manager start | $manager restart | $manager config"
     source "$settings"
-    printf 'Hub: %s\n' "${DCCEXPRESS_HTTP_URL/0.0.0.0/$(hostname -s).local}"
+    local host
+    host=$(hostname 2>/dev/null || true)
+    host=${host%%.*}
+    if [[ -n $host && $host != localhost ]]; then host="$host.local"; else host=localhost; fi
+    printf 'Hub: %s\n' "${DCCEXPRESS_HTTP_URL/0.0.0.0/$host}"
 }
 
 case ${1:-} in

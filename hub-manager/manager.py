@@ -28,6 +28,9 @@ import updates
 BASE = Path(os.environ.get("DCC_MANAGER_HOME", APP))
 UNIT = "dccexpresshub.service"
 UNIT_FILE = Path.home() / ".config/systemd/user" / UNIT
+DEVICE_MODEL = Path("/proc/device-tree/model")
+MANAGED_DIRECTORY = "%h/.local/share/dccexpress-manager/versions/"
+HUB_LAUNCH = "ExecStart=/bin/bash -ec 'source desktop/DCCExpressHub.Net/.env.linux; exec ./desktop/DCCExpressHub.Net/DCCExpressHub.Net'"
 BACKEND = Path("desktop/DCCExpressHub.Net")
 ENV = BACKEND / ".env.linux"
 API = "https://api.github.com/repos/DCCExpress/DCCExpressHub/releases"
@@ -354,6 +357,42 @@ def stopped():
         raise Problem("stopFirst")
 
 
+def with_pi_shutdown(unit, previous=None):
+    # Only migrate Manager-generated units, including older rollback copies.
+    # The Manager installer already grants the same fixed poweroff command.
+    lines = unit.splitlines()
+    managed = any(line.startswith("WorkingDirectory=" + MANAGED_DIRECTORY) for line in lines)
+    if not managed or HUB_LAUNCH not in lines:
+        return unit
+    try:
+        if not DEVICE_MODEL.read_bytes().startswith(b"Raspberry Pi"):
+            return unit
+    except OSError:
+        return unit
+    setting = "Environment=DCCEXPRESS_PI_SHUTDOWN="
+    if any(line.startswith(setting) for line in lines):
+        # Respect an explicit opt-out. The Hub accepts only the numeric value.
+        return re.sub(r"^Environment=DCCEXPRESS_PI_SHUTDOWN=true$", setting + "1", unit, flags=re.M)
+    disabled = previous and re.search(r"^Environment=DCCEXPRESS_PI_SHUTDOWN=(0|false)$", previous, re.M)
+    value = "0" if disabled else "1"
+    return unit.replace(HUB_LAUNCH, setting + value + "\n" + HUB_LAUNCH, 1)
+
+
+def refresh_hub_unit():
+    # A Manager update must not restart a running Hub. Apply the change at
+    # the next requested start/restart or when reselecting the same release.
+    previous = UNIT_FILE.read_text()
+    updated = with_pi_shutdown(previous)
+    if updated != previous:
+        atomic(UNIT_FILE, updated)
+        try:
+            ctl("daemon-reload")
+        except Exception:
+            atomic(UNIT_FILE, previous)
+            ctl("daemon-reload")
+            raise
+
+
 def install(ref, fields, confirmed=None):
     stopped()
     name, url, digest = release(ref)
@@ -389,21 +428,20 @@ def install(ref, fields, confirmed=None):
         values = configure(read_config(old), fields)
         write_config(dest, values)
         if dest == old:
+            refresh_hub_unit()
             return
         previous = UNIT_FILE.read_text() if UNIT_FILE.exists() else None
-        pi = ""
-        if previous and re.search(r"^Environment=DCCEXPRESS_PI_SHUTDOWN=(1|true)$", previous, re.M):
-            pi = "Environment=DCCEXPRESS_PI_SHUTDOWN=1\n"
-        atomic(UNIT_FILE, """[Unit]
+        unit = f"""[Unit]
 Description=DCCExpressHub
 [Service]
-WorkingDirectory=%h/.local/share/dccexpress-manager/versions/""" + dest.name + """
-""" + pi + """ExecStart=/bin/bash -ec 'source desktop/DCCExpressHub.Net/.env.linux; exec ./desktop/DCCExpressHub.Net/DCCExpressHub.Net'
+WorkingDirectory={MANAGED_DIRECTORY}{dest.name}
+{HUB_LAUNCH}
 Restart=on-failure
 RestartSec=5
 [Install]
 WantedBy=default.target
-""")
+"""
+        atomic(UNIT_FILE, with_pi_shutdown(unit, previous))
         try:
             ctl("daemon-reload")
             if not previous:
@@ -490,7 +528,7 @@ def action(data):
             stopped()
             backup = BASE / "previous.service"
             current = UNIT_FILE.read_text()
-            atomic(UNIT_FILE, backup.read_text())
+            atomic(UNIT_FILE, with_pi_shutdown(backup.read_text(), current))
             try:
                 ctl("daemon-reload")
                 root = folder()
@@ -503,8 +541,11 @@ def action(data):
         elif cmd in ("save", "apply"):
             write_config(root, configure(read_config(root), data["config"]))
             if cmd == "apply":
+                refresh_hub_unit()
                 ctl("restart", UNIT)
         elif cmd in ("start", "stop", "restart", "enable", "disable"):
+            if cmd in ("start", "restart", "enable"):
+                refresh_hub_unit()
             ctl(cmd, UNIT)
         else:
             raise Problem("invalid")

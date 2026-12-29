@@ -65,6 +65,7 @@ public sealed class SignalAutomationEngine
         _env = env;
 
         _runtime.Changed += RuntimeChanged;
+        _runtime.ClosuresChanged += () => _ = EvaluateAsync();
 
         Reload();
         _ = EvaluateAsync();
@@ -518,6 +519,8 @@ public sealed class SignalAutomationEngine
     {
         if (c.Source == Source.Sensor)
         {
+            // A closed section cannot satisfy a clear-track signal condition.
+            if (_runtime.IsClosedSensor(c.Address)) return c.Value;
             return
                 _runtime.TryGetSensorState(
                     c.Address,

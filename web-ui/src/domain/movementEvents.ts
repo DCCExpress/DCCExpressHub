@@ -1,3 +1,4 @@
+import { sequenceCheckpoints, type SequentialMovementDefinition } from "./movement";
 import type { Loco } from "./domainTypes";
 
 export const triggers = ["started", "arrived", "beforeDeparture", "departing", "departed", "passing", "finished"] as const;
@@ -11,10 +12,31 @@ export type MovementEventAction = {
   delayMs: number;
   pulseMs: number;
 };
-export type EventPlace = { value: string; label: string; passing: boolean };
+export type EventPlace = { value: string; label: string; passing: boolean; first?: boolean; last?: boolean };
+
+// Match the server's expanded trip. A return visit keeps the original row's
+// identity when the turnaround is extended. Never reassign it by block alone.
+export function sequenceEventPlaces(sequence: SequentialMovementDefinition, blockName: (id: number) => string,
+  mt: (key: string) => string): EventPlace[] {
+  const visits = sequenceCheckpoints(sequence);
+  const places: EventPlace[] = [{ value: "all", label: mt("evtAll"), passing: false }];
+  visits.forEach((step, index) => {
+    const back = index >= sequence.steps.length;
+    const row = back ? visits.length - 1 - index : index;
+    const first = index === 0, last = index === visits.length - 1;
+    const direction = sequence.shuttle ? " · " + mt(back ? "sequenceReturn" : "sequenceOutbound") : "";
+    places.push({
+      value: (back ? "back" : "out") + ":" + row + ":" + step.blockId,
+      label: (index + 1) + ". " + blockName(step.blockId) + direction,
+      passing: !first && !last && step.waitMode === "pass", first, last,
+    });
+  });
+  return places;
+}
 export function eventPlaces(event: MovementEventAction["event"], places: EventPlace[]) {
   return places.filter(p => p.value === "all" ||
-    (event !== "started" && event !== "finished" && p.passing === (event === "passing")));
+    (event !== "started" && event !== "finished" &&
+      !(event === "arrived" ? p.first : p.last) && p.passing === (event === "passing")));
 }
 
 export function boundFunction(loco: Loco | undefined, id: number) {

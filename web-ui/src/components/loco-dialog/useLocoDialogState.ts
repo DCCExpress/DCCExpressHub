@@ -1,6 +1,6 @@
 import { duplicateBindingIds, migrateBindingNames } from "@/domain/functionBindingNames";
 import i18next from "i18next";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   FunctionBinding,
@@ -39,13 +39,19 @@ export function useLocoDialogState(
     setFunctionBindings,
   ] = useState<FunctionBinding[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [notesExpanded, setNotesExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const uploads = useRef(new Map<Loco["id"], File>());
+  const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
   const [activeActionHook, setActiveActionHook] = useState<LocoActionHook>("beforeStart");
 
   useEffect(() => {
+    uploads.current.clear();
+    setUploading(false);
     if (!opened) return;
+    setNotesExpanded(false);
 
     void (async () => {
       try {
@@ -216,11 +222,14 @@ export function useLocoDialogState(
     if (!file || !selectedLoco) return;
 
     const locoId = selectedLoco.id;
+    uploads.current.set(locoId, file);
+    setUploading(true);
 
     void (async () => {
       try {
         setMessage("");
         const imagePath = await uploadLocoImage(file);
+        if (uploads.current.get(locoId) !== file) return;
 
         setLocos(previous =>
           previous.map(loco =>
@@ -232,13 +241,20 @@ export function useLocoDialogState(
 
         setMessage(t("common.success"));
       } catch (error) {
+        if (uploads.current.get(locoId) !== file) return;
         console.error(error);
         setMessage(i18next.t("ui.imageUploadFailed"));
+      } finally {
+        if (uploads.current.get(locoId) === file) {
+          uploads.current.delete(locoId);
+          setUploading(uploads.current.size > 0);
+        }
       }
     })();
   };
 
   const handleSave = async (): Promise<void> => {
+    if (uploads.current.size) return;
     if (duplicateBindingIds(functionBindings).size) {
       setMessage(t("ui.functionBindingDuplicate"));
       return;
@@ -274,8 +290,11 @@ export function useLocoDialogState(
     setFunctionBindings,
     selectedId,
     setSelectedId,
+    notesExpanded,
+    setNotesExpanded,
     loading,
     saving,
+    uploading,
     message,
     activeActionHook,
     setActiveActionHook,

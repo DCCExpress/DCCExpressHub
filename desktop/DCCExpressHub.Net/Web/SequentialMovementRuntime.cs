@@ -34,6 +34,7 @@ public sealed partial class SequentialMovementRuntime
         public bool Shuttle { get; set; }
         public bool WaitBeforeStart { get; set; }
         public int Speed { get; set; } = 20;
+        public JsonElement? EventActions { get; set; }
         public Step[] Steps { get; set; } = [];
         public Segment[] Segments { get; set; } = [];
     }
@@ -51,6 +52,8 @@ public sealed partial class SequentialMovementRuntime
         public required CancellationTokenSource Cancel { get; init; }
         public int? LocoAddress;
         public StationJourney? Station;
+        public MovementEventAction[] Actions = [];
+        public MovementEventMonitor? Monitor;
         public volatile string? ChildId;
         public State State = new("", "", "idle", 0, 0, null, null, null);
         public bool EmergencyAbort;
@@ -116,7 +119,7 @@ public sealed partial class SequentialMovementRuntime
                 index, run.Definition.Steps.Length, run.LocoAddress, info, error,
                 run.Definition.Repeat, run.CycleEnd.IsCancellationRequested && (status is "running" or "waiting"),
                 station?.Plan.RouteId, station?.From, station?.To, station?.Source, station?.Target,
-                status is "running" or "waiting" or "finishing" ? station?.Monitor?.Read() : null);
+                status is "running" or "waiting" or "finishing" ? (station?.Monitor ?? run.Monitor)?.Read() : null);
             run.State = state;
             if (station != null && status is "completed" or "aborted" or "stopped" or "error")
             {
@@ -348,10 +351,45 @@ public sealed partial class SequentialMovementRuntime
         definition.Segments = segments.ToArray();
     }
 
+    // Keep repeated blocks and the two visits of a shuttle separate. The
+    // stored index is always the outward row, even on a partial return run.
+    static string Visit(Definition definition, int index)
+    {
+        var back = definition.Shuttle && index > definition.Steps.Length / 2;
+        var row = back ? definition.Steps.Length - 1 - index : index;
+        return $"{(back ? "back" : "out")}:{row}:{definition.Steps[index].BlockId}";
+    }
+
+    MovementEventAction[] SequenceEvents(Definition definition, int address, out MovementEventMonitor? monitor)
+    {
+        monitor = null;
+        if (definition.EventActions is not { } raw) return [];
+        if (raw.ValueKind != JsonValueKind.Array) throw new InvalidOperationException("movement_event_invalid");
+        if (raw.GetArrayLength() == 0) return [];
+        using var roster = JsonDocument.Parse(File.ReadAllText(Path.Combine(_paths.ConfigRootPath, "locos.json")));
+        var loco = roster.RootElement.EnumerateArray().SingleOrDefault(l =>
+            l.TryGetProperty("address", out var number) && number.GetInt32() == address &&
+            (!l.TryGetProperty("active", out var active) || active.ValueKind != JsonValueKind.False));
+        if (loco.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("sequence_loco_mismatch");
+        var actions = _movement.BindEventActions(raw, loco);
+        monitor = new MovementEventMonitor(definition.Name, loco);
+        var steps = definition.Steps;
+        var visits = Enumerable.Range(0, steps.Length).ToDictionary(i => Visit(definition, i));
+        foreach (var a in actions)
+        {
+            if (a.Scope == "all") continue;
+            if (a.Event is "started" or "finished" || !visits.TryGetValue(a.Scope, out var i) ||
+                (a.Event == "arrived" ? i == 0 : i == steps.Length - 1) ||
+                (a.Event == "passing") != (i > 0 && i < steps.Length - 1 && steps[i].WaitMode == "pass"))
+                throw new InvalidOperationException("movement_event_invalid");
+        }
+        return actions;
+    }
+
     static MovementPageModel ChildPage(Run run, int segmentIndex, bool fullSegment = false)
     {
         var segment = run.Definition.Segments[segmentIndex];
-        return new MovementPageModel
+        var page = new MovementPageModel
         {
             Id = run.ChildId!,
             Name = run.Definition.Name + " · " + (segmentIndex + 1) +
@@ -363,6 +401,24 @@ public sealed partial class SequentialMovementRuntime
                 ? run.OverrideFirstRoute ?? segment.RouteRef
                 : segment.RouteRef,
         };
+        if (run.Actions.Length == 0) return page;
+        var start = !fullSegment && segmentIndex == run.StartSegmentIndex ? run.StartStepIndex
+            : segmentIndex == 0 ? 0 : run.Definition.Segments[segmentIndex - 1].EndStepIndex;
+        page.EventActions = run.Actions;
+        page.EventMonitor = run.Monitor;
+        page.EventFrom = Visit(run.Definition, start);
+        page.EventTo = Visit(run.Definition, segment.EndStepIndex);
+        // A selected route may contain extra physical blocks between editor rows.
+        var vias = page.RouteRef!.ViaBlockIds ?? [];
+        var cursor = 0;
+        for (var i = start + 1; i < segment.EndStepIndex; i++)
+        {
+            var leg = Array.IndexOf(vias, run.Definition.Steps[i].BlockId, cursor);
+            if (leg < 0) break;
+            page.EventVias[leg] = Visit(run.Definition, i);
+            cursor = leg + 1;
+        }
+        return page;
     }
 
     static MovementPageModel ApproachPage(Run run) => new()
@@ -558,9 +614,20 @@ public sealed partial class SequentialMovementRuntime
             }
         }
 
+        MovementEventAction[] actions;
+        MovementEventMonitor? monitor;
+        try { actions = SequenceEvents(definition, locoAddress, out monitor); }
+        catch (InvalidOperationException ex) { return (false, ex.Message, null); }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Cannot load sequence events for {Id}", id);
+            return (false, "movement_event_invalid", null);
+        }
         var run = new Run
         {
             Definition = definition,
+            Actions = actions,
+            Monitor = monitor,
             Cancel = new CancellationTokenSource(),
             LocoAddress = locoAddress,
             StartStepIndex = mode == "current" ? startStepIndex : 0,
@@ -601,7 +668,7 @@ public sealed partial class SequentialMovementRuntime
         // Old definitions used row zero only when restarting a lap.
         var departureWait = definition.WaitBeforeStart && run.StartStepIndex == 0
             ? WaitSeconds(definition.Steps[0]) : 0;
-        var deferred = departureWait > 0 && approachRoute is null;
+        var deferred = (departureWait > 0 || actions.Any(a => a.Event == "started")) && approachRoute is null;
         (bool Ok, string? Error) first = error != null ? (false, error)
             : deferred ? (true, null)
             : _movement.StartTransient(firstPage, calibrationBypass: false);
@@ -613,7 +680,7 @@ public sealed partial class SequentialMovementRuntime
             return (false, first.Error, null);
         }
         Publish(run, deferred ? "waiting" : "running", run.StartStepIndex + 1,
-            deferred ? "Waiting before departure · " + departureWait + " s" :
+            deferred && departureWait > 0 ? "Waiting before departure · " + departureWait + " s" :
             approachRoute is null
                 ? "Running route " + (segmentIndex + 1) + "/" + definition.Segments.Length
                 : "Approaching sequence start block");
@@ -621,17 +688,16 @@ public sealed partial class SequentialMovementRuntime
         return (true, null, run.State);
     }
 
-    void RecheckCycle(Run run, CancellationToken token)
+    string? CheckCycle(Run run)
     {
         var pages = Enumerable.Range(0, run.Definition.Segments.Length).Select(i => ChildPage(run, i));
-        var error = _movement.CheckPrecisionRoute(pages, run.LocoAddress!.Value);
-        token.ThrowIfCancellationRequested();
-        if (error != null) throw new InvalidOperationException(error);
+        return _movement.CheckPrecisionRoute(pages, run.LocoAddress!.Value);
     }
 
     async Task<MovementRuntimeState> WaitForChild(Run run, CancellationToken token)
     {
         var childId = run.ChildId ?? throw new InvalidOperationException("missing_child");
+        State? beforeClosure = null;
         // Only accept a confirmed completed Movement after its throttle has
         // reached zero and Dispatcher/Movement cleanup has finished.
         while (true)
@@ -641,6 +707,20 @@ public sealed partial class SequentialMovementRuntime
             token.ThrowIfCancellationRequested();
             if (state.Status == "error")
                 throw new InvalidOperationException(state.Error ?? "movement_failed");
+            // A through route can become blocked after its child has already started.
+            if (run.Station == null && !run.FinishRequested && state.Status == "running")
+            {
+                if (!state.Moving && state.Info?.StartsWith("block_closed:", StringComparison.Ordinal) == true)
+                {
+                    beforeClosure ??= run.State;
+                    if (run.State.Info != state.Info) Publish(run, "waiting", run.State.StepIndex, state.Info);
+                }
+                else if (beforeClosure != null)
+                {
+                    Publish(run, "running", beforeClosure.StepIndex, beforeClosure.Info);
+                    beforeClosure = null;
+                }
+            }
             if (run.Station is { } station && !run.FinishRequested && state.Status == "running")
             {
                 if ((state.StationViaSeconds.HasValue || state.StationSectionBlocked) && state.CurrentBlockId is int block)
@@ -696,7 +776,76 @@ public sealed partial class SequentialMovementRuntime
                 }
             }
 
-            if (run.ApproachRoute is not null || departureWait > 0)
+            using var watch = run.Monitor == null ? null : WatchEvents(run, run.Monitor);
+            async Task Complete(int stepIndex, string message)
+            {
+                if (run.Actions.Any(a => a.Event == "finished"))
+                {
+                    Publish(run, "waiting", stepIndex, message);
+                    await _movement.PlayEvents(run.Actions, run.LocoAddress!.Value, "finished", null, true, token, run.Monitor);
+                    token.ThrowIfCancellationRequested();
+                }
+                Publish(run, "completed", stepIndex, message);
+            }
+
+            // Only a sequence that already owns its locomotive may wait for a closure.
+            // Retry the departure checks, never the dwell, arrival or start events.
+            async Task<bool> StartSegment(int index, int step, bool checkCycle = false, bool restart = false)
+            {
+                run.ChildId = run.Prefix + (run.Lap == 0 ? "" : "-lap" + run.Lap) + "-" + index;
+                using var wake = CancellationTokenSource.CreateLinkedTokenSource(token, run.FinishWake.Token,
+                    restart ? run.CycleEnd.Token : CancellationToken.None);
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (run.FinishRequested || (restart && run.CycleEnd.IsCancellationRequested))
+                    {
+                        await Complete(step, run.FinishRequested
+                            ? "Finished safely at block #" + run.Definition.Steps[step - 1].BlockId
+                            : "Sequence completed");
+                        return false;
+                    }
+                    if (_hubState.EmergencyStop) throw new InvalidOperationException("emergency_stop_active");
+
+                    // Subscribe before checking so an immediate reopen cannot be missed.
+                    var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void Wake() => changed.TrySetResult();
+                    _layout.ClosuresChanged += Wake;
+                    try
+                    {
+                        var error = checkCycle ? CheckCycle(run) : null;
+                        if (error == null)
+                        {
+                            var result = _movement.StartTransient(ChildPage(run, index), calibrationBypass: false,
+                                startCancellation: wake.Token);
+                            token.ThrowIfCancellationRequested();
+                            if (result.Ok)
+                            {
+                                if (run.FinishRequested) _movement.FinishAtNextBlock(run.ChildId);
+                                Publish(run, "running", step, restart ? "Restarting sequence · lap " + (run.Lap + 1)
+                                    : "Running route " + (index + 1) + "/" + run.Definition.Segments.Length);
+                                return true;
+                            }
+                            if (wake.IsCancellationRequested) continue;
+                            error = result.Error ?? "sequence_segment_start_failed";
+                        }
+                        if (!error.StartsWith("block_closed:", StringComparison.Ordinal))
+                            throw new InvalidOperationException(error);
+                        if (run.State.Info != error) Publish(run, "waiting", step, error);
+                        try { await changed.Task.WaitAsync(wake.Token); }
+                        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                    }
+                    finally { _layout.ClosuresChanged -= Wake; }
+                }
+            }
+
+            // Approach is independent. Start once at the selected checkpoint,
+            // never again on a turnaround or a repeat.
+            if (run.Actions.Length > 0) _movement.WarnSkippedBindings(run.LocoAddress!.Value, run.Actions, run.Monitor);
+            var hasStart = run.Actions.Any(a => a.Event == "started");
+            if (hasStart && !run.FinishRequested)
+                await _movement.PlayEvents(run.Actions, run.LocoAddress!.Value, "started", null, true, token, run.Monitor);
+            if (run.ApproachRoute is not null || departureWait > 0 || hasStart)
             {
                 if (departureWait > 0)
                 {
@@ -709,19 +858,12 @@ public sealed partial class SequentialMovementRuntime
                 token.ThrowIfCancellationRequested();
                 if (run.FinishRequested)
                 {
-                    Publish(run, "completed", 1, "Finished before departure");
+                    await Complete(run.StartStepIndex + 1, "Finished before departure");
                     return;
                 }
                 if (_hubState.EmergencyStop) throw new InvalidOperationException("emergency_stop_active");
-                RecheckCycle(run, token);
-                run.ChildId = run.Prefix + "-0";
-                var first = _movement.StartTransient(ChildPage(run, 0), calibrationBypass: false);
-                token.ThrowIfCancellationRequested();
-                if (!first.Ok)
-                    throw new InvalidOperationException(first.Error ?? "sequence_segment_start_failed");
-                if (run.FinishRequested)
-                    _movement.FinishAtNextBlock(run.ChildId);
-                Publish(run, "running", 1, "Running route 1/" + run.Definition.Segments.Length);
+                if (!await StartSegment(run.StartSegmentIndex, run.StartStepIndex + 1,
+                    checkCycle: run.StartStepIndex == 0)) return;
             }
 
             while (true)
@@ -742,7 +884,7 @@ public sealed partial class SequentialMovementRuntime
                         var currentIndex = Enumerable.Range(firstIndex, endIndex - firstIndex + 1)
                             .Where(i => run.Definition.Steps[i].BlockId == state.CurrentBlockId)
                             .DefaultIfEmpty(firstIndex).Last();
-                        Publish(run, "completed", currentIndex + 1,
+                        await Complete(currentIndex + 1,
                             "Finished safely at block #" +
                             (state.CurrentBlockId ?? step.BlockId));
                         return;
@@ -761,7 +903,7 @@ public sealed partial class SequentialMovementRuntime
                         }
                         catch (OperationCanceledException) when (run.FinishRequested && !token.IsCancellationRequested)
                         {
-                            Publish(run, "completed", endIndex + 1,
+                            await Complete(endIndex + 1,
                                 "Finished safely at block #" + step.BlockId);
                             return;
                         }
@@ -769,7 +911,7 @@ public sealed partial class SequentialMovementRuntime
 
                     if (run.FinishRequested)
                     {
-                        Publish(run, "completed", endIndex + 1,
+                        await Complete(endIndex + 1,
                             "Finished safely at block #" + step.BlockId);
                         return;
                     }
@@ -780,7 +922,7 @@ public sealed partial class SequentialMovementRuntime
                         token.ThrowIfCancellationRequested();
                         if (!run.Definition.Repeat || run.CycleEnd.IsCancellationRequested)
                         {
-                            Publish(run, "completed", endIndex + 1, "Sequence completed");
+                            await Complete(endIndex + 1, "Sequence completed");
                             return;
                         }
                         // The repeat destination is also the first block. Apply the
@@ -806,16 +948,18 @@ public sealed partial class SequentialMovementRuntime
                         }
                         // Commit the next lap atomically with respect to either flag.
                         // Do not hold the sequence lock during Movement startup.
+                        bool finish;
                         lock (_gate)
                         {
                             token.ThrowIfCancellationRequested();
-                            if (run.FinishRequested || run.CycleEnd.IsCancellationRequested)
-                            {
-                                Publish(run, "completed", run.FinishRequested ? 1 : endIndex + 1,
-                                    run.FinishRequested ? "Finished safely at block #" + firstStep.BlockId : "Sequence completed");
-                                return;
-                            }
-                            run.Lap++;
+                            finish = run.FinishRequested || run.CycleEnd.IsCancellationRequested;
+                            if (!finish) run.Lap++;
+                        }
+                        if (finish)
+                        {
+                            await Complete(run.FinishRequested ? 1 : endIndex + 1,
+                                run.FinishRequested ? "Finished safely at block #" + firstStep.BlockId : "Sequence completed");
+                            return;
                         }
                         if (_hubState.EmergencyStop)
                             throw new InvalidOperationException("emergency_stop_active");
@@ -826,31 +970,13 @@ public sealed partial class SequentialMovementRuntime
                         run.StartSegmentIndex = 0;
                         run.StartStepIndex = 0;
                         run.OverrideFirstRoute = null;
-                        run.ChildId = run.Prefix + "-lap" + run.Lap + "-0";
-                        RecheckCycle(run, token);
-                        var repeatFirst = _movement.StartTransient(ChildPage(run, 0), calibrationBypass: false);
-                        token.ThrowIfCancellationRequested();
-                        if (!repeatFirst.Ok)
-                            throw new InvalidOperationException(repeatFirst.Error ?? "sequence_repeat_start_failed");
-                        if (run.FinishRequested)
-                            _movement.FinishAtNextBlock(run.ChildId);
-                        Publish(run, "running", 1, "Restarting sequence · lap " + (run.Lap + 1));
+                        if (!await StartSegment(0, 1, checkCycle: true, restart: true)) return;
                         break;
                     }
 
                     token.ThrowIfCancellationRequested();
                     if (_hubState.EmergencyStop) throw new InvalidOperationException("emergency_stop_active");
-                    run.ChildId = run.Lap == 0
-                        ? run.Prefix + "-" + (index + 1)
-                        : run.Prefix + "-lap" + run.Lap + "-" + (index + 1);
-                    var next = _movement.StartTransient(ChildPage(run, index + 1), calibrationBypass: false);
-                    token.ThrowIfCancellationRequested();
-                    if (!next.Ok)
-                        throw new InvalidOperationException(next.Error ?? "sequence_segment_start_failed");
-                    if (run.FinishRequested)
-                        _movement.FinishAtNextBlock(run.ChildId);
-                    Publish(run, "running", endIndex + 1, "Running route " +
-                        (index + 2) + "/" + run.Definition.Segments.Length);
+                    if (!await StartSegment(index + 1, endIndex + 1)) return;
                 }
             }
         }

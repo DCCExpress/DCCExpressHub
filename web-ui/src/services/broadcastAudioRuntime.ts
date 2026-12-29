@@ -26,8 +26,16 @@ type PendingAudioRequest = {
     number;
 };
 
+// The editor and diagnostics share the main window's localStorage, but must
+// not claim its audio connection. WebView popups may lack a window name.
+const auxiliaryWindow =
+  window.location.hash === "#flows" ||
+  window.location.hash === "#debug" ||
+  window.name === "DCCExpressHubFlows" ||
+  window.name === "DCCExpressHubDebug";
+
 let enabled =
-  readStoredAudioEnabled();
+  !auxiliaryWindow && readStoredAudioEnabled();
 
 let installed =
   false;
@@ -200,17 +208,13 @@ export function installBroadcastAudioRuntime():
     true;
 
   wsClient.subscribeStatus(
-      status => {
-        if (
-          status ===
-          "connected"
-        ) {
-          wsApi.audioPlaybackState(
-            enabled
-          );
-        }
+    status => {
+      // New connections are unsubscribed until they request playback.
+      if (status === "connected" && enabled) {
+        wsApi.audioPlaybackState(true);
       }
-    );
+    }
+  );
 
   wsClient.on(
     "audioPlaybackStateChanged",

@@ -29,6 +29,7 @@ Ignore("<H 32768 0>");              // out of range
 Ignore("<a 1 1>");                  // DCC accessory command
 Ignore("<l 1 2 3 4>");              // locomotive feedback
 Console.WriteLine("DCC-EX native turnout parser regression: PASS");
+SpeedStepTests.Run();
 await PiShutdownTests.Run();
 await StationShuttleTests.Run();
 await DecoderTests.Run();
@@ -55,6 +56,23 @@ using (var restored = new TempLayout())
     Check(System.Text.Json.JsonSerializer.Serialize(result.Body) ==
           System.Text.Json.JsonSerializer.Serialize(reloaded.Body), "Preserve complete puzzle across restore");
     Console.WriteLine("Shunting workspace and restore: PASS");
+}
+
+using (var workspace = new TempLayout())
+{
+    var paths = new Hub.AppPaths(workspace.Root);
+    var bundled = Path.Combine(Directory.CreateDirectory(Path.Combine(paths.WebRootPath, "images")).FullName, "szergej.png");
+    var uploaded = Path.Combine(Directory.CreateDirectory(Path.Combine(paths.DataRootPath, "images")).FullName, "szergej.png");
+    File.WriteAllText(bundled, "retro");
+    using var server = new Hub.WatsonWebServerService(null!, paths, null!, null!);
+    var resolve = typeof(Hub.WatsonWebServerService).GetMethod("ResolvePublicFile",
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+    string? Image(string path) => (string?)resolve.Invoke(server, [path]);
+    Check(Image("/images/szergej.png") == bundled, "Use the bundled fallback for an empty workspace");
+    File.WriteAllText(uploaded, "orange");
+    Check(Image("/images/szergej.png") == uploaded, "Workspace image overrides the bundled namesake");
+    Check(Image("/images/%2e%2e/config/layout.json") == null, "Reject image traversal");
+    Console.WriteLine("Locomotive image precedence: PASS");
 }
 
 using (var signals = new TempLayout())

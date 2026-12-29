@@ -103,6 +103,9 @@ test("TaskMan gives a scheduled wait priority over the last leg and resolves the
   const reason = (info, leg) => taskWaitReason(sequence("waiting", info), leg, id => "B" + id, (key, values) => [key, values]);
   assert.deepEqual(reason("Stopped at block #21 · waiting 6 s", movement("Waiting for S9.1").state),
     ["ui.locoDwell", { block: "B21", seconds: "6" }]);
+  assert.deepEqual(reason("block_closed:D1"), ["ui.closureWait", { block: "D1" }]);
+  assert.deepEqual(locoTaskDetail(resolveLocoTaskStatus(18, [], [sequence("waiting", "block_closed:D1")], []),
+    (key, values) => [key, values]), ["ui.closureWait", { block: "D1" }]);
   assert.deepEqual(reason("Restart at block #2 · waiting 10 s"), ["ui.locoRestartWait", { block: "B2", seconds: "10" }]);
   assert.deepEqual(reason("Waiting before departure · 8 s"), ["ui.locoDepartureWait", { seconds: "8" }]);
 });
@@ -202,7 +205,9 @@ test("station event countdown overrides the card reason, then restores sensor in
   assert.equal(taskWaitReason(parent, leg, String, t), expected);
   assert.equal(locoTaskDetail({ sequence: parent }, t), expected);
   parent.eventProgress = { trigger: "passing", name: null, function: 2, kind: "pulse", seconds: 0 };
-  assert.equal(taskWaitReason(parent, leg, String, t, "card"), "F2 · ui.evt_pulse · ui.evt_passing");
+  assert.equal(taskWaitReason(parent, leg, String, t, "card"), "F2 · ui.evt_pulse · ui.seqEventPass");
+  assert.equal(taskWaitReason({ ...parent, stationRouteId: "station" }, leg, String, t, "card"),
+    "F2 · ui.evt_pulse · ui.evt_passing");
   assert.equal(taskWaitReason(parent, leg, String, t), "");
   parent.eventProgress = null;
   assert.equal(taskWaitReason(parent, leg, String, t, "card"), "ui.locoWaitingFor");

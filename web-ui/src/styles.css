@@ -417,7 +417,16 @@ button,
   border-radius: var(--mantine-radius-sm);
 }
 
+.loco-dialog-editor {
+  min-height: 0;
+}
+
 @media (max-width: 900px) {
+  .loco-dialog-editor {
+    /* Keep the tab body usable below the stacked locomotive list. */
+    min-height: 480px;
+  }
+
   .loco-dialog-content {
     flex-direction: column;
     flex-wrap: nowrap;

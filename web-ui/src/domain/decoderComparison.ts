@@ -1,4 +1,18 @@
 type Values = Readonly<Record<number, number | undefined>>;
+
+// History is newest first. A requested CV can be missing from a partial read.
+export function latestCv29(items: readonly { createdAt: string; reading: { cvValues: Values } }[]) {
+  for (const { createdAt, reading } of items) {
+    const value = reading.cvValues[29];
+    if (value != null && Number.isInteger(value) && value >= 0 && value <= 255)
+      return { value, createdAt, steps: value & 2 ? "28/128" : "14" } as const;
+  }
+  return null;
+}
+
+export function speedStepsMismatch(steps: 14 | 28 | 128 | null, cv: ReturnType<typeof latestCv29>) {
+  return steps != null && cv != null && (steps === 14) !== (cv.steps === "14");
+}
 type Profile = {
   cvValues: Values;
   identity?: { manufacturerId?: number; decoderVersion?: number };

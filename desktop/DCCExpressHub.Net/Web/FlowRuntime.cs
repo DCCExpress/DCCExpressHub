@@ -1354,6 +1354,39 @@ public sealed class FlowRuntime : BackgroundService
 
         switch (node.Kind)
         {
+            case "sensorState":
+            {
+                var address = I(data, "sensorAddress");
+                if (address is < 1 or > 65535) return "return;";
+                // Strict comparison keeps an unknown sensor (null) distinct from OFF.
+                return $"if (__flowState('sensor', {address}) !== {Bool(data, "sensorState", true)}) return;";
+            }
+            case "locoState":
+            {
+                var source = S(data, "locoSource");
+                if (source is not ("fixed" or "event" or "block" or "target") ||
+                    (source is "block" or "target" && I(data, "blockElementId") is < 1 or > 65535))
+                    return "return;";
+                return $"if (!__flowLocoMatches(Number({LocoSource(data)} ?? 0), {Js(S(data, "locoCondition"))}, {I(data, "functionNumber", -1)}, {I(data, "functionBindingId")})) return;";
+            }
+            case "signalStateFilter":
+                return $"if (!__flowSignalMatches({I(data, "signalElementId")}, {I(data, "accessoryAddress")}, {Js(S(data, "signalState"))})) return;";
+            case "blockState":
+                return $"if (!__flowBlockMatches({I(data, "blockElementId")}, {Js(S(data, "blockCondition"))}, {I(data, "locoAddress")})) return;";
+            case "turnoutState":
+            {
+                var id = I(data, "turnoutElementId");
+                if (id is < 1 or > 65535 || !data.TryGetProperty("turnoutCommands", out var motors) ||
+                    motors.ValueKind != JsonValueKind.Array || motors.GetArrayLength() is < 1 or > 2)
+                    return "return;";
+                foreach (var motor in motors.EnumerateArray())
+                    if (I(motor, "address") is < 1 or > 32767 || !motor.TryGetProperty("closed", out var position) ||
+                        position.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return "return;";
+                var first = motors[0];
+                var second = motors.GetArrayLength() == 2 ? motors[1] : default;
+                return $"if (!__flowTurnoutMatches({id}, {I(first, "address")}, {Bool(first, "closed")}, " +
+                    $"{I(second, "address")}, {Bool(second, "closed")})) return;";
+            }
             case "getState":
                 return $"payload = __flowPut(payload, 'state', __flowRead({Rules(data)}[0], payload));";
             case "getLoco":

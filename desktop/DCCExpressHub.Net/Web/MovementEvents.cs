@@ -11,10 +11,16 @@ internal sealed record MovementEventAction(string Event, string Scope, int Bindi
 }
 
 public sealed record MovementEventProgress(string Trigger, string Kind, int Function, string? Name, int Seconds);
+public sealed record SkippedBindingStep(int BindingId, string Trigger, int Step);
+public sealed record MovementWarning(int Address, string Code, string Detail,
+    SkippedBindingStep[]? Steps, string? LocoName, string? MovementName);
 
 // Shared across route alternatives. Sampling is independent of function and brake commands.
-internal sealed class MovementEventMonitor
+internal sealed class MovementEventMonitor(string movementName, JsonElement loco)
 {
+    public string? MovementName { get; } = movementName?.Trim();
+    public string? LocoName { get; } = loco.TryGetProperty("name", out var name) &&
+        name.ValueKind == JsonValueKind.String ? name.GetString()?.Trim() : null;
     sealed record Current(MovementEventAction Action, long Until);
     volatile Current? current;
 
@@ -35,28 +41,38 @@ internal sealed class MovementEventMonitor
 public sealed partial class MovementRuntime
 {
     internal Func<bool>? HasAudioPlayer { get; set; }
-    public event Action<int, string, string>? MovementEventWarning;
+    public event Action<MovementWarning>? MovementEventWarning;
 
-    internal void WarnSkippedBindings(int address, MovementEventAction[] actions)
+    internal void WarnSkippedBindings(int address, MovementEventAction[] actions, MovementEventMonitor? monitor)
     {
-        // Only deduplicate warnings. Repeated actions such as two horn pulses are intentional.
-        foreach (var group in actions.Where(a => a.BindingWarning != null).GroupBy(a => a.BindingWarning!))
+        // The editor numbers all rows within each event tab, including audio and delays.
+        var skipped = actions.GroupBy(a => a.Event)
+            .SelectMany(tab => tab.Select((action, index) => (action, step: index + 1)))
+            .Where(row => row.action.BindingWarning != null);
+        foreach (var group in skipped.GroupBy(row => row.action.BindingWarning!))
         {
-            var ids = group.Select(a => a.BindingId).Distinct().Select(id => $"#{id}");
-            MovementEventWarning?.Invoke(address, group.Key, string.Join(", ", ids));
+            var steps = group.Select(row => new SkippedBindingStep(
+                row.action.BindingId, row.action.Event, row.step)).ToArray();
+            var ids = steps.Select(row => row.BindingId).Distinct().Select(id => $"#{id}");
+            MovementEventWarning?.Invoke(new(address, group.Key, string.Join(", ", ids), steps,
+                monitor?.LocoName, monitor?.MovementName));
         }
     }
 
     internal MovementEventAction[] BindEvents(JsonElement route, JsonElement loco)
     {
         if (!route.TryGetProperty("eventActions", out var raw)) return [];
+        return BindEventActions(raw, loco);
+    }
+
+    internal MovementEventAction[] BindEventActions(JsonElement raw, JsonElement loco)
+    {
         MovementEventAction[]? actions;
         try { actions = raw.Deserialize<MovementEventAction[]>(JsonSerializerOptions.Web); }
         catch (JsonException) { throw new InvalidOperationException("movement_event_invalid"); }
         if (actions == null || actions.Length > 64) throw new InvalidOperationException("movement_event_invalid");
         if (actions.Length == 0) return [];
         loco.TryGetProperty("functions", out var functions);
-        var limit = _commandCenter.Type == "loconet" ? 8 : 28;
         return actions.Select(a =>
         {
             if (a == null || a.Event is not ("started" or "finished" or "arrived" or "beforeDeparture" or "departing" or "departed" or "passing")
@@ -85,7 +101,7 @@ public sealed partial class MovementRuntime
             if (matches.Length == 0) return Skip("movement_binding_skipped");
             if (matches.Length > 1) return Skip("movement_binding_ambiguous");
             if (!matches[0].TryGetProperty("number", out var n) || n.ValueKind != JsonValueKind.Number
-                || !n.TryGetInt32(out var fn) || fn < 0 || fn > limit)
+                || !n.TryGetInt32(out var fn) || fn is < 0 or > 28)
                 return Skip("movement_binding_unsupported");
             var name = matches[0].TryGetProperty("name", out var label) && label.ValueKind == JsonValueKind.String
                 ? label.GetString()?.Trim() : null;
@@ -115,7 +131,8 @@ public sealed partial class MovementRuntime
                 if (a.Kind == "playAudio")
                 {
                     // A valid SD path can disappear or be restored between trips.
-                    void Warn(string reason) => MovementEventWarning?.Invoke(address, reason, a.FunctionName!);
+                    void Warn(string reason) => MovementEventWarning?.Invoke(new(address, reason, a.FunctionName!,
+                        null, monitor?.LocoName, monitor?.MovementName));
                     if (!File.Exists(Path.Combine(_env.ContentRootPath, a.AudioName![1..])))
                         Warn("movement_audio_file_missing");
                     else if (AudioRequested == null || HasAudioPlayer?.Invoke() == false)

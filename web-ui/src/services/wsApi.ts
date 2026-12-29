@@ -602,6 +602,10 @@ class WebSocketApi {
     });
   }
 
+  setBlockClosure(blockId: number, closed: boolean, reason: string): boolean {
+    return this.send("setBlockClosure", { blockId, closed, reason });
+  }
+
   setBlockRemove(blockId: string, locoId: string | null): boolean {
     return this.send("setBlockRemove", { blockId, locoId });
   }

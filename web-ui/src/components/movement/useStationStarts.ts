@@ -71,7 +71,7 @@ export function useStationStarts(layout: LayoutView, locomotives: Loco[], routes
 
   const pending = useRef(new Set<string>());
   const [, refresh] = useState(0);
-  const check = useRouteStartCheck(layout);
+  const check = useRouteStartCheck(layout, true);
   const blocks = useMemo(() => new Map(layout.blocks.elements.filter((b): b is BlockElement =>
     b instanceof BlockElement).map(b => [b.id, b])), [layout, check]);
   const stationOf = (id: number) => blocks.get(id)?.stationId;
@@ -124,7 +124,7 @@ export function useStationStarts(layout: LayoutView, locomotives: Loco[], routes
         const taskId = "station-run-" + route.id + "-" + Date.now();
         const table = currentRouteTable(layout);
         const name = routeBlockNames(layout);
-        const liveCheck = routeStartCheck(layout);
+        const liveCheck = routeStartCheck(layout, true);
         const toPage = (candidate: PersistedRouteTableEntry) => {
           if (candidate.locoDirection === "unknown") throw new Error(mt("stationPathMissing"));
           const page = createMovementPage(route.name);

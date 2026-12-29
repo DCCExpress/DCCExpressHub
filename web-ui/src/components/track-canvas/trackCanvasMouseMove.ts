@@ -1,6 +1,8 @@
 
 import { ELEMENT_TYPES } from "@domain/layout/elementTypes";
 import i18next from "i18next";
+import { getBlockClosure } from "../../services/blockClosures";
+import { BlockElement } from "../../models/editor/elements/BlockElement";
 import { AutomationButtonElement } from "../../models/editor/elements/AutomationButtonElement";
 import { getBridgePlacement } from "./bridgePlacement";
 import { getTrackCanvasHitElement } from "./trackCanvasRuntimeHitTest";
@@ -124,7 +126,11 @@ export function handleTrackCanvasMouseMove(
   const hoveredElement =
     getTrackCanvasHitElement(currentLayout, grid.x, grid.y, editModeRef.current, showBuildings, showEconomyCards, showLabels);
 
-  if (!editModeRef.current && hoveredElement instanceof AutomationButtonElement) {
+  const closure = hoveredElement instanceof BlockElement && getBlockClosure(hoveredElement.id);
+  if (closure) {
+    canvas.title = i18next.t("ui.closureBlocked", { block: closure.name }) +
+      (closure.reason ? " · " + closure.reason : "");
+  } else if (!editModeRef.current && hoveredElement instanceof AutomationButtonElement) {
     canvas.title = i18next.t(hoveredElement.mode === "flag" ? "ui.autoButtonFinish" :
       hoveredElement.mode === "ending" ? "ui.autoButtonEnding" : "ui.autoButtonHint");
   }

@@ -79,6 +79,10 @@ async function __flowWait(rules, any, payload, stable, timeout) {
             await WaitRunnable(execution);
         }));
         engine.SetValue("__flowState", new Func<string, int, object?>(ReadFlowState));
+        engine.SetValue("__flowLocoMatches", new Func<double, string, int, int, bool>(MatchesFlowLoco));
+        engine.SetValue("__flowSignalMatches", new Func<int, int, string, bool>(_layout.MatchesSignalState));
+        engine.SetValue("__flowBlockMatches", new Func<int, string, int, bool>(_layout.MatchesBlockState));
+        engine.SetValue("__flowTurnoutMatches", new Func<int, int, bool, int, bool, bool>(_layout.MatchesTurnoutState));
         engine.SetValue("__flowLoco", new Func<int, string>(FlowLoco));
         engine.SetValue("__flowGate", new Func<string, int, bool, Task<bool>>(
             (key, ms, debounce) => FlowGate(execution, key, ms, debounce)));
@@ -112,6 +116,29 @@ async function __flowWait(rules, any, payload, stable, timeout) {
             case "direction": return _hubState.Locos.TryGetValue(id, out var loco)
                 ? (loco.Forward ? "forward" : "reverse") : null;
             default: throw new InvalidOperationException("Unknown Flow source: " + source);
+        }
+    }
+
+    bool MatchesFlowLoco(double source, string condition, int function, int bindingId)
+    {
+        if (!double.IsInteger(source) || source is < 1 or > 10239 ||
+            !_hubState.Locos.TryGetValue((int)source, out var loco)) return false;
+
+        // Like getLoco, use DCC speed and decoder direction, even at speed zero.
+        switch (condition)
+        {
+            case "stopped": return loco.Speed == 0;
+            case "moving": return loco.Speed > 0;
+            case "forward": return loco.Forward;
+            case "reverse": return !loco.Forward;
+            case "functionOn":
+            case "functionOff":
+                if (bindingId > 0)
+                    function = FunctionBindings(loco.Address, requireUnique: true).GetValueOrDefault(bindingId, -1);
+                if (bindingId < 0 || function is < 0 or > 28 || (loco.KnownFunctionsMask & (1u << function)) == 0)
+                    return false;
+                return ((loco.FunctionsMask & (1u << function)) != 0) == (condition == "functionOn");
+            default: return false;
         }
     }
 

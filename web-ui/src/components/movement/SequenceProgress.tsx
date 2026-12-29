@@ -27,7 +27,8 @@ export function currentSequenceStepIndex(
 
   const checkpoints = sequenceCheckpoints(sequence);
   const confirmedIndex = Math.min(runtime.stepIndex - 1, checkpoints.length - 1);
-  if (runtime.status === "waiting") return confirmedIndex;
+  // A closure can stop a train at a pass-through block within the current route.
+  if (runtime.status === "waiting" && !runtime.info?.startsWith("block_closed:")) return confirmedIndex;
 
   const locoAddress = runtime.locoAddress;
   if (locoAddress == null || locoAddress <= 0) return confirmedIndex;
@@ -60,6 +61,8 @@ export function currentSequenceLeg(
   const steps = sequence && index != null ? sequenceCheckpoints(sequence) : [];
   const checkpoint = runtime.currentBlockId ?? (index == null ? undefined : steps[index]?.blockId);
   if (runtime.status === "waiting") {
+    if (runtime.info?.startsWith("block_closed:"))
+      return { current: live?.currentBlockId ?? checkpoint, target: undefined, seconds: undefined };
     const waitBlock = /^(?:Stopped|Restart) at block #(\d+)/.exec(runtime.info ?? "");
     const duration = /· (?:waiting )?(\d+) s$/.exec(runtime.info ?? "");
     return { current: waitBlock ? Number(waitBlock[1]) : checkpoint, target: undefined, seconds: duration?.[1] };

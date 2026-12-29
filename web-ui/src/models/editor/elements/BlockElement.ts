@@ -9,6 +9,7 @@ import type {
 } from "../../../domain/layout/layoutDto";
 import { generateId } from "../../../helpers";
 import i18n from "../../../i18n";
+import { getBlockClosure } from "../../../services/blockClosures";
 import { getBlockTargetLocoAddress } from "../../../services/blockTargetLocoRuntime";
 import { getTrainTrackingPredictionForBlock } from "../../../services/trainTrackingPredictionRuntime";
 import { getMovementBlockRuntime } from "../../../services/movementBlockRuntime";
@@ -384,6 +385,24 @@ export class BlockElement extends TrackElement {
     ctx.fillRect(blockX, blockY, blockW, blockH);
     ctx.strokeRect(blockX, blockY, blockW, blockH);
 
+    if (getBlockClosure(this.id)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(blockX, blockY, blockW, blockH);
+      ctx.clip();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#e03131";
+      ctx.strokeRect(blockX, blockY, blockW, blockH);
+      ctx.globalAlpha *= 0.6;
+      ctx.beginPath();
+      for (let x = -blockH; x < blockW; x += 7) {
+        ctx.moveTo(blockX + x, blockY + blockH);
+        ctx.lineTo(blockX + x + blockH - blockNameHeight, blockY + blockNameHeight);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     /*
      * Dispatcher/Movement target remains the primary intent marker. When
      * Train Tracking predicts a next block without an active Movement target,
@@ -468,6 +487,21 @@ export class BlockElement extends TrackElement {
         displayLocoAddress,
         inTransit
       );
+    }
+    if (getBlockClosure(this.id)) {
+      // Stop boards straddle the two ends so an assigned locomotive stays visible.
+      const side = Math.min(10, blockH - 2);
+      ctx.save();
+      ctx.lineWidth = 1.4;
+      ctx.fillStyle = "#d00000";
+      ctx.strokeStyle = "#fff";
+      for (const edge of [blockX, blockX + blockW]) {
+        const x = edge - side / 2;
+        const y = blockY + (blockH - side) / 2;
+        ctx.fillRect(x, y, side, side);
+        ctx.strokeRect(x, y, side, side);
+      }
+      ctx.restore();
     }
     const withReadableOverlayAt180 = (drawFn: () => void): void => {
       if (this.rotation === 180) {

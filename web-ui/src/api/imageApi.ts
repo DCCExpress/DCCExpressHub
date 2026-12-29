@@ -61,11 +61,18 @@ function base64ToFile(image: LocoImageBackup): File {
   );
 }
 
-export async function uploadLocoImage(
-  file: File
-): Promise<string> {
-  const safeName =
-    sanitizeFileName(file.name);
+export function uploadLocoImage(file: File): Promise<string> {
+  // A new selection must not overwrite an existing locomotive's image,
+  // even when editing is cancelled or the original filename is reused.
+  const suffix = /\.(png|jpe?g|webp)$/i.exec(file.name)?.[0]
+    ?? ({ "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" } as Record<string, string>)[file.type];
+  if (!suffix) throw new Error("Unsupported locomotive image type");
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+  return uploadImage(file, `loco-${id}${suffix.toLowerCase()}`);
+}
+
+async function uploadImage(file: File, safeName: string): Promise<string> {
 
   const uploadFile =
     safeName === file.name
@@ -216,8 +223,8 @@ export async function importLocoImages(
   // The ESP32 upload handler owns one temporary file handle,
   // so restore images sequentially.
   for (const image of images) {
-    await uploadLocoImage(
-      base64ToFile(image)
-    );
+    // Restored locos.json already references this exact filename.
+    const file = base64ToFile(image);
+    await uploadImage(file, file.name);
   }
 }

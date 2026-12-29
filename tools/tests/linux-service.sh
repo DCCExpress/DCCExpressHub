@@ -31,6 +31,7 @@ cat > "$HOME/bin/sudo" <<'STUB'
 echo 'Options: !authenticate'
 STUB
 printf '#!/bin/sh\necho yes\n' > "$HOME/bin/loginctl"
+printf '#!/bin/sh\ntest "$#" = 0 || exit 1\necho dccexpress.local\n' > "$HOME/bin/hostname"
 chmod +x "$HOME"/bin/*
 cd "$HOME"
 unset INVOCATION_ID
@@ -82,6 +83,7 @@ test ! -e "$unit"
 test ! -e "$HOME/calls"
 mv "$profile" "$HOME/saved-only"
 configure 1 localhost 2560 n y 5174 '' y y
+grep -Fq 'Hub: http://dccexpress.local:5174' "$HOME/output"
 test -f "$HOME/running"
 test "$(command -v hub)" = "$HOME/bin/hub"
 grep -Fq 'WorkingDirectory=' "$unit"
@@ -104,7 +106,9 @@ hub restart
 test "$(grep -c -- '--user restart ' "$HOME/calls")" = 2
 if hub invalid 2>/dev/null; then exit 1; fi
 printf '#!/bin/sh\necho other-tool\n' > "$HOME/bin/hub"
+printf '#!/bin/sh\nexit 1\n' > "$HOME/bin/hostname"
 configure 1 localhost 2560 n y 5174 '' y y
+grep -Fq 'Hub: http://localhost:5174' "$HOME/output"
 test "$(hub)" = other-tool
 test -x "$HOME/.config/dccexpresshub/hub"
 echo 'Linux Hub configuration and service commands PASS'

@@ -50,6 +50,27 @@ test("two complete routes require only three stops, including after reload",()=>
   assert.deepEqual(openRows(seq,table).segments,cycle.segments);
   assert.deepEqual(seq.segments.map(s=>s.routeRef.viaBlockIds),[[19,20],[21,17]]);
 });
+test("sequence events keep distinct visits, stop types and return bindings after reload", async () => {
+  const { sequenceEventPlaces, eventPlaces } = await load("domain/movementEvents");
+  const outbound = selectLeg(first,ref(bc),false);
+  const actions = [
+    {event:"arrived",scope:"back:1:1",bindingId:10,kind:"pulse",delayMs:100,pulseMs:500},
+    {event:"started",scope:"all",bindingId:0,kind:"delay",delayMs:500,pulseMs:0},
+  ];
+  const saved = {...outbound,shuttle:true,eventActions:actions,segments:compileRows(outbound,table,String)};
+  const [seq,legacy] = normalizeMovementDocument({sequences:[saved,{...first,id:"legacy"}]}).sequences;
+  assert.equal(legacy.eventActions,undefined);
+  assert.deepEqual(openRows(seq,table).eventActions,actions);
+  const scopes = (s, event) => eventPlaces(event, sequenceEventPlaces(s,String,String)).map(p=>p.value);
+  assert.deepEqual(scopes(seq,"arrived"),["all","out:1:1","out:2:5","back:1:1","back:0:7"]);
+  assert.deepEqual(scopes(seq,"departing"),["all","out:0:7","out:1:1","out:2:5","back:1:1"]);
+  assert.deepEqual(scopes(seq,"finished"),["all"]);
+  assert.deepEqual(scopes(cycle,"arrived"),["all","out:1:1","out:2:7"]);
+  assert.ok(!scopes({...seq,shuttle:false},"arrived").includes(actions[0].scope));
+  seq.steps[1].waitMode = "pass";
+  assert.deepEqual(scopes(seq,"passing"),["all","out:1:1","back:1:1"]);
+  assert.deepEqual(scopes(seq,"arrived"),["all","out:2:5","back:0:7"]);
+});
 test("tail replacement keeps the origin, wait and previous route, trimming clears repeat",()=>{
   assert.throws(()=>selectLeg(cycle,ref(ab),true));
   assert.throws(()=>selectLeg(first,ref(ab),false));

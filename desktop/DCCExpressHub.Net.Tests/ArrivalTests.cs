@@ -11,8 +11,80 @@ internal static class ArrivalTests
         if (!condition) throw new Exception(message);
     }
 
+    static void CheckTurnoutPreview(bool reed)
+    {
+        using var temp = new TempLayout();
+        var env = new AppPaths(temp.Root);
+        Directory.CreateDirectory(env.ConfigRootPath);
+        var nodes = new[] { "D1", "A1" };
+        var blocks = nodes.Select((name, i) => new { id = i + 1, name, nodeIndex = i }).ToArray();
+        var elements = blocks.SelectMany(b => new object[] {
+            new { b.id, b.name, type = "trackblock", text = b.name, sensorAddress = b.id + 10 },
+            new { id = b.id + 10, type = "tracksensor", address = b.id + 10 },
+            new { id = b.id + 20, type = "trackturnoutright", turnoutAddress = b.id + 1,
+                outputMode = "accessory", turnoutClosedValue = true }
+        }).ToList();
+        var turnoutStates = new[] { new { address = 2, closed = false }, new { address = 3, closed = false } };
+        var route = new { fromBlockId = 1, toBlockId = 2, locoDirection = "forward", nodes, blockPath = blocks,
+            edgePath = new[] { new { from = "D1", to = "A1", locoDirection = "forward", turnoutStates } }, turnoutStates };
+        void WriteLayout() => File.WriteAllText(Path.Combine(env.ConfigRootPath, "layout.json"), JsonSerializer.Serialize(new {
+            layers = new[] { new { elements } },
+            routeTopology = new { graph = new { ready = true, nodes = nodes.Select(name => new { name }) },
+                routeTable = new[] { route } }
+        }));
+        WriteLayout();
+        var state = new HubState();
+        var layout = new LayoutRuntime(env, state);
+        Check(layout.SaveDetectionMode(reed ? "reed" : "occupancy"), "preview detection mode");
+        layout.RestoreTurnoutDisplayStates(new Dictionary<ushort, bool> { [2] = true, [3] = true },
+            new Dictionary<ushort, byte>());
+        var cc = DispatchProxy.Create<ICommandCenter, TestStation>();
+        var sw = new SwitchManManager();
+        var dispatcher = new DispatcherRuntime(layout, cc, sw, NullLogger<DispatcherRuntime>.Instance);
+        var events = new TrainEventRuntime(env, NullLogger<TrainEventRuntime>.Instance);
+        var movement = new MovementRuntime(layout, dispatcher, sw, new(env), events, cc, state,
+            env, new(), new(), NullLogger<MovementRuntime>.Instance);
+        var tracking = new TrainTrackingRuntime(env, layout, state, cc, movement, NullLogger<TrainTrackingRuntime>.Instance);
+        layout.SetBlock(1, "", 5);
+        layout.SetSensor(12, false);
+        Check(dispatcher.SetBlockClosure(2, true) == null, "close A1");
+        tracking.SetEnabled(true);
+        if (reed) state.Locos[5] = new(5, 25, true, 0);
+        int? Prediction()
+        {
+            var loco = tracking.Snapshot().Locos.Single(l => l.LocoAddress == 5);
+            Check(loco.CurrentBlockId == 1, "preview must leave #5 in D1");
+            return loco.PredictedNextBlockId;
+        }
+        Check(Prediction() == null, "default turnout values cannot predict A1");
+        layout.Rebuild();
+        Check(layout.RuntimeSnapshot().Count(item => item.Type == "turnoutDisplayRestored") == 2 &&
+            layout.AccessorySaveSnapshot().Basic[2] && layout.AccessorySaveSnapshot().Basic[3] &&
+            Prediction() == null, "layout save keeps restored drawings without confirming them");
+        layout.SetTurnout(2, false);
+        Check(Prediction() == null, "both turnouts must be live");
+        layout.SetTurnout(3, false);
+        Check(Prediction() == 2 && !layout.BlocksForPersistence().Single(b => b.Id == 2).TargetOnly,
+            "manual preview must still warn of closed A1 without reserving it");
+        layout.SetTurnout(2, true);
+        Check(Prediction() == null, "changed turnout removes preview");
+        layout.SetTurnout(2, false);
+        layout.Rebuild();
+        Check(Prediction() == 2 && layout.RuntimeSnapshot().All(item => item.Type != "turnoutDisplayRestored"),
+            "save keeps live positions over drawings");
+        layout.InvalidateTurnoutFeedback();
+        Check(Prediction() == null, "disconnected turnout cache cannot predict");
+        layout.RestoreTurnoutDisplayStates(new Dictionary<ushort, bool> { [3] = true }, new Dictionary<ushort, byte>());
+        elements.RemoveAt(elements.Count - 1);
+        WriteLayout();
+        layout.Rebuild();
+        Check(layout.RuntimeSnapshot().All(item => item.Type != "turnoutDisplayRestored"), "discard removed drawings");
+    }
+
     public static async Task Run()
     {
+        CheckTurnoutPreview(false);
+        CheckTurnoutPreview(true);
         var route = new MovementPlanModel
         {
             Blocks = [new() { Name = "A3" }, new() { Name = "B2" }, new() { Name = "C4" }]

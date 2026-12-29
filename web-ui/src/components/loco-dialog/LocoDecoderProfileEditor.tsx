@@ -28,7 +28,7 @@ import {
   type CommandCenterInfo,
 } from "../../api/commandCenterInfo";
 import { BitEditor, CvValueFormats } from "../programming/CvByteEditor";
-import { useDecoderHistory } from "./useDecoderHistory";
+import { useLocoHistory } from "./DecoderHistoryProvider";
 import { baselineValues, cvDifference } from "../../domain/decoderComparison";
 import DecoderHistoryDialog from "./DecoderHistoryDialog";
 import {
@@ -101,7 +101,7 @@ export default function LocoDecoderProfileEditor({ loco }: { loco: Loco }) {
   const [profile, setProfile] = useState<Profile>();
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState("pom");
-  const history = useDecoderHistory(loco.id);
+  const history = useLocoHistory();
   const [from, setFrom] = useState<number | string>(1);
   const [to, setTo] = useState<number | string>(29);
   const range = cvRange(from, to);

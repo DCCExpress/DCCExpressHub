@@ -16,11 +16,17 @@ internal static class ShuttleTests
     public static async Task Run()
     {
         await Scenario("once");
+        foreach (var mode in new[] { "closureNext", "closurePass", "closureRestart", "closureLast",
+                     "closureStop", "closureAbort", "closureFinish", "closureDeferred" })
+            await Scenario(mode);
         await Scenario("repeat");
         await Scenario("cycle");
         await Scenario("loop");
         await Scenario("current");
         await Scenario("pass");
+        await Scenario("events");
+        await Scenario("eventStop");
+        await Scenario("eventPass");
         await Scenario("finish");
         await Scenario("stop");
         await Scenario("throttle");
@@ -81,20 +87,22 @@ internal static class ShuttleTests
             edgePath = new[] { Route(from,2,"forward",""), Route(2,to,to == 1 ? "reverse" : "forward","") }
                 .Select(r => JsonSerializer.SerializeToElement(r, json).GetProperty("edgePath")[0])
         };
-        var pass = mode == "pass";
+        var closure = mode.StartsWith("closure", StringComparison.Ordinal);
+        var closureLap = mode is "closureRestart" or "closureLast";
+        var pass = mode is "pass" or "eventPass" or "closurePass";
         Graph(ab,bc,cb,other,ba,Through(1,3,"ac"),Through(3,1,"ca"));
         Save("locos", new[] { new { address = 7, cruisingSpeed = 24, maxSpeed = 30 } });
         var hold = mode is "finish" or "stop" or "emergency" or "dwellAbort" or "abortAll";
         var movingStop = mode is "throttle" or "driver" or "driverAbort" or "legAbort" or "movingAbortAll" or "stopAll";
         var abort = mode is "emergency" or "dwellAbort" or "driverAbort" or "legAbort" or "abortAll" or "movingAbortAll";
-        var repeat = mode is "repeat" or "cycle" or "loop" or "restartStop" || hold || movingStop;
+        var repeat = closureLap || mode is "repeat" or "cycle" or "loop" or "restartStop" || hold || movingStop;
         var reed = mode == "repeat";
         var loop = mode == "loop";
         Save("automations", new { movement = new { sequences = new[] { new {
             id = "s", name = "Test", directionMode = "departure", shuttle = !loop, repeat,
             waitBeforeStart = mode != "restartStop",
             steps = new[] {
-                new { blockId = 1, direction = "forward", waitMode = "fixed", waitSeconds = mode == "restartStop" ? 10 : reed ? 1 : 0 },
+                new { blockId = 1, direction = "forward", waitMode = "fixed", waitSeconds = mode == "restartStop" ? 10 : reed || mode == "closureDeferred" ? 1 : 0 },
                 new { blockId = 2, direction = "forward", waitMode = pass ? "pass" : "fixed", waitSeconds = 0 },
                 new { blockId = 3, direction = "forward", waitMode = "fixed", waitSeconds = hold ? 10 : mode == "cycle" ? 1 : 0 }
             }.Concat(loop ? [
@@ -112,6 +120,32 @@ internal static class ShuttleTests
                 new { endStepIndex = 4, routeRef = new { fromBlockId = 2, toBlockId = 1, direction = "reverse", variantId = "ba" } }
             ] : [])
         } } } });
+        var withEvents = mode is "eventPass" or "events" or "eventStop" or "current" or "repeat";
+        if (withEvents)
+        {
+            Save("locos", new[] { new { address = 7, name = "BR110", cruisingSpeed = 24, maxSpeed = 30,
+                functions = Enumerable.Range(1, 7).Select(n => new { number = n == 7 ? 13 : n, bindingId = 100 + n }) } });
+            var file = Path.Combine(env.ConfigRootPath, "automations.json");
+            var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            object Action(string trigger, string scope, int bindingId, int delayMs = 0) =>
+                new { @event = trigger, scope, kind = "on", bindingId, delayMs };
+            document["movement"]!["sequences"]![0]!["eventActions"] = JsonSerializer.SerializeToNode(pass ? new[] {
+                Action("departed", "out:0:1", 101),
+                Action("passing", "out:1:2", 102),
+                Action("departed", "out:2:3", 103),
+                Action("passing", "back:1:2", 104)
+            } : new[] {
+                Action("started", "all", 101),
+                Action("beforeDeparture", "out:0:1", 102, mode == "eventStop" ? 10000 : 250),
+                Action("departing", "out:0:1", 103),
+                Action("arrived", "out:1:2", 104),
+                Action("arrived", "back:1:2", 105),
+                Action("departing", "back:1:2", 106),
+                Action("finished", "all", 107),
+                Action("started", "all", 999),
+            }, json);
+            File.WriteAllText(file, document.ToJsonString());
+        }
         var state = new HubState { TrackPower = true };
         var layout = new LayoutRuntime(env, state);
         Check(layout.SaveDetectionMode(reed ? "reed" : "occupancy"), "mode");
@@ -124,9 +158,16 @@ internal static class ShuttleTests
         var runtime = new SequentialMovementRuntime(movement, layout, state, env, NullLogger<SequentialMovementRuntime>.Instance);
         var driver = new TrainDriverRuntime(movement, runtime);
         var station = (TestStation)cc;
+        var skipped = 0;
+        movement.MovementEventWarning += warning => {
+            if (warning.Code == "movement_binding_skipped") {
+                Check(warning is { Address: 7, LocoName: "BR110", MovementName: "Test" }, "sequence warning identity");
+                Interlocked.Increment(ref skipped);
+            }
+        };
         var pending = new TaskCompletionSource<bool>();
         if (mode == "legAbort") station.EmergencyResponse = pending.Task;
-        var current = mode == "current" || pass;
+        var current = mode is "current" or "pass";
         layout.SetBlock((ushort)(current ? 2 : 1), "", 7);
         if (!reed)
         {
@@ -141,7 +182,9 @@ internal static class ShuttleTests
             int source = layout.BlocksForPersistence().Single(b => b.LocoAddress == 7).Id;
             var forward = state.Locos[7].Forward;
             departures.Enqueue((source, forward));
-            if (movingStop) return;
+            if (closure && mode != "closureDeferred" && departures.Count == (closureLap ? 4 : 1))
+                Check(dispatcher.SetBlockClosure(3, true) == null, mode + " close C");
+            if (movingStop || mode == "eventPass") return;
             int target = source + (forward ? 1 : -1);
             layout.SetSensor((ushort)(10 + target), true);
             if (!reed) layout.SetSensor((ushort)(10 + source), false);
@@ -202,15 +245,97 @@ internal static class ShuttleTests
             Check(movement.SaveAutomationSettings("occupancy", false), "disable precision");
         }
         if (current) Check(runtime.Start("s","current",7).Error == "sequence_select_block_occurrence", "ambiguous B");
-        if (pass)
+        if (mode == "pass")
         {
             Graph(ab,bc,cb,other,Through(1,3,"ac"),Through(3,1,"ca"));
             Check(runtime.Start("s","current",7,3).Error == "sequence_partial_route_unavailable",
                 "partial route substituted a different track");
             Graph(ab,bc,cb,other,ba,Through(1,3,"ac"),Through(3,1,"ca"));
         }
+        if (mode == "closureNext")
+        {
+            Check(dispatcher.SetBlockClosure(3, true) == null, "preflight close C");
+            Check(runtime.Start("s") is { Ok: false, Error: "block_closed:C" } && !movement.IsLocoManaged(7),
+                "new sequence accepted a closed block");
+            Check(dispatcher.SetBlockClosure(3, false) == null, "preflight reopen C");
+        }
         var start = current ? runtime.Start("s","current",7,3) : runtime.Start("s");
         Check(start.Ok && start.State?.StepCount == 5, mode + " start " + start.Error);
+        if (closure)
+        {
+            if (mode == "closureDeferred") Check(dispatcher.SetBlockClosure(3, true) == null, "close during dwell");
+            var until = Environment.TickCount64 + 10000;
+            while (runtime.Snapshot().Single().Info != "block_closed:C" && movement.IsLocoManaged(7) &&
+                   Environment.TickCount64 < until) await Task.Delay(10);
+            var waiting = runtime.Snapshot().Single();
+            var count = closureLap ? 4 : mode == "closureDeferred" ? 0 : 1;
+            Check(waiting is { Status: "waiting", Info: "block_closed:C" } && movement.IsLocoManaged(7) &&
+                (!state.Locos.TryGetValue(7, out var waitingLoco) || waitingLoco.Speed == 0) && departures.Count == count && dispatcher.Snapshot().Length == 0,
+                mode + " wait " + waiting + " departures " + departures.Count);
+            if (mode == "closureStop") Check(driver.StopLocomotive(7), mode);
+            if (mode == "closureAbort") Check(runtime.Stop("s", true), mode);
+            if (mode == "closureFinish") Check(runtime.Finish("s"), mode);
+            if (mode == "closureLast") Check(runtime.FinishAfterCycle("s"), mode);
+            var cancel = mode is "closureStop" or "closureAbort" or "closureFinish" or "closureLast";
+            if (!cancel) Check(dispatcher.SetBlockClosure(3, false) == null, "reopen C");
+            until = Environment.TickCount64 + 10000;
+            while (movement.IsLocoManaged(7) && Environment.TickCount64 < until)
+            {
+                if (mode == "closureRestart" && departures.Count >= 5) runtime.FinishAfterCycle("s");
+                // MotionStarted only fires once per child route, not on the second leg after a pass.
+                if (mode == "closurePass" && departures.Count is 1 or 3 && state.Locos[7].Speed > 0 &&
+                    movement.Snapshot().Any(x => x is { Status: "running", CurrentBlockId: 2, TargetBlockId: 1 or 3 }))
+                {
+                    var forward = state.Locos[7].Forward;
+                    departures.Enqueue((2, forward));
+                    layout.SetSensor((ushort)(forward ? 13 : 11), true);
+                    layout.SetSensor(12, false);
+                }
+                await Task.Delay(10);
+            }
+            if (cancel) Check(dispatcher.SetBlockClosure(3, false) == null, "reopen after stop");
+            var end = runtime.Snapshot().Single();
+            Check(!movement.IsLocoManaged(7) && end.Status == (mode switch {
+                "closureStop" => "stopped", "closureAbort" => "aborted", _ => "completed" }) &&
+                state.Locos[7].Speed == 0 && station.EmergencyCalls == (mode == "closureAbort" ? 1 : 0) &&
+                departures.Count == (cancel ? count : closureLap ? 8 : 4),
+                mode + " final " + end + " departures " + departures.Count);
+            return;
+        }
+        if (mode == "eventPass")
+        {
+            // Give each rolling event time to run before reaching the next detector.
+            int[] targets = [2,3,2,1];
+            var visited = 0;
+            var until = Environment.TickCount64 + 10000;
+            while (movement.IsLocoManaged(7) && Environment.TickCount64 < until)
+            {
+                var child = movement.Snapshot().SingleOrDefault(x => x.Status == "running");
+                if (visited < targets.Length && child?.TargetBlockId == targets[visited] &&
+                    child.CurrentBlockId is int source && station.Functions.Count > visited && state.Locos[7].Speed > 0)
+                {
+                    layout.SetSensor((ushort)(10 + targets[visited++]), true);
+                    layout.SetSensor((ushort)(10 + source), false);
+                }
+                await Task.Delay(10);
+            }
+            Check(runtime.Snapshot().Single().Status == "completed" && visited == targets.Length &&
+                station.Functions.SequenceEqual(Enumerable.Range(1,4).Select(n => (7,n,true))),
+                "rolling actions " + string.Join(", ", station.Functions) + " " + runtime.Snapshot().Single());
+            return;
+        }
+        if (mode == "eventStop")
+        {
+            var until = Environment.TickCount64 + 4000;
+            while (!history.Any(s => s.EventProgress?.Trigger == "beforeDeparture") && Environment.TickCount64 < until)
+                await Task.Delay(20);
+            Check(station.Functions.Count == 2 && departures.IsEmpty, "motor delay did not hold departure");
+            Check(runtime.Stop("s", false), "stop during event");
+            while (movement.IsLocoManaged(7) && Environment.TickCount64 < until) await Task.Delay(20);
+            Check(runtime.Snapshot().Single().Status == "stopped" && departures.IsEmpty &&
+                station.Functions.Count == 2, "stopped sequence ran departure or finish actions");
+            return;
+        }
         if (!repeat) Check(!runtime.FinishAfterCycle("s"), "accepted single run");
         if (loop) Check(runtime.FinishAllAfterCycle() == 1, "global flag on running loop");
         if (!repeat && !loop) Check(runtime.FinishAllAfterCycle() == 0, "global flag on single run");
@@ -285,6 +410,14 @@ internal static class ShuttleTests
         Check(!movement.IsLocoManaged(7) && final.Status == (mode switch {
             "stop" => "stopped", "emergency" or "dwellAbort" or "abortAll" => "aborted", _ => "completed"
         }), mode + " " + final);
+        if (withEvents)
+        {
+            int[] expected = current ? [1,6,7] : reed ? [1,2,3,4,5,6,2,3,4,5,6,7] : [1,2,3,4,5,6,7];
+            Check(station.Functions.SequenceEqual(expected.Select(fn => (7, fn == 7 ? 13 : fn, true))) && skipped == 1,
+                mode + " actions " + string.Join(", ", station.Functions) + " skipped " + skipped);
+            if (!current) Check(station.FunctionTimes.ElementAt(2) - station.FunctionTimes.ElementAt(1) >= 220,
+                "departure action skipped delay");
+        }
         (int,bool)[] trip = [(1,true),(2,true),(3,false),(2,false)];
         Check(departures.SequenceEqual(current ? trip[3..] : hold ? trip[..2] :
             reed ? trip.Concat(trip) : trip), mode + " " + string.Join(", ", departures));

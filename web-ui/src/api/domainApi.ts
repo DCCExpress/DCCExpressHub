@@ -18,8 +18,8 @@ export async function saveLocos(locos: Loco[]): Promise<void> {
 }
 
 
-export async function getFunctionBindings(): Promise<FunctionBinding[]> {
-  const response = await fetch("/api/function-bindings", { cache: "no-store" });
+export async function getFunctionBindings(signal?: AbortSignal): Promise<FunctionBinding[]> {
+  const response = await fetch("/api/function-bindings", { cache: "no-store", signal: signal ?? null });
   if (!response.ok) throw new Error(`Could not load function bindings: HTTP ${response.status}`);
   return response.json() as Promise<FunctionBinding[]>;
 }

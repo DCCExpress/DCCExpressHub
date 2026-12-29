@@ -1,4 +1,5 @@
 import React from "react";
+import { installBlockClosures } from "./services/blockClosureNotifications";
 import ReactDOM from "react-dom/client";
 import {
   ColorSchemeScript,
@@ -59,6 +60,7 @@ installApiFetchTimeout();
 installFileViewerEnhancer();
 installSignalLogicStatusIndicator();
 installCommandCenterStatusIndicator();
+installBlockClosures();
 installBlockTargetLocoRuntime();
 
 ReactDOM.createRoot(

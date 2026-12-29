@@ -1,5 +1,6 @@
 import MovementEventEditor from "@/components/movement/MovementEventEditor";
 import { invalidBinding, missingBinding, eventPlaces, validAction, type EventPlace } from "@/domain/movementEvents";
+import { bindingLabel } from "@/services/stationShuttleError";
 import { Tabs, ActionIcon, Box, Button, Group, Paper, Select, Stack, Table, Text, TextInput, Badge, ScrollArea, SegmentedControl, Switch, Tooltip } from "@mantine/core";
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
@@ -43,7 +44,7 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
   const mt = useMovementTranslation();
   const [draft, setDraft] = useState<StationRouteDefinition | null>(null);
   const table = useRouteTable(layout, draft !== null);
-  const check = useRouteStartCheck(layout);
+  const check = useRouteStartCheck(layout, true);
   const [customReturn, setCustomReturn] = useState<StationRouteVia[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,7 +186,7 @@ export default function StationRoutesTab({ layout, editingRouteId, locos, clone,
         places.push({ value, label: viaName(point) || point.targetId, passing: !point.wait });
     }
   }
-  const skipped = [...new Set(actions.filter(a => missingBinding(selectedLoco, a)).map(a => "#" + a.bindingId))];
+  const skipped = [...new Set(actions.filter(a => missingBinding(selectedLoco, a)).map(a => bindingLabel(a.bindingId)))];
   const actionError = actions.some(a => invalidBinding(selectedLoco, a)) ? mt("evtMissing")
     : actions.some(a => a.kind === "playAudio" && !a.audioName) ? mt("evtAudioMissing")
     : actions.length > 64 || actions.some(a => !validAction(a) || !eventPlaces(a.event, places).some(p => p.value === a.scope))

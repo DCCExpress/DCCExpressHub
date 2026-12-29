@@ -145,6 +145,7 @@ export const CLIENT_WS_MESSAGE_TYPES = [
   "setVpin",
   "setSignalAspect",
   "setBlock",
+  "setBlockClosure",
   "setBlockRemove",
   "setBlocksReset",
   "getBlocks",
@@ -631,6 +632,7 @@ export type ServerWsPayloadMap = {
   accessoryChanged: AccessoryChangedPayload;
   vpinChanged: VpinChangedPayload;
   signalAspectChanged: SignalAspectChangedPayload;
+  blockClosureResult: { blockId: number; closed: boolean; error?: string | null };
   blockStateChanged: BlockStateChangedPayload;
   locoState: LocoStateChangedPayload;
   locoCounterSnapshot: {
@@ -734,7 +736,17 @@ export type ServerWsPayloadMap = {
 
   flowStateChanged: FlowRuntimeSnapshotPayload;
   flowLog: FlowRuntimeLogPayload;
-  hubNotification: { movementEvent?: boolean; title: string; message: string; level: "success" | "warning" | "error" };
+  hubNotification: {
+    movementEvent?: boolean;
+    locoAddress?: number;
+    locoName?: string | null;
+    movementName?: string | null;
+    detail?: string;
+    skippedBindings?: { bindingId: number; trigger: string; step: number }[] | null;
+    title: string;
+    message: string;
+    level: "success" | "warning" | "error";
+  };
   flowResponse: FlowResponsePayload;
 
   timetableStateChanged: TimetableRuntimeStatePayload;

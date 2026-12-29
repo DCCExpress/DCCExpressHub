@@ -1,50 +1,168 @@
+import { useId, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import {
+  ActionIcon,
+  Badge,
   Button,
   Checkbox,
   FileButton,
+  Group,
+  Input,
   NumberInput,
   ScrollArea,
   SimpleGrid,
   Stack,
   Switch,
   Text,
+  Textarea,
   TextInput,
+  Tooltip,
 } from "@mantine/core";
 
-import { IconPhoto } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowsMaximize, IconPhoto } from "@tabler/icons-react";
+import { latestCv29, speedStepsMismatch } from "../../domain/decoderComparison";
+import { useLocoHistory } from "./DecoderHistoryProvider";
+import AppModal from "../common/AppModal";
 
 import type { Loco } from "@domain/types";
 import { useLocoImageMirrored } from "../../hooks/useLocoImageMirrored";
 import { setLocoImageMirrored } from "../../services/locoImageMirror";
+import { wsClient } from "../../services/wsClient";
+
+function subscribeSpeedSteps(update: () => void) {
+  const offLoco = wsClient.on("locoState", update);
+  const offCenter = wsClient.on("commandCenterInfo", update);
+  const offStatus = wsClient.subscribeStatus(update);
+  return () => { offLoco(); offCenter(); offStatus(); };
+}
+
+function SpeedStepsBadges({ address }: { address: number }) {
+  const { t, i18n } = useTranslation();
+  const history = useLocoHistory();
+  const cv = latestCv29(history.items);
+  const steps = useSyncExternalStore(subscribeSpeedSteps,
+    () => wsClient.getLatestLocoState(address)?.speedSteps ?? null);
+  const color = steps === 128 ? "green" : steps === 28 ? "yellow" : steps === 14 ? "orange" : "gray";
+  const mismatch = speedStepsMismatch(steps, cv);
+  const unknown = t("locoEditor.speed_steps_unknown");
+  const label = t("locoEditor.speed_steps_badge", { steps: steps ?? "?" });
+  const hint = steps ? t("locoEditor.speed_steps_hint") : t("locoEditor.speed_steps_unknown_hint");
+  const cvHint = cv ? t("locoEditor.cv29_steps_hint", {
+    value: cv.value, date: new Date(cv.createdAt).toLocaleString(i18n.language),
+  }) : history.loadFailed ? t("locoEditor.cvHistoryError") : t("locoEditor.cv29_steps_missing");
+  const message = mismatch ? t("locoEditor.cv29_steps_mismatch") + " " + cvHint : cvHint;
+  const events = { hover: true, focus: true, touch: true };
+  return (
+    <Group gap={4} wrap="nowrap" miw={170} justify="flex-end" style={{ flexShrink: 0 }}>
+      <Tooltip label={hint} multiline maw={280} events={events}>
+        <Badge size="sm" color={color} variant="light" tabIndex={0} aria-label={`${label}. ${hint}`}>
+          {label}
+        </Badge>
+      </Tooltip>
+      <Tooltip label={message} multiline maw={300} events={events}>
+        <Badge size="sm" color={mismatch ? "orange" : cv ? "green" : "gray"} variant="light"
+          tabIndex={0} aria-label={`CV29: ${cv?.steps ?? unknown}. ${message}`}
+          rightSection={mismatch && <IconAlertTriangle size={14} aria-hidden />}>
+          CV29: {cv?.steps ?? "?"}
+        </Badge>
+      </Tooltip>
+    </Group>
+  );
+}
 
 type LocoGeneralTabProps = {
   loco: Loco;
+  notesExpanded: boolean;
+  setNotesExpanded: (expanded: boolean) => void;
   onPatch: (patch: Partial<Loco>) => void;
   onImageFile: (file: File | null) => void;
   t: (key: string) => string;
 };
 
+function LocoNotesEditor({
+  loco, onPatch, t, notesExpanded, setNotesExpanded,
+}: Omit<LocoGeneralTabProps, "onImageFile">) {
+  const inputId = useId();
+  const close = () => setNotesExpanded(false);
+  const label = t("locodialog.notes");
+  const expandLabel = t("locodialog.expand_notes");
+  const field = {
+    placeholder: t("locodialog.notes_placeholder"),
+    value: loco.notes ?? "",
+    onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onPatch({ notes: event.currentTarget.value }),
+  };
+
+  return (
+    <>
+      <Group mt="xs" mb={4} gap="xs">
+        <Input.Label htmlFor={inputId}>{label}</Input.Label>
+        <Tooltip label={expandLabel}>
+          <ActionIcon
+            variant="light"
+            color="blue"
+            size="sm"
+            aria-label={expandLabel}
+            aria-haspopup="dialog"
+            onClick={() => setNotesExpanded(true)}
+          >
+            <IconArrowsMaximize size={16} />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
+      <Textarea {...field} id={inputId} rows={4} resize="vertical" />
+
+      <AppModal
+        opened={notesExpanded}
+        onClose={close}
+        closeButtonProps={{ "aria-label": t("locodialog.close") }}
+        title={<Text fw={700} truncate>{label} · {loco.name} (#{loco.address})</Text>}
+        centered
+        draggable
+        size="min(960px, 96vw)"
+        xOffset="2vw"
+        yOffset="2dvh"
+      >
+        <Stack gap="sm">
+          <Textarea
+            {...field}
+            data-autofocus
+            aria-label={label}
+            size="md"
+            styles={{ input: { height: "min(68dvh, 720px)", resize: "none" } }}
+          />
+          <Group wrap="nowrap" justify="space-between">
+            <Text size="xs" c="dimmed">{t("locodialog.notes_save_hint")}</Text>
+            <Button style={{ flexShrink: 0 }} onClick={close}>{t("locodialog.notes_done")}</Button>
+          </Group>
+        </Stack>
+      </AppModal>
+    </>
+  );
+}
+
 export default function LocoGeneralTab({
   loco,
   onPatch,
   onImageFile,
+  notesExpanded,
+  setNotesExpanded,
   t,
 }: LocoGeneralTabProps) {
   useTranslation();
   const imageMirrored = useLocoImageMirrored(loco.id);
+  const resetFile = useRef<() => void>(null);
 
   return (
     <ScrollArea h="100%">
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xl">
-        <Stack gap="md">
+        <Stack gap="xs">
         {loco.image && (
           <img
             src={loco.image}
             alt={loco.name}
             style={{
-              maxHeight: 120,
+              maxHeight: 104,
               maxWidth: 260,
               objectFit: "contain",
               transform: imageMirrored ? "scaleX(-1)" : undefined,
@@ -61,7 +179,10 @@ export default function LocoGeneralTab({
           <Text size="xs" c="dimmed" mt={4}> {i18next.t("ui.savedOnlyInThisBrowserItDoesNotChangeThe")} </Text>
         </div>
 
-        <FileButton onChange={onImageFile} accept="image/png,image/jpeg,image/webp">
+        <FileButton resetRef={resetFile} onChange={file => {
+          onImageFile(file);
+          resetFile.current?.();
+        }} accept="image/png,image/jpeg,image/webp">
           {props => (
             <Button {...props} variant="light" leftSection={<IconPhoto size={16} />}>
               {t("locodialog.selectimage")}
@@ -89,8 +210,11 @@ export default function LocoGeneralTab({
           onChange={event => onPatch({ invert: event.currentTarget.checked })}
         />
         </Stack>
-        <Stack gap="md">
-          <Text fw={600}>{i18next.t("locoEditor.speed_profile")}</Text>
+        <Stack gap="xs">
+          <Group justify="space-between" gap={4}>
+            <Text fw={600}>{i18next.t("locoEditor.speed_profile")}</Text>
+            <SpeedStepsBadges address={loco.address} />
+          </Group>
           <Text c="dimmed" size="xs">{i18next.t("locoEditor.dcc_speed_steps")}</Text>
           <NumberInput
             label={i18next.t("locoEditor.minimum_speed")}
@@ -131,6 +255,14 @@ export default function LocoGeneralTab({
         />
         </Stack>
       </SimpleGrid>
+      <LocoNotesEditor
+        key={loco.id}
+        loco={loco}
+        onPatch={onPatch}
+        t={t}
+        notesExpanded={notesExpanded}
+        setNotesExpanded={setNotesExpanded}
+      />
     </ScrollArea>
   );
 }

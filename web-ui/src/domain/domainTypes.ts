@@ -156,6 +156,7 @@ export type LocoDecoderProfile = {
 export type Loco = {
   id: string;
   name: string;
+  notes?: string;
   address: number;
   /** Whether this locomotive is currently on the layout. Legacy entries default to active. */
   active?: boolean;
@@ -208,6 +209,7 @@ export type LocoReservation = {
 export type LocoState = {
   address: number;
   speed: number;
+  speedSteps?: 14 | 28 | 128 | null;
   direction: Direction;
   lastRunAt?: string;
   orientationReversed?: boolean;
@@ -223,6 +225,9 @@ export type LocoState = {
 };
 
 export type BlockState = {
+  closureReason?: string;
+  closureSensor?: number;
+  closureName?: string;
   blockId: string;
   locoId: string | null;
   locoAddress?: number;

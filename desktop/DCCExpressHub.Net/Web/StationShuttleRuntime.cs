@@ -22,9 +22,10 @@ public sealed partial class SequentialMovementRuntime
         public string From => Returning ? Plan.AwayName : Plan.HomeName;
         public string To => Returning ? Plan.HomeName : Plan.AwayName;
         public int Index => Returning ? 2 : 1;
-        public string DepartureWait => (Returning ? Plan.Inbound : Plan.Outbound)[0].StationViaWaits != null
+        public string? ClosedSection;
+        public string DepartureWait => ClosedSection ?? ((Returning ? Plan.Inbound : Plan.Outbound)[0].StationViaWaits != null
             ? MovementRuntime.StationSectionWait(Source)
-            : "Waiting for an available platform at " + To;
+            : "Waiting for an available platform at " + To);
     }
 
     static bool ValidStationWait(Step? wait) => wait is {
@@ -89,11 +90,14 @@ public sealed partial class SequentialMovementRuntime
             if (found || !sameId || !sameAddress ||
                 loco.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.False) return false;
             var actions = _movement.BindEvents(route, loco);
+            var monitor = plan.Outbound[0].EventMonitor;
+            if (actions.Length > 0) monitor ??= new MovementEventMonitor(plan.Name, loco);
             foreach (var page in plan.Outbound.Concat(plan.Inbound))
             {
                 if (page.EventsLoaded && !page.EventActions.SequenceEqual(actions))
                     throw new InvalidOperationException("station_shuttle_changed");
                 page.EventActions = actions;
+                page.EventMonitor = monitor;
                 page.EventsLoaded = true;
             }
             found = true;
@@ -275,7 +279,7 @@ public sealed partial class SequentialMovementRuntime
             run.Cancel.Token.ThrowIfCancellationRequested();
             var check = _movement.EvaluateAutoRoute(page, root, out var routePlan);
             if (routePlan == null || !check.Available && check.Reason is not ("route_block_occupied_or_reserved" or
-                "route_resource_reserved" or "route_safety_sensor_not_free"))
+                "route_resource_reserved" or "route_safety_sensor_not_free") && check.Reason?.StartsWith("block_closed:", StringComparison.Ordinal) != true)
             {
                 failure ??= check.Reason;
                 continue;
@@ -294,6 +298,7 @@ public sealed partial class SequentialMovementRuntime
             options.Add((new(page, routePlan), check.Available, check.Cost));
         }
         if (options.Count == 0) throw new InvalidOperationException(failure ?? "station_shuttle_no_return");
+        station.ClosedSection = _movement.CommonClosure(options.Select(item => item.Route), 0);
         var deferred = _movement.QueueStationDeparture(address, options.Select(item => item.Route).ToArray(), 0);
         bool Ready((MovementRuntime.StationAlternative Route, bool Clear, int Cost) item) =>
             item.Clear && !deferred.Contains(item.Route.Page);
@@ -303,10 +308,13 @@ public sealed partial class SequentialMovementRuntime
 
     Timer? WatchStationEvents(Run run, StationJourney station)
     {
-        if (station.Plan.Outbound[0].EventActions.Length == 0) return null;
-        var monitor = station.Monitor = new MovementEventMonitor();
-        foreach (var page in station.Plan.Outbound.Concat(station.Plan.Inbound))
-            page.EventMonitor = monitor;
+        if (station.Plan.Outbound[0].EventMonitor is not { } monitor) return null;
+        station.Monitor = monitor;
+        return WatchEvents(run, monitor);
+    }
+
+    Timer WatchEvents(Run run, MovementEventMonitor monitor)
+    {
         return new Timer(_ =>
         {
             lock (_gate)
@@ -326,7 +334,7 @@ public sealed partial class SequentialMovementRuntime
         var address = run.LocoAddress!.Value;
         using var watch = WatchStationEvents(run, station);
         var actions = plan.Outbound[0].EventActions;
-        _movement.WarnSkippedBindings(address, actions);
+        _movement.WarnSkippedBindings(address, actions, station.Monitor);
         await _movement.PlayEvents(actions, address, "started", null, true, token, station.Monitor);
         var seconds = 0;
         while (true)

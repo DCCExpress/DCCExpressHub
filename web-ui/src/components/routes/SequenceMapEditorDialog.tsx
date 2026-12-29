@@ -42,7 +42,7 @@ function MapEditor({ draft, table, busy, layout, error, validationIssue, rowIssu
   const warnings = useTurnoutWarnings(layout);
   const checkStart = useRouteStartCheck(layout);
   const preview = hover && table.includes(hover) ? hover : variants?.[0];
-  const blocked = routes.some(checkStart) || (preview && checkStart(preview));
+  const blocked = routes.some(route => checkStart(route)) || (preview && checkStart(preview));
   const mapWarnings = routeTurnoutWarnings(warnings, [...routes, ...(preview ? [preview] : [])].flatMap(r => r.edgePath));
   const invalid = new Set([...rowIssues.keys()].map(i => segments[i]!.routeRef.toBlockId));
   const visits = sequenceCheckpoints(draft).map((step, i) => ({ ...step, returning: i >= steps.length }));

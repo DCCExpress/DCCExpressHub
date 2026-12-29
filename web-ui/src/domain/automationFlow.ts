@@ -5,6 +5,11 @@ export type AutomationFlowNodeKind =
   | "powerInput"
   | "condition"
   | "getState"
+  | "sensorState"
+  | "turnoutState"
+  | "blockState"
+  | "signalStateFilter"
+  | "locoState"
   | "parallel"
   | "waitForCondition"
   | "debounce"
@@ -81,6 +86,8 @@ export const defaultFlowRule: FlowRule = {
   source: "sensor", address: 1, field: "", operator: "eq", value: "true",
 };
 
+export const locoConditions = ["stopped", "moving", "forward", "reverse", "functionOn", "functionOff"] as const;
+
 export type AutomationFlowNodeData = Record<string, unknown> & {
   kind: AutomationFlowNodeKind;
   label: string;
@@ -107,6 +114,7 @@ export type AutomationFlowNodeData = Record<string, unknown> & {
   trainLocoAddressFilters?: number[];
 
   blockElementId?: number;
+  blockCondition?: "occupied" | "free" | "loco";
   blockLabel?: string;
   blockName?: string;
   sensorAddress?: number;
@@ -134,7 +142,11 @@ export type AutomationFlowNodeData = Record<string, unknown> & {
   rules?: FlowRule[];
   matchAny?: boolean;
   switchField?: string;
+  locoCondition?: typeof locoConditions[number];
+  functionBindingLabel?: string;
   signalState?: string;
+  signalElementId?: number;
+  signalLabel?: string;
   outputMode?: "set" | "toggle" | "pulse";
   locoSource?: "event" | "fixed" | "block" | "target";
   waitMode?: "current" | "next";
@@ -197,6 +209,11 @@ const NODE_KINDS =
     "powerInput",
     "condition",
     "getState",
+    "sensorState",
+    "turnoutState",
+    "blockState",
+    "signalStateFilter",
+    "locoState",
     "parallel",
     "waitForCondition",
     "debounce",
@@ -575,6 +592,9 @@ function normalizeNodeData(
       ? candidate.pageId.trim()
       : fallbackPageId;
 
+  const locoCondition = kind === "locoState"
+    ? locoConditions.find(value => value === candidate.locoCondition) : undefined;
+
   return {
     kind,
     label,
@@ -656,6 +676,9 @@ function normalizeNodeData(
         1,
         10239
       ),
+    ...(kind === "blockState" && (candidate.blockCondition === "occupied" ||
+      candidate.blockCondition === "free" || candidate.blockCondition === "loco")
+      ? { blockCondition: candidate.blockCondition } : {}),
     blockElementId:
       Math.max(
         0,
@@ -752,8 +775,9 @@ function normalizeNodeData(
       normalizeTurnoutCommands(
         candidate.turnoutCommands
       ),
-    accessoryAddress:
-      Math.max(
+    accessoryAddress: kind === "signalStateFilter"
+      ? (Number.isInteger(candidate.accessoryAddress) ? Number(candidate.accessoryAddress) : 0)
+      : Math.max(
         0,
         Math.min(
           kind === "setVpin" || kind === "vpinInput" || kind === "setSignal" ? 32767 : 2048,
@@ -781,8 +805,9 @@ function normalizeNodeData(
           )
         )
       ),
-    functionNumber:
-      Math.max(
+    functionNumber: kind === "locoState"
+      ? (Number.isInteger(candidate.functionNumber) ? Number(candidate.functionNumber) : -1)
+      : Math.max(
         0,
         Math.min(
           68,
@@ -817,6 +842,14 @@ function normalizeNodeData(
     matchAny: candidate.matchAny === true,
     switchField: String(candidate.switchField ?? ""),
     signalState: String(candidate.signalState ?? ""),
+    ...(kind === "locoState" ? {
+      ...(locoCondition ? { locoCondition } : {}),
+      functionBindingLabel: String(candidate.functionBindingLabel ?? ""),
+    } : {}),
+    ...(kind === "signalStateFilter" ? {
+      signalElementId: Number.isInteger(candidate.signalElementId) ? Number(candidate.signalElementId) : 0,
+      signalLabel: String(candidate.signalLabel ?? ""),
+    } : {}),
     outputMode: candidate.outputMode === "pulse" || candidate.outputMode === "toggle" ? candidate.outputMode : "set",
     locoSource: candidate.locoSource === "block" || candidate.locoSource === "target" || candidate.locoSource === "fixed" ? candidate.locoSource : "event",
     waitMode: candidate.waitMode === "next" ? "next" : "current",
@@ -2267,7 +2300,44 @@ export function generateAutomationFlowPageScript(
         current.id
       );
 
-      if (current.data.kind === "function") {
+      if (current.data.kind === "sensorState" || current.data.kind === "turnoutState" || current.data.kind === "blockState" || current.data.kind === "signalStateFilter" || current.data.kind === "locoState") {
+        // The linear preview uses the same Hub-only reads as the backend.
+        const data = current.data;
+        const motors = normalizeTurnoutCommands(data.turnoutCommands);
+        let match = "false";
+        if (data.kind === "sensorState") {
+          const address = data.sensorAddress ?? 0;
+          if (Number.isInteger(address) && address > 0 && address <= 65535)
+            match = `__flowState('sensor', ${address}) === ${data.sensorState !== false}`;
+        } else if (data.kind === "locoState") {
+          const block = data.blockElementId ?? 0;
+          const address = data.locoAddress ?? 0;
+          const source = data.locoSource === "event" ? "payload?.locoAddress"
+            : data.locoSource === "fixed" && Number.isInteger(address) ? String(address)
+            : (data.locoSource === "block" || data.locoSource === "target") &&
+              Number.isInteger(block) && block > 0 && block <= 65535
+              ? `dcc.${data.locoSource === "block" ? "getBlock" : "getBlockTargetLoco"}(${block})` : null;
+          const fn = data.functionNumber ?? -1;
+          const binding = data.functionBindingId ?? 0;
+          if (source && Number.isInteger(fn) && Number.isInteger(binding))
+            match = `__flowLocoMatches(Number(${source} ?? 0), ${jsString(data.locoCondition ?? "")}, ${fn}, ${binding})`;
+        } else if (data.kind === "signalStateFilter") {
+          const id = data.signalElementId ?? 0;
+          const address = data.accessoryAddress ?? 0;
+          if (Number.isInteger(id) && Number.isInteger(address))
+            match = `__flowSignalMatches(${id}, ${address}, ${jsString(data.signalState ?? "")})`;
+        } else if (data.kind === "blockState") {
+          const id = data.blockElementId ?? 0;
+          const address = data.locoAddress ?? 0;
+          if (Number.isInteger(id) && id > 0 && id <= 65535 && Number.isInteger(address))
+            match = `__flowBlockMatches(${id}, ${jsString(data.blockCondition ?? "")}, ${address})`;
+        } else if (data.turnoutElementId && Number.isInteger(data.turnoutElementId) &&
+          motors.length === data.turnoutCommands?.length && motors[0] && motors.length <= 2) {
+          match = `__flowTurnoutMatches(${data.turnoutElementId}, ${motors[0].address}, ${motors[0].closed}, ${motors[1]?.address ?? 0}, ${motors[1]?.closed ?? false})`;
+        }
+        statements.push("if (" + match + ") {");
+        functionGuards += 1;
+      } else if (current.data.kind === "function") {
         const body = String(current.data.functionCode ?? "return payload;");
         statements.push(
           "payload = await (async () => {\n" + body + "\n})();\n" +

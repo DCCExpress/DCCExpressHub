@@ -30,6 +30,7 @@ export function quickRouteBlockReason(task: LocoTaskStatus | null, speed: number
 }
 
 export function quickRouteError(message: string, t: TFunction): string {
+  if (message.startsWith("block_closed:")) return t("ui.closureBlocked", { block: message.slice(13) });
   if (message === "locomotive_moving") return t("ui.quickRouteMoving");
   if (["locomotive_already_managed", "locomotive_reserved_by_sequence",
        "train_driver_movement_already_managed", "movement_already_running"].includes(message))
@@ -126,7 +127,7 @@ export function sequenceLegDetail(
   return locoTaskDetail(task, t);
 }
 
-function eventDetail(sequence: SequentialMovementStatePayload | null, t: TFunction): string {
+export function eventDetail(sequence: SequentialMovementStatePayload | null, t: TFunction): string {
   const event = sequence?.eventProgress;
   if (!event) return "";
   const fn = "F" + event.function;
@@ -138,6 +139,7 @@ function eventDetail(sequence: SequentialMovementStatePayload | null, t: TFuncti
       : label + " · " + t("ui.evt_" + event.kind),
     sequence?.stationRouteId && event.trigger === "beforeDeparture" ? t("ui.stationSecured")
       : sequence?.stationRouteId && event.trigger === "departing" ? t("ui.stationDeparting")
+      : !sequence?.stationRouteId && event.trigger === "passing" ? t("ui.seqEventPass")
       : t("ui.evt_" + event.trigger),
   ].filter(Boolean).join(" · ");
 }
@@ -162,6 +164,7 @@ export function taskWaitReason(
   }
   const scheduled = sequence?.status === "waiting";
   const info = (scheduled ? sequence.info : movement?.info ?? sequence?.info)?.trim() ?? "";
+  if (info.startsWith("block_closed:")) return formatTaskMessage(info, t);
   // The card also shows the next expected sensor while the train is moving.
   if (!scheduled && scope === "traffic" && movement?.moving) return "";
   if (sequence?.stationRouteId && !movement?.moving) {
@@ -185,6 +188,7 @@ function stationPhase(info: string, t: TFunction): string {
 }
 
 function formatTaskMessage(text: string, t: TFunction): string {
+  if (text.startsWith("block_closed:")) return t("ui.closureWait", { block: text.slice("block_closed:".length) });
   const phase = stationPhase(text, t);
   if (phase) return phase;
   const section = /^Waiting at (.+) for a clear route to the next stop$/.exec(text);

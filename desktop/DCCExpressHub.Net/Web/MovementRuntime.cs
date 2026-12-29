@@ -274,6 +274,7 @@ public sealed partial class MovementRuntime
         // at an already reached block, before claiming the next Dispatcher leg.
         public required MovementPageModel Page { get; set; }
         public required MovementPlanModel Plan { get; set; }
+        public string? ClosedSection;
         public StationAlternative[] StationAlternatives { get; init; } = [];
         public required int LocoAddress { get; init; }
         public required bool Forward { get; init; }
@@ -1494,16 +1495,10 @@ public sealed partial class MovementRuntime
 
         // Timestamp command completion before broadcasting to UI subscribers.
         var completed = System.Diagnostics.Stopwatch.GetTimestamp();
-        var updated =
-            live with
-            {
-                Speed = speed,
-                Forward = execution.Forward
-            };
-
-        _hubState.Locos[
-            execution.LocoAddress] =
-            updated;
+        // Preserve function reports received while the speed command was in flight.
+        var updated = _hubState.Locos.AddOrUpdate(execution.LocoAddress,
+            live with { Speed = speed, Forward = execution.Forward },
+            (_, latest) => latest with { Speed = speed, Forward = execution.Forward });
 
         LocoChanged?.Invoke(
             updated);
@@ -2666,7 +2661,7 @@ public sealed partial class MovementRuntime
          * Simple baseline rule: the target may be used only when it has no
          * real locomotive and no target marker from anybody else.
          */
-        return block is not null &&
+        return block is not null && !_layout.IsBlockClosed(block.Id) &&
                block.LocoAddress == 0 &&
                string.IsNullOrEmpty(
                    block.LocoId);
@@ -2705,6 +2700,7 @@ public sealed partial class MovementRuntime
         if (target is null)
             return "destination block " + leg.To.Name + " is missing";
 
+        if (_layout.IsBlockClosed(target.Id)) return "block_closed:" + leg.To.Name;
         if (target.LocoAddress > 0)
             return "destination " + leg.To.Name +
                    " is still assigned to loco #" + target.LocoAddress;
@@ -2787,6 +2783,7 @@ public sealed partial class MovementRuntime
                 Enumerable.Range(0, firstLeg).All(index =>
                     SameCompletedLeg(current.Legs[index], option.Plan.Legs[index]))).ToArray();
         var deferred = QueueStationDeparture(execution.LocoAddress, alternatives, firstLeg, onlyIfQueued: !afterStop);
+        execution.ClosedSection = CommonClosure(alternatives, firstLeg);
         var ranked = alternatives.Where(option => !deferred.Contains(option.Page) &&
                 AutoSectionBlocker(option.Page, option.Plan, firstLeg) == null)
             .OrderBy(option => RouteCost(option.Plan, firstLeg));
@@ -2838,7 +2835,7 @@ public sealed partial class MovementRuntime
         execution.TargetBlockId = null;
     }
 
-    async Task<MovementPlanLegModel> WaitPreDepartureAvailability(
+    async Task<MovementPlanLegModel?> WaitPreDepartureAvailability(
         Execution execution,
         MovementPlanLegModel leg)
     {
@@ -2881,6 +2878,9 @@ public sealed partial class MovementRuntime
             execution.Moving = false;
             await ApplySpeed(execution, force: false);
 
+            if (execution.FinishAtNextBlock && blocker.StartsWith("block_closed:", StringComparison.Ordinal))
+                return null;
+
             // Replanning is allowed ONLY at a confirmed stopped block,
             // before the next leg's Dispatcher lease is acquired. The
             // Dispatcher performs full live checks again after the switch.
@@ -2905,7 +2905,8 @@ public sealed partial class MovementRuntime
 
             Patch(
                 execution,
-                info: "Waiting for next leg " +
+                info: blocker.StartsWith("block_closed:", StringComparison.Ordinal) ? blocker :
+                      "Waiting for next leg " +
                       leg.From.Name + " -> " + leg.To.Name +
                       ": " + blocker +
                       (execution.StationAlternatives.Length > 1
@@ -2925,6 +2926,7 @@ public sealed partial class MovementRuntime
     static bool RetryableDispatcherFailure(
         DispatcherAcquireResult result)
     {
+        if (result.Error?.StartsWith("block_closed:", StringComparison.Ordinal) == true) return true;
         if (result.BlockingSensor.HasValue ||
             result.BlockingBlock.HasValue &&
             string.Equals(
@@ -2997,8 +2999,9 @@ public sealed partial class MovementRuntime
                 var section = StationResources(new(execution.Page, execution.Plan), leg.Index).ToHashSet();
                 if (!_dispatcher.TryClaimStationSection(execution.StationOwner, execution.LocoAddress, section))
                 {
-                    if (execution.State.Info != "Waiting for route authority")
-                        Patch(execution, info: "Waiting for route authority", setInfo: true);
+                    var wait = CommonClosure([new(execution.Page, execution.Plan)], leg.Index) ?? "Waiting for route authority";
+                    if (execution.State.Info != wait)
+                        Patch(execution, info: wait, setInfo: true);
                     await Task.Delay(150, execution.Cancellation.Token);
                     continue;
                 }
@@ -3068,7 +3071,7 @@ public sealed partial class MovementRuntime
 
             Patch(
                 execution,
-                info:
+                info: result.Error?.StartsWith("block_closed:", StringComparison.Ordinal) == true ? result.Error :
                     result.BlockingSensor.HasValue
                         ? "Waiting for safety sensor #" + result.BlockingSensor.Value
                         : result.BlockingBlock.HasValue
@@ -3179,9 +3182,9 @@ public sealed partial class MovementRuntime
          */
         if (preparedLease is null)
         {
-            leg = await WaitPreDepartureAvailability(
-                execution,
-                leg);
+            var available = await WaitPreDepartureAvailability(execution, leg);
+            if (available == null) return;
+            leg = available;
         }
 
         EmitTrainEvent(
@@ -3333,7 +3336,8 @@ public sealed partial class MovementRuntime
                 execution,
                 leg);
 
-            var leavingStop = execution.Page.StationCertain != null &&
+            var station = execution.Page.StationCertain != null;
+            var leavingStop = (station || execution.Page.EventActions.Length > 0) &&
                 (leg.Index == 0 || execution.Page.StationViaWaits?.ContainsKey(leg.Index - 1) == true);
             var origin = leg.Index == 0 ? execution.Page.EventFrom :
                 execution.Page.EventVias.GetValueOrDefault(leg.Index - 1, "");
@@ -3353,9 +3357,11 @@ public sealed partial class MovementRuntime
                         // A lock does not prove that the reported position stayed
                         // unchanged throughout an announcement or engine run-up.
                         var aligned = lease.TurnoutStates.All(t =>
-                            _layout.TryGetTurnoutClosed(t.Address, out var closed) && closed == t.Closed);
+                            _layout.TryGetConfirmedTurnoutClosed(t.Address, out var closed) && closed == t.Closed);
+                        // A sequence holds the current leg. Station shuttles also need
+                        // the entire section up to the next scheduled stop to be clear.
                         if (aligned && !IsHeld(execution) &&
-                            AutoSectionBlocker(execution.Page, execution.Plan, leg.Index, held: lease) == null)
+                            (!station || AutoSectionBlocker(execution.Page, execution.Plan, leg.Index, held: lease) == null))
                             return !execution.FinishAtNextBlock;
                         var reason = aligned ? "Waiting for clear station section" : "Waiting for station turnout alignment";
                         if (execution.State.Info != reason)
@@ -3368,6 +3374,7 @@ public sealed partial class MovementRuntime
                 if (!await Ready()) return;
                 foreach (var trigger in new[] { "beforeDeparture", "departing" })
                 {
+                    if (!station && !execution.Page.EventActions.Any(a => a.Event == trigger)) continue;
                     Patch(execution, info: trigger == "beforeDeparture" ? "Station route secured" : "Station departing", setInfo: true);
                     await PlayEvents(execution.Page.EventActions, execution.LocoAddress, trigger,
                         origin, leg.Index == 0, execution.Cancellation.Token, execution.Page.EventMonitor);
@@ -4063,10 +4070,11 @@ public sealed partial class MovementRuntime
                 UseStationRoute(execution, next, firstLeg);
                 return;
             }
-            if (!execution.State.StationSectionBlocked)
+            var wait = execution.ClosedSection ?? StationSectionWait(stop.BlockId);
+            if (!execution.State.StationSectionBlocked || execution.State.Info != wait)
                 Publish(execution, execution.State with {
                     StationViaSeconds = null, StationSectionBlocked = true, StationSectionTarget = null,
-                    Info = StationSectionWait(stop.BlockId)
+                    Info = wait
                 });
             await Task.Delay(200, token);
         }
@@ -4486,6 +4494,7 @@ public sealed partial class MovementRuntime
                 MovementPlanModel plan;
                 try { plan = _planBuilder.Build(page, root); }
                 catch (InvalidOperationException ex) { return $"{page.Name}: {ex.Message}"; }
+                if (page.StationCertain == null && ClosedBlock(plan) is string closure) return closure;
                 if (planner is null) continue;
                 if (plan.Direction is not ("forward" or "reverse")) return "precision_direction_missing";
                 var forward = (plan.Direction == "forward") ^ reversed;
@@ -4538,10 +4547,32 @@ public sealed partial class MovementRuntime
         (plan.Legs.Length - firstLeg) * 100 + plan.Legs.Skip(firstLeg).Sum(leg => leg.TurnoutStates.Length);
 
     // Keep the entire plan for topology, precision and orientation checks.
-    // Only live occupancy and reservations beyond a scheduled stop can wait.
+    string? ClosedBlock(MovementPlanModel plan, int first = 0, int? last = null)
+    {
+        for (var i = first; i <= (last ?? plan.Blocks.Length - 1); i++)
+            if (plan.Blocks[i].BlockId is int id && _layout.IsBlockClosed(id))
+                return "block_closed:" + plan.Blocks[i].Name;
+        return null;
+    }
+
+    internal string? CommonClosure(IEnumerable<StationAlternative> options, int first)
+    {
+        string? closure = null;
+        foreach (var route in options)
+        {
+            var end = route.Page.StationViaWaits == null ? route.Plan.Legs.Length - 1 : route.Page.SectionEnd(first);
+            var reason = ClosedBlock(route.Plan, first, end + 1);
+            if (reason == null) return null;
+            closure ??= reason;
+        }
+        return closure;
+    }
+
+    // Check occupancy, reservations and closures only up to the next scheduled stop.
     string? AutoSectionBlocker(MovementPageModel page, MovementPlanModel plan, int firstLeg, bool preflight = false, DispatcherLegLeaseInfo? held = null)
     {
         var end = page.StationViaWaits == null ? plan.Legs.Length - 1 : page.SectionEnd(firstLeg);
+        if (ClosedBlock(plan, firstLeg, end + 1) is string closure) return closure;
         var leases = _dispatcher.Snapshot();
         if (page.StationCertain != null && _dispatcher.StationSectionBusy(page.ExpectedLocoAddress ?? 0,
             StationResources(new(page, plan), firstLeg).ToHashSet())) return "route_resource_reserved";
@@ -4611,6 +4642,7 @@ public sealed partial class MovementRuntime
         try
         {
             plan = _planBuilder.Build(page);
+            if (page.StationCertain == null && ClosedBlock(plan) is string closure) return (false, closure);
         }
         catch (Exception ex)
         {

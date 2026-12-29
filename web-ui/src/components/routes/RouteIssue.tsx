@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo } from "react";
+import { closureSnapshot, subscribeClosures } from "@/services/blockClosures";
+import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import type { LayoutView } from "@/models/editor/core/LayoutView";
@@ -10,10 +11,11 @@ import { turnoutAddressWarnings, type TurnoutAddressWarning } from "@/services/l
 // LayoutView is edited in place. Recheck on edits and saves, not on every clock tick.
 export const RouteRevision = createContext(0);
 
-export function useRouteStartCheck(layout: LayoutView) {
+export function useRouteStartCheck(layout: LayoutView, forStation = false) {
+  const closures = useSyncExternalStore(subscribeClosures, closureSnapshot);
   const revision = useContext(RouteRevision);
   const { i18n } = useTranslation();
-  return useMemo(() => routeStartCheck(layout), [layout, revision, i18n.language]);
+  return useMemo(() => routeStartCheck(layout, forStation), [layout, revision, i18n.language, closures, forStation]);
 }
 
 export function useTurnoutWarnings(layout: LayoutView) {

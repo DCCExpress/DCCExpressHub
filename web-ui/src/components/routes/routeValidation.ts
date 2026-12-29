@@ -1,3 +1,4 @@
+import { getBlockClosure } from "@/services/blockClosures";
 import type { MovementDocument, MovementRouteRef, SequentialMovementDefinition as Sequence } from "@/domain/movement";
 import type { TimetableActionDefinition as Action, TimetableEntryDefinition as Entry } from "@/services/automationApi";
 import type { PersistedRouteTableEntry as Route } from "@/services/clientRouteGraphCache";
@@ -22,12 +23,14 @@ const path = (ref: MovementRouteRef) => [ref.fromBlockId, ...ref.viaBlockIds, re
 
 // Keep wiring checks separate from structural validation. An unfinished plan
 // can be saved, but may not run. Only inspect the selected physical path.
-export function routeStartCheck(layout: LayoutView) {
+export function routeStartCheck(layout: LayoutView, forStation = false) {
   const blocks = new Map(blockSensorWarnings(layout.getAllElements()).map(w => [w.element.id, w.message]));
   const turnouts = turnoutAddressWarnings(layout.track.elements);
-  return (route: Route | Pick<MovementRouteCandidate, "turnoutIds" | "blockPath">) => {
+  return (route: Route | Pick<MovementRouteCandidate, "turnoutIds" | "blockPath">, allowWaiting = forStation) => {
     const errors = new Set<string>();
     for (const block of route.blockPath) {
+      const closed = !allowWaiting && getBlockClosure(block.id);
+      if (closed) errors.add(mt("closureBlocked", { block: closed.name }) + (closed.reason ? " · " + closed.reason : ""));
       const error = blocks.get(block.id);
       if (error) errors.add(error);
     }
@@ -47,7 +50,7 @@ type StartCheck = ReturnType<typeof routeStartCheck>;
 export function stationRouteIssue(layout: LayoutView, route: StationRouteDefinition, table: Route[], check: StartCheck) {
   let blocked: string | undefined;
   const available = previewStationRoute(layout, route, 1, table, candidate => {
-    const issue = check(candidate);
+    const issue = check(candidate, true);
     blocked ??= issue;
     return issue;
   });
@@ -145,7 +148,8 @@ export function savedRouteErrors(layout: LayoutView, movement: MovementDocument,
   const failures: string[] = [];
   const table = currentRouteTable(layout);
   const name = routeBlockNames(layout);
-  const check = routeStartCheck(layout);
+  // Temporary closures are not defects in a saved layout.
+  const check = routeStartCheck(layout, true);
   if (buttons.length) {
     const graph = getFreshClientRouteGraphResult(layout)?.graph;
     for (const button of buttons) {

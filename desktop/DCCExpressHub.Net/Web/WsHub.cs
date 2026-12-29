@@ -171,9 +171,11 @@ public sealed class WsHub
             lock (_audioAckGate)
                 return _audioSubscriberConnectionId is Guid id && Clients.ContainsKey(id);
         };
-        Movement.MovementEventWarning += (address, message, detail) =>
+        Movement.MovementEventWarning += warning =>
             QueueStateBroadcast("hubNotification", new {
-                title = $"#{address} · {detail}", message, level = "warning", movementEvent = true
+                locoAddress = warning.Address, locoName = warning.LocoName, movementName = warning.MovementName,
+                skippedBindings = warning.Steps, detail = warning.Detail,
+                title = $"#{warning.Address} · {warning.Detail}", message = warning.Code, level = "warning", movementEvent = true
             }, resyncOnDrop: false);
         Movement.AudioRequested += request => _ = HandleMovementAudioRequest(request);
         Movement.LocoChanged +=
@@ -352,6 +354,15 @@ public sealed class WsHub
             if (!connected)
             {
                 ClearRailComPresence();
+                foreach (var (address, state) in HubState.Locos)
+                {
+                    if (state.SpeedSteps.HasValue || cc.Type == "loconet")
+                        HubState.Locos.TryUpdate(address, state with
+                        {
+                            SpeedSteps = null,
+                            KnownFunctionsMask = cc.Type == "loconet" ? 0u : state.KnownFunctionsMask
+                        }, state);
+                }
                 LocoCounters.SetTrackPower(false);
 
                 TrainDriver.StopAllMovements(false);
@@ -628,6 +639,7 @@ public sealed class WsHub
                                 ? "forward"
                                 : "reverse",
                         orientationReversed = HubState.IsLocoOrientationReversed(loco.Address),
+                        speedSteps = loco.SpeedSteps,
                         functionsMask =
                             loco.FunctionsMask
                     }
@@ -1281,6 +1293,7 @@ public sealed class WsHub
                                     speed = cached.Speed,
                                     direction = cached.Forward ? "forward" : "reverse",
                                     orientationReversed = HubState.IsLocoOrientationReversed(cached.Address),
+                                    speedSteps = cached.SpeedSteps,
                                     functionsMask = cached.FunctionsMask
                                 }
                             });
@@ -1480,6 +1493,18 @@ public sealed class WsHub
                     {
                         var a = (ushort)I(data, "address");
                         LayoutRuntime.SetSensor(a, B(data, "on"));
+                        break;
+                    }
+                case "setBlockClosure":
+                    {
+                        var id = I(data, "blockId");
+                        var closed = B(data, "closed");
+                        var error = id is > 0 and <= ushort.MaxValue &&
+                            data.TryGetProperty("closed", out var value) &&
+                            value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                            ? Dispatcher.SetBlockClosure((ushort)id, closed, S(data, "reason"))
+                            : "invalid";
+                        await Send(ws, "blockClosureResult", new { blockId = id, closed, error });
                         break;
                     }
                 case "setBlock":
@@ -4053,6 +4078,7 @@ public sealed class WsHub
             speed = l.Speed,
             direction = l.Forward ? "forward" : "reverse",
                     orientationReversed = HubState.IsLocoOrientationReversed(l.Address),
+            speedSteps = l.SpeedSteps,
             functionsMask = l.FunctionsMask
         }
     });
@@ -4087,6 +4113,7 @@ public sealed class WsHub
                     speed = l.Speed,
                     direction = l.Forward ? "forward" : "reverse",
                     orientationReversed = HubState.IsLocoOrientationReversed(l.Address),
+                    speedSteps = l.SpeedSteps,
                     functionsMask = l.FunctionsMask
                 }
             });

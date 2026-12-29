@@ -479,18 +479,17 @@ public sealed partial class WatsonWebServerService
                 StringComparison.OrdinalIgnoreCase)
         )
         {
-            // Built-in UI illustrations live in wwwroot/images, while
-            // uploaded locomotive images live in data/images.
-            // Prefer the bundled static asset when it exists.
+            // Legacy rosters and backups refer to uploads by their original
+            // names, which can also exist in the bundled demo fleet.
             var imagePath = requestPath["/images/".Length..];
-            var bundled = ResolveUnderRoot(
-                Path.Combine(_paths.WebRootPath, "images"),
+            var uploaded = ResolveUnderRoot(
+                Path.Combine(_paths.DataRootPath, "images"),
                 imagePath);
-            if (bundled is not null && File.Exists(bundled))
-                return bundled;
+            if (uploaded is not null && File.Exists(uploaded))
+                return uploaded;
 
             return ResolveUnderRoot(
-                Path.Combine(_paths.DataRootPath, "images"),
+                Path.Combine(_paths.WebRootPath, "images"),
                 imagePath);
         }
 

@@ -21,7 +21,7 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
-import { stationShuttleError } from "@/services/stationShuttleError";
+import { movementWarningText } from "@/services/stationShuttleError";
 import { showNotification } from "@mantine/notifications";
 import { backupAccept } from "./domain/backupFile";
 import {
@@ -56,7 +56,7 @@ import { useTranslation } from "react-i18next";
 
 import type { Loco } from "@domain/types";
 
-import { getLocos } from "@/api/domainApi";
+import { getFunctionBindings, getLocos } from "@/api/domainApi";
 import LocoDialog from "@/components/LocoDialog";
 import DebugDialog from "@/components/debug/DebugDialog";
 import CommandCenterSettingsDialog from "@/components/CommandCenterSettingsDialog";
@@ -1078,11 +1078,17 @@ export default function App({ piShutdown = false }: { piShutdown?: boolean }) {
   );
 
   useEffect(() => {
-    return wsClient.on("hubNotification", ({ title, message: raw, level, movementEvent }) => {
-      const message = movementEvent ? stationShuttleError(raw) : raw;
+    return wsClient.on("hubNotification", async data => {
+      const { level } = data;
+      const bindings = data.skippedBindings?.length
+        ? await getFunctionBindings(AbortSignal.timeout(1500)).catch(() => [])
+        : [];
+      const { title, message } = data.movementEvent ? movementWarningText(data, bindings) : data;
       const color = level === "error" ? "red" : level === "warning" ? "yellow" : "teal";
       notificationLogStore.add({ level, title, message });
-      showNotification({ title, message, color, autoClose: level === "error" ? false : 6000 });
+      showNotification({ title, message: data.movementEvent
+        ? <span style={{ whiteSpace: "pre-line" }}>{message}</span> : message,
+        color, autoClose: level === "error" ? false : 6000 });
     });
   }, []);
 

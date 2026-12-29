@@ -29,6 +29,9 @@ test("detection advances within a pass-through leg but cannot skip a stop or a w
   assert.equal(progress(1, 3, "running", plan), 2);
   assert.equal(progress(1, 4, "running", plan), 0);
   assert.equal(progress(6, 5, "waiting"), 5);
+  const block = Object.assign(new BlockElement(1, 1), { id: 2, locoAddress: 3 });
+  assert.equal(currentSequenceStepIndex(plan, { stepIndex: 1, status: "waiting", locoAddress: 3,
+    info: "block_closed:C" }, { blocks: { elements: [block] } }), 1);
 });
 
 test("use confirmed progress without detection and clear the highlight when inactive", () => {
@@ -55,5 +58,6 @@ test("TaskMan uses the scheduled stop instead of stale running data during waits
   const wait = info => currentSequenceLeg(sequence, { stepIndex: 3, status: "waiting", info }, live, layout);
   assert.deepEqual(wait("Stopped at block #3 · waiting 6 s"), { current: 3, target: undefined, seconds: "6" });
   assert.deepEqual(wait("Restart at block #1 · waiting 12 s"), { current: 1, target: undefined, seconds: "12" });
+  assert.deepEqual(wait("block_closed:C"), { current: 2, target: undefined, seconds: undefined });
   assert.deepEqual(wait("Waiting before departure · 8 s"), { current: 3, target: undefined, seconds: "8" });
 });

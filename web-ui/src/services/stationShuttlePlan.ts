@@ -1,3 +1,4 @@
+import { getBlockClosure } from "./blockClosures";
 import { advanceRouteDirection, type Edge, type RouteDirectionState } from "@domain/railway/graph";
 import { stationWaypoints, type StationRouteDefinition } from "@/domain/layout/stationRoutes";
 import type { MovementRouteCandidate } from "@/services/movementRouteCatalog";
@@ -133,7 +134,7 @@ export function stationBlockState(
   if (!reserved || !block?.sensorAddress) return "unknown";
   const occupied = reed ? block.locoAddress > 0 : sensors.get(block.sensorAddress);
   if (occupied === undefined) return "unknown";
-  return occupied || reserved.has(block.id) || tracked.some(t => t.currentBlockId === block.id)
+  return occupied || getBlockClosure(block.id) || reserved.has(block.id) || tracked.some(t => t.currentBlockId === block.id)
     ? "busy" : "free";
 }
 

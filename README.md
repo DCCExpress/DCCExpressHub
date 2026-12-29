@@ -66,15 +66,16 @@ If a train stops between blocks, check the whole train’s position, the block a
 
 ## Features
 
-- **Locomotive control** — speed, direction, and functions.
+- **Locomotive control** — speed, direction, and functions. Use **General → Notes** in the locomotive editor to save function lists, decoder details or maintenance records with each locomotive. Select the expand icon beside **Notes** for a larger editor, then choose **Done** and **Save**.
 - **Turnouts and signals** — operate accessories from the control panel or track layout.
 - **[Visual layout editor](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#elements)** — draw the track plan, set turnouts with a Route button or start selected Station-to-Station and Sequential movements with an Automation button.
-- **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts.
+- **Occupancy and train tracking** — track manually driven and automated trains with continuous occupancy sensors or Reed / Point contacts. If Drive to Block reports an unconfirmed position, [check the block assignments before resetting tracking](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#traffic-step-43).
+- **[Track closures](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#traffic-step-38)** — close a free block to automatic and semi-automatic movements. A running sequence can wait and resume automatically when the track reopens. When driving manually, you must stop the train yourself.
 - **City Economy** — share warehouse stock across devices, split freight between destinations and compare player earnings.
 - **[Shunting puzzle](#playing-the-shunting-puzzle)** — rearrange real wagons to match a target order and track your time, pulls and coupling operations.
 - **Routes and automatic movements** — automate movements with occupancy or reed contacts, without writing scripts. Type in either From or To to see matching routes immediately. Use both fields to narrow the list. Sequential movements reuse the previous destination as the next start block.
 - **Timetables** — schedule automatic operations.
-- **Flows and scripts** — set up event-driven automation; generate a starter script from a saved route graph.
+- **Flows and scripts** — set up event-driven automation or generate a starter script from a saved route graph. In Flow Editor, the **States** filters pass a message only when the current Hub state matches your selection. Use **Signal state** to check an aspect or **Locomotive state** to check motion, decoder direction or a function by number or binding.
 - **Sound** — use audio announcements and other event-driven actions.
 - **Decoder programming** — read and write supported CVs.
 - **External devices** — DCCExpress S88 Adapter and ROCO Z21 WLANMAUS newGen handheld integration.
@@ -99,6 +100,8 @@ Plan a sequence [on the track diagram](https://dccexpress.github.io/DCCExpressHu
 **Prevent a deadlock.** If C2 is unavailable and the first train holds B1 waiting for C1 and the second holds C1 waiting for B1, neither can leave. For opposing trains, [use separate tasks and passing tracks](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-15). Clone the task, assign another locomotive and specify B1 for one train and B2 for the other. Alternatively, [assign tracks by direction](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#station-to-station-step-18). Turn off mirroring and use B1 from Central to Riverside and B2 from Riverside to Central in both tasks. Schedule a stop on each track so the trains can meet even when each occupies the other’s destination. Check that both trains fit clear of shared turnouts and can exit in both directions. Stagger departures over shared single-track sections. The Hub cannot clear a deadlock automatically.
 
 **Shuttle** lets a sequential movement retrace its route. Choose the outward journey between two different blocks, then enable **Shuttle**. For `A → B → C`, the train stops at C and returns via B to A. Intermediate stops and pass-through points apply in both directions. Enable **Repeat sequence** to keep running round trips. The departure wait at A applies once before each trip.
+
+**[Sequential events and actions](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#sequential-step-37).** Open the saved sequence in the list editor and choose **Events & actions**. Target a numbered visit to play an announcement, switch a bound function or add a delay. For example, on a shuttle through B1, select the return visit under **Passing** to sound the horn only on the way back. Movement started and Movement finished apply once to the whole run. Check active functions after Stop or Abort.
 
 The editor and Hub check the saved route graph for a unique return path over the same track and turnouts. If you start from an intermediate block, choose the occurrence that leads to the desired next block.
 
@@ -316,7 +319,9 @@ The white z21 supports R-BUS; hardware variants and their available feedback int
 
 Connect to the **YaMoRC YD7010 LocoNet LBServer** over TCP (typically port **1234**, depending on configuration), or select **LocoNet Serial** with the relevant COM port and baud rate (for example, **COM16 @ 115200 baud** in the current test setup). Both transports carry LocoNet messages using separate transport drivers, not the Z21 UDP protocol. Opening the COM port alone does not confirm the interface's protocol compatibility.
 
-The HUB supports locomotive control and functions, turnouts, basic accessories, extended signal aspects, LocoNet sensor feedback, and native LocoNet CV programming. The Programming page includes the **Decoder Profile** reader. Service-mode programming requires the decoder to be connected to the command station's **isolated programming-track output**. Reading many CVs can take several minutes.
+The Hub controls **F0–F28** over LocoNet TCP and serial. F9–F28 require a command station that accepts immediate DCC packets (`OPC_IMM_PACKET`). Hardware verification on the YD7010 is pending. The Hub sends each group together (F9–F12, F13–F20, F21–F28). After connecting, the first command in a group can turn off functions the Hub has not yet observed. Flow treats unreported functions as unknown until the Hub sends or receives their state. The displayed state does not confirm that the decoder acted on the command.
+
+The Hub also supports turnouts, basic accessories, extended signal aspects, LocoNet sensor feedback and native LocoNet CV programming. The Programming page includes the **Decoder Profile** reader. Service-mode programming requires the decoder to be connected to the command station's **isolated programming-track output**. Reading many CVs can take several minutes.
 
 **LocoNet PROG reads** retry the same CV once by default if the station reports a missing read acknowledgement (ACK) or no decoder. The retry waits 1.2 seconds and shares the original 18-second response budget. The configuration key `LocoNet:ServiceReadAttempts` sets the total attempts per CV from 1 to 3. A timeout, abort or rejected command ends that request. Writes are never repeated automatically. If errors persist, check wheel-to-rail contact and the PROG wiring, then try the affected CV individually.
 
@@ -394,7 +399,28 @@ The Manager shows the server's IP address. When the Hub is running with network 
 
 The **Linux system** card controls the entire host. Stop the Hub first, then confirm **Restart Linux** or **Shut down Linux**. The installer grants the installing account passwordless sudo for these two specific systemctl commands. Keep the Manager access key private.
 
+With **Hub Alpha 16 and Manager 1.0.6**, a Raspberry Pi can also show **Shut down Pi** on the Hub home page. Save your changes and stop all trains first. **Power OFF + shut down** requests track power off before shutdown. **Shut down Pi only** leaves track power unchanged. Keep access to the Hub on a trusted network.
+
+For a manually extracted **Alpha 16** package, run `bash start-hub.sh --config` as your regular user. Follow the prompts and choose manual startup (`bash start-hub.sh`) or the user service (`hub status`, `hub start`, `hub stop`, `hub restart`, `hub config`). The Alpha 15 example below uses the older menu.
+
 Choose the command station settings, install and press **Start**. Stop trains and turn off track power before restarting or stopping the Hub. Stop the Hub before changing versions. Back up your workspace first. Restoring a previous installation switches the program and configuration back, leaving shared workspace data unchanged.
+
+#### USB serial access on Linux
+
+For **DCC-EX Serial** or **LocoNet Serial**, the Linux account running the Hub needs read and write access to the serial device. TCP connections skip this step. Sign in as the Hub service account on the Linux host and use the actual device from **Hub settings → Serial device**. See [section 22.5](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi-step-5) for an example.
+
+```bash
+ls -lL /dev/ttyACM0
+id -nG
+```
+
+On Debian and Raspberry Pi OS, the device group is usually `dialout`. If the listing shows that group and it is missing from your account, run the following command. An administrator can replace `"$(id -un)"` with the Hub account name when running it from a different account.
+
+```bash
+sudo usermod -aG dialout "$(id -un)"
+```
+
+For a manual launch, log out completely and sign back in. Manager user services can survive logout. After saving your work, stopping trains, switching off track power and stopping the Hub, reboot the Linux host to refresh service permissions. Verify group membership with `id -nG` and check the connection in the Hub.
 
 #### Manual Raspberry Pi installation (64-bit)
 
@@ -524,14 +550,6 @@ node --version
 npm --version
 git --version
 ```
-
-For DCC-EX USB/serial connections on Debian-based systems, you may need to grant serial-port access:
-
-```bash
-sudo usermod -aG dialout $USER
-```
-
-Log out and back in for the group change to take effect.
 
 ## Notes
 

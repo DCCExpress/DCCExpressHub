@@ -28,7 +28,7 @@ internal static class StationShuttleTests
         foreach (var mode in new[] { "guardThrough", "guardVia", "fifo", "viaQueue", "independent", "cancelFirst" })
             await Scenario(mode);
         Console.WriteLine("Station departures: oldest ready first, repeat, VIA, separate routes and cancellation PASS");
-        foreach (var mode in new[] { "sectionWait", "sectionFinish", "sectionStop", "viaRandom", "viaAuto", "viaBusy", "viaDivert", "randomPlatforms", "autoPlatforms", "randomBlocked", "dwell", "dwellPass", "dwellStop", "dwellFinish", "dwellInvalid", "via", "reverseVia", "legacy", "once", "repeat", "last", "finish", "stop", "abort", "lost", "home", "movingLast", "movingStop" })
+        foreach (var mode in new[] { "sectionWait", "sectionFinish", "sectionStop", "viaRandom", "viaAuto", "viaBusy", "viaClosed", "viaDivert", "randomPlatforms", "autoPlatforms", "randomBlocked", "dwell", "dwellPass", "dwellStop", "dwellFinish", "dwellInvalid", "via", "reverseVia", "legacy", "once", "repeat", "last", "finish", "stop", "abort", "lost", "home", "movingLast", "movingStop" })
             await Scenario(mode);
         Console.WriteLine("Station shuttles: alternative platforms, occupancy, repeat, flags, stop, abort and tracking PASS");
     }
@@ -42,7 +42,7 @@ internal static class StationShuttleTests
         var dwell = mode.StartsWith("dwell", StringComparison.Ordinal);
         var platforms = mode is "randomPlatforms" or "autoPlatforms";
         var sections = mode.StartsWith("section", StringComparison.Ordinal);
-        var viaTracks = sections || mode is "viaRandom" or "viaAuto" or "viaBusy" or "viaDivert";
+        var viaTracks = sections || mode is "viaRandom" or "viaAuto" or "viaBusy" or "viaClosed" or "viaDivert";
         var repeat = !viaTracks && !dwell && !legacy && !platforms && mode is not ("once" or "randomBlocked");
         string[] names = viaTracks ? ["A1", "C1", "B1", "C2", "D1", "D2", "F1", "X1"] : ["A1", "A2", "B1", "B2"];
         if (guard || mode == "viaQueue") names[3] = "C1";
@@ -202,6 +202,18 @@ internal static class StationShuttleTests
         var events = new TrainEventRuntime(env, NullLogger<TrainEventRuntime>.Instance);
         var movement = new MovementRuntime(layout, dispatcher, switches, new(env), events, cc, state,
             env, new(), new(), NullLogger<MovementRuntime>.Instance);
+        // The layout already exposes ON to the movement loop while a preceding
+        // subscriber is still processing the detector notification.
+        var delayedVia = false;
+        if (mode == "viaBusy")
+            layout.Changed += (type, data) => {
+                if (type != "sensorChanged" || delayedVia) return;
+                var sensor = JsonSerializer.SerializeToElement(data);
+                if (sensor.GetProperty("address").GetInt32() != 17 || !sensor.GetProperty("on").GetBoolean()) return;
+                delayedVia = true;
+                Check(SpinWait.SpinUntil(() => movement.Snapshot().Any(s => s.CurrentBlockId == 7 && !s.Moving),
+                    3000), "F1 stop during delayed ON notification");
+            };
         var tracking = new TrainTrackingRuntime(env, layout, state, cc, movement, NullLogger<TrainTrackingRuntime>.Instance);
         tracking.SetEnabled(true);
         var draw = new PlatformDraw();
@@ -210,7 +222,13 @@ internal static class StationShuttleTests
         var audio = new ConcurrentQueue<MovementAudioRequest>();
         if (mode != "last") movement.AudioRequested += audio.Enqueue;
         var eventWarnings = new ConcurrentQueue<(int, string, string)>();
-        movement.MovementEventWarning += (address, reason, file) => eventWarnings.Enqueue((address, reason, file));
+        var skippedSteps = new ConcurrentQueue<SkippedBindingStep>();
+        movement.MovementEventWarning += warning => {
+            if (warning.Steps != null)
+                Check(warning is { Address: 7, LocoName: "M62", MovementName: "Express" }, "station warning identity");
+            eventWarnings.Enqueue((warning.Address, warning.Code, warning.Detail));
+            foreach (var step in warning.Steps ?? []) skippedSteps.Enqueue(step);
+        };
         if (mode == "last")
         {
             Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "sd", "audio"));
@@ -371,8 +389,28 @@ internal static class StationShuttleTests
         {
             layout.SetSensor(11, true);
             if (mode == "viaBusy") layout.SetBlock(4, "", 8);
+            if (mode == "viaClosed")
+                Check(dispatcher.SetBlockClosure(4, true) == "sensor", "closed track with unknown feedback");
             for (ushort sensor = 12; sensor <= 18; sensor++)
                 layout.SetSensor(sensor, mode == "viaBusy" && sensor == 14);
+            if (mode == "viaClosed")
+            {
+                Check(dispatcher.SetBlockClosure(1, true) == "busy", "occupied source closed");
+                Check(layout.TryReserveTargetBlock(4, RuntimeBlock.TargetLocoPrefix + "7:reservation"), "test reservation");
+                Check(dispatcher.SetBlockClosure(4, true) == "busy", "reserved block closed");
+                layout.RemoveBlock(4);
+                Check(dispatcher.SetBlockClosure(4, true, "repair") == null, "close C2");
+                Check(dispatcher.SetBlockClosure(7, true) == null, "close required F1");
+                Check(dispatcher.SetBlockClosure(2, true) == null, "close remaining C1 beyond stop");
+                Check(!layout.TryReserveTargetBlock(4, RuntimeBlock.TargetLocoPrefix + "7:test"), "reserved closed block");
+                Check(layout.TryGetSensorState(14, out var occupied) && !occupied, "changed real occupancy");
+                var reload = new LayoutRuntime(env, new HubState());
+                var saved = JsonSerializer.SerializeToElement(reload.BlockSnapshot());
+                Check(saved.GetProperty("4").GetProperty("closureReason").GetString() == "repair" &&
+                    saved.GetProperty("7").GetProperty("closureReason").GetString() == "", "lost closures on restart");
+                var denied = await dispatcher.AcquireLegAsync(new DispatcherLegRequest("closed", "test", 7, 1, 7, [], [], []));
+                Check(denied.Error == "block_closed:F1", "dispatcher admitted closed target " + denied.Error);
+            }
             void Occupy(ushort id)
             {
                 layout.SetBlock(id, "", (ushort)(10 + id));
@@ -427,6 +465,13 @@ internal static class StationShuttleTests
             var result = runtime.StartStationShuttle(mode, plan, tracking.IsCertainAt);
             Check(result.Ok, mode + " " + result.Error);
             var visits = new List<int>();
+            if (mode == "viaClosed")
+            {
+                await Task.Delay(250);
+                Check(runtime.Snapshot().Single() is { Status: "waiting", Info: "block_closed:F1" } &&
+                    dispatcher.Snapshot().Length == 0, "missing closure wait");
+                Check(dispatcher.SetBlockClosure(7, false) == null, "reopen F1");
+            }
             if (mode == "sectionWait")
             {
                 await Task.Delay(250);
@@ -446,6 +491,13 @@ internal static class StationShuttleTests
                     Check(state.Locos[7].Speed == 0, "speed while B1 occupied");
                     Volatile.Write(ref waitedForClearance, true);
                     layout.SetSensor(13, false);
+                }
+                if (mode == "viaClosed" && waitsAt.Count == 0 &&
+                    runtime.Snapshot().Single() is { Status: "waiting", CurrentBlockId: 7, Info: "block_closed:C1" or "block_closed:C2" })
+                {
+                    Check(state.Locos[7].Speed == 0 && dispatcher.Snapshot().Length == 0, "leased beyond closed VIA");
+                    waitsAt.Add(7);
+                    Check(dispatcher.SetBlockClosure(2, false) == null, "reopen C1");
                 }
                 if (sections && child != null)
                 {
@@ -503,6 +555,8 @@ internal static class StationShuttleTests
                 await Task.Delay(10);
             }
             var end = runtime.Snapshot().Single();
+            if (mode == "viaClosed") Check(waitsAt.SequenceEqual([7]), "did not wait at F1 for reopening");
+            if (mode == "viaBusy") Check(delayedVia, "missing delayed F1 notification");
             Check(!movement.IsLocoManaged(7) && end.Status == (mode == "sectionStop" ? "stopped" : "completed"),
                 mode + " " + end + " " + string.Join(",", visits) + " waits " + string.Join(",", waitsAt) +
                 " child " + movement.Snapshot().FirstOrDefault(x => x.Status == "running"));
@@ -673,8 +727,8 @@ internal static class StationShuttleTests
         if (mode == "repeat")
         {
             File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"), """
-                [{"id":"seven","address":7,"cruisingSpeed":24,"maxSpeed":30,"functions":[
-                 {"bindingId":33,"number":6},{"bindingId":34,"number":1},{"bindingId":34,"number":2},{"bindingId":35,"number":9}]}]
+                [{"id":"seven","name":"M62","address":7,"cruisingSpeed":24,"maxSpeed":30,"functions":[
+                 {"bindingId":33,"number":28},{"bindingId":34,"number":1},{"bindingId":34,"number":2},{"bindingId":35,"number":29}]}]
                 """);
         }
         var start = runtime.StartStationShuttle("run", plan, tracking.IsCertainAt);
@@ -756,8 +810,11 @@ internal static class StationShuttleTests
             Check(eventWarnings.SequenceEqual([(7, "movement_binding_skipped", "#32"),
                 (7, "movement_binding_ambiguous", "#34"), (7, "movement_binding_unsupported", "#35")]),
                 "one warning per binding issue");
+            Check(skippedSteps.SequenceEqual([new(32, "started", 1), new(32, "departing", 1),
+                new(32, "finished", 1), new(34, "started", 2), new(35, "started", 3)]),
+                "warnings identify the binding and the step in its own event tab");
         }
-        Check(calls.All(f => f.Address == 7 && f.Fn == 6), "wrong binding");
+        Check(calls.All(f => f.Address == 7 && f.Fn == (mode == "repeat" ? 28 : 6)), "wrong binding");
         if (mode == "last")
         {
             Check(audio.IsEmpty && eventWarnings.Count == 3 && eventWarnings.All(w => w == (7, "movement_audio_no_player", "platform.wav")),

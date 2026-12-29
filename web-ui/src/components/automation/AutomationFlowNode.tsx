@@ -1,3 +1,4 @@
+import { turnoutStateLabel } from "./AutomationFlowTurnoutEditor";
 import { paletteItem } from "./AutomationFlowPalette";
 import i18next from "i18next";
 import {
@@ -60,6 +61,11 @@ const NODE_META:
     vpinInput: { icon: "↯", color: "teal", title: "VPIN input" },
     powerInput: { icon: "⏻", color: "green", title: "Track power" },
     condition: { icon: "?", color: "indigo", title: "Condition" },
+    locoState: { icon: "=", color: "cyan", title: "Locomotive state" },
+    signalStateFilter: { icon: "=", color: "cyan", title: "Signal state" },
+    blockState: { icon: "=", color: "cyan", title: "Block state" },
+    sensorState: { icon: "=", color: "cyan", title: "Sensor state" },
+    turnoutState: { icon: "=", color: "cyan", title: "Turnout state" },
     getState: { icon: "≡", color: "blue", title: "Get state" },
     parallel: { icon: "⑂", color: "grape", title: "Parallel" },
     waitForCondition: { icon: "◷", color: "yellow", title: "Wait for condition" },
@@ -266,6 +272,20 @@ function summary(
     case "powerInput": return data.accessoryActive ? "ON" : "OFF";
     case "vpinInput": return `VPIN #${data.accessoryAddress} · ${data.accessoryActive ? "ON" : "OFF"}`;
     case "audioPlaylist": return (data.playlist ?? []).map(i => i.name).join(" → ");
+    case "locoState": {
+      const source = data.locoSource === "fixed"
+        ? data.locoLabel || (data.locoAddress ? "#" + data.locoAddress : i18next.t("ui.flowSelectLocomotive"))
+        : data.locoSource === "event" ? i18next.t("ui.flow_event")
+        : (data.locoSource === "target" ? "→ " : "") + (data.blockName || data.blockLabel || "—");
+      const condition = data.locoCondition;
+      if (condition === "functionOn" || condition === "functionOff") {
+        const fn = data.functionBindingId ? data.functionBindingLabel || "#" + data.functionBindingId
+          : (data.functionNumber ?? -1) >= 0 ? "F" + data.functionNumber : "—";
+        return `${source} · ${fn} = ${condition === "functionOn" ? "ON" : "OFF"}`;
+      }
+      return `${source} = ${condition ? i18next.t("ui.flow_" + condition) : "—"}`;
+    }
+    case "signalStateFilter": return `${data.signalLabel || "—"} = ${data.signalState || "—"}`;
     case "setSignal": return `#${data.accessoryAddress} · ${data.signalState || "—"}`;
     case "parallel": return "A ∥ B";
     case "getLoco": return loco;
@@ -306,6 +326,14 @@ function summary(
         )
       );
 
+    case "blockState": {
+      if (!data.blockElementId) return i18next.t("ui.flowSelectBlock");
+      const expected = data.blockCondition === "loco"
+        ? data.locoAddress ? data.locoLabel || "#" + data.locoAddress : i18next.t("ui.flowSelectLocomotive")
+        : data.blockCondition === "free" ? i18next.t("ui.flow_free")
+        : data.blockCondition === "occupied" ? i18next.t("ui.flowBlockOccupied") : "—";
+      return `${data.blockName || data.blockLabel || "#" + data.blockElementId} = ${expected}`;
+    }
     case "blockInput":
       return (
         `${data.blockLabel || data.blockName || "Select block"} · any change`
@@ -348,6 +376,8 @@ function summary(
         "Block"
       );
 
+    case "sensorState":
+      return `#${data.sensorAddress ?? 1} = ${data.sensorState !== false}`;
     case "waitForSensor":
       return (
         `#${data.sensorAddress ?? 0} = ` +
@@ -369,6 +399,10 @@ function summary(
         )
       );
 
+    case "turnoutState":
+      return data.turnoutElementId && data.turnoutCommands?.length
+        ? `${data.turnoutLabel} = ${turnoutStateLabel(data.turnoutStateKey, data.turnoutStateLabel)}`
+        : i18next.t("ui.flowSelectTurnout");
     case "setTurnout":
       if (
         data.turnoutLabel

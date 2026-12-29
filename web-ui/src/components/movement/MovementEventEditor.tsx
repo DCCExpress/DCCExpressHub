@@ -4,19 +4,21 @@ import { useEffect, useState } from "react";
 import { ActionIcon, Box, Button, Checkbox, Group, NumberInput, Select, Stack, Tabs, Text } from "@mantine/core";
 import { IconClock, IconArrowDown, IconArrowUp, IconVolume, IconPlus, IconTrash } from "@tabler/icons-react";
 import { getFunctionBindings } from "@/api/domainApi";
+import { bindingLabel } from "@/services/stationShuttleError";
 import type { Loco, FunctionBinding } from "@/domain/domainTypes";
 import { moveEventAction, boundFunction, invalidBinding, missingBinding, eventPlaces, triggers, validAction, type EventPlace, type MovementEventAction } from "@/domain/movementEvents";
 import EventSteps from "./EventSteps";
 import { useMovementTranslation } from "./movementI18n";
 
 type Props = {
-  loco: Loco | undefined;
+  loco?: Loco | undefined;
+  sequence?: boolean;
   places: EventPlace[];
   actions: MovementEventAction[];
   onChange: (actions: MovementEventAction[]) => void;
 };
 
-export default function MovementEventEditor({ loco, places, actions, onChange }: Props) {
+export default function MovementEventEditor({ loco, sequence, places, actions, onChange }: Props) {
   const mt = useMovementTranslation();
   const [bindings, setBindings] = useState<FunctionBinding[]>([]);
   useEffect(() => {
@@ -25,11 +27,14 @@ export default function MovementEventEditor({ loco, places, actions, onChange }:
     return () => { active = false; };
   }, []);
   const ids = [...new Set((loco?.functions ?? []).map(f => f.bindingId).filter((id): id is number => !!id && id > 0))];
-  const options = ids.flatMap(id => {
+  const options = sequence ? bindings.map(b => ({ value: String(b.id), label: b.name })) : ids.flatMap(id => {
     const fn = boundFunction(loco, id);
-    const name = bindings.find(b => b.id === id)?.name || fn?.name || "#" + id;
+    const name = bindings.find(b => b.id === id)?.name || fn?.name || bindingLabel(id);
     return fn ? [{ value: String(id), label: name + " · F" + fn.number }] : [];
   });
+  const unresolved = (a: MovementEventAction) => sequence
+    ? a.kind !== "delay" && a.kind !== "playAudio" && !bindings.some(b => b.id === a.bindingId)
+    : missingBinding(loco, a);
   const groups = triggers.map(event => ({
     event,
     scopes: eventPlaces(event, places),
@@ -40,11 +45,11 @@ export default function MovementEventEditor({ loco, places, actions, onChange }:
       {groups.map(({ event, rows, scopes }) => {
         const invalid = rows.some(({ action }) => !validAction(action) ||
           invalidBinding(loco, action) || !scopes.some(p => p.value === action.scope));
-        const skipped = rows.some(({ action }) => missingBinding(loco, action));
+        const skipped = rows.some(({ action }) => unresolved(action));
         return <Tabs.Tab key={event} value={event} px="xs" fz="sm"
           rightSection={rows.length ? <Text size="xs" fw={700}>{invalid || skipped ? "! " : ""}{rows.length}</Text> : null}
           color={invalid ? "red" : skipped ? "orange" : "blue"}>
-          {mt("evt_" + event)}
+          {mt(sequence && event === "passing" ? "seqEventPass" : "evt_" + event)}
         </Tabs.Tab>;
       })}
     </Tabs.List>
@@ -52,7 +57,7 @@ export default function MovementEventEditor({ loco, places, actions, onChange }:
       <Tabs.Panel key={event} value={event} pt="sm">
         <Stack gap="xs">
           <Group justify="space-between">
-            <Text size="sm" style={{ flex: "1 1 300px" }}>{mt("evtHint_" + event)}</Text>
+            <Text size="sm" style={{ flex: "1 1 300px" }}>{mt(sequence && event === "passing" ? "seqEventPassHint" : "evtHint_" + event)}</Text>
             <Button size="xs" variant="light" color="teal" leftSection={<IconClock size={15}/>} disabled={actions.length >= 64}
               onClick={() => onChange([...actions, { event, scope: "all", kind: "delay",
                 bindingId: 0, delayMs: 1000, pulseMs: 0 }])}>{mt("movementActionDelay")}</Button>
@@ -67,7 +72,7 @@ export default function MovementEventEditor({ loco, places, actions, onChange }:
           <EventSteps onMove={(from, to) => onChange(moveEventAction(actions, event, from, to))}>
             {rows.map(({ action: a, index: i }, position) => {
               const patch = (change: Partial<MovementEventAction>) => onChange(actions.map((item, j) => i === j ? { ...item, ...change } : item));
-              const missing = missingBinding(loco, a);
+              const missing = unresolved(a);
               const invalid = !scopes.some(p => p.value === a.scope);
               return <Group key={i} align="end" gap="xs">
                 <Select size="xs" flex="1 1 135px" label={mt("evtPlace")} allowDeselect={false} error={invalid}
@@ -88,7 +93,7 @@ export default function MovementEventEditor({ loco, places, actions, onChange }:
                 </> : <>
                   <Select size="xs" flex="1 1 155px" label={mt("evtBinding")} allowDeselect={false} searchable
                     data={options} value={missing ? null : String(a.bindingId)} error={invalidBinding(loco, a)}
-                    placeholder={["⚠ #" + a.bindingId, bindings.find(b => b.id === a.bindingId)?.name].filter(Boolean).join(" · ")}
+                    placeholder={"⚠ " + bindingLabel(a.bindingId, bindings.find(b => b.id === a.bindingId)?.name)}
                     onChange={v => v && patch({ bindingId: Number(v) })}/>
                   <Select size="xs" w={105} label={mt("evtKind")} allowDeselect={false} value={a.kind}
                     data={["on","off","pulse"].map(value => ({ value, label: mt("evt_" + value) }))}

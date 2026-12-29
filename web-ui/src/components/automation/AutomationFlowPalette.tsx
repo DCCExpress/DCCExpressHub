@@ -17,6 +17,9 @@ import {
 
 import {
   IconAntenna,
+  IconTrafficLights,
+  IconTrain,
+  IconSquareCheck,
   IconBolt,
   IconChevronDown,
   IconChevronRight,
@@ -38,6 +41,7 @@ import type {
 import CollapsiblePanelCard from "../common/CollapsiblePanelCard";
 
 type PaletteGroup =
+  | "states"
   | "trigger"
   | "output"
   | "timing"
@@ -66,6 +70,9 @@ const GROUPS: Array<{
     labelKey: "ui.flowGroupInputs",
     fallback: "Inputs",
     color: "green",
+  },
+  {
+    id: "states", labelKey: "ui.flowGroupStates", fallback: "States", color: "cyan",
   },
   {
     id: "output",
@@ -112,6 +119,26 @@ const ITEMS: PaletteItem[] = [
     labelKey: "ui.flowNodeTrigger",
     fallback: "Trigger",
     color: "green",
+  },
+  {
+    kind: "sensorState", group: "states", icon: <IconAntenna size={16} />,
+    labelKey: "ui.flow_sensorState", fallback: "Sensor state", color: "cyan",
+  },
+  {
+    kind: "turnoutState", group: "states", icon: <IconRoute size={16} />,
+    labelKey: "ui.flow_turnoutState", fallback: "Turnout state", color: "cyan",
+  },
+  {
+    kind: "signalStateFilter", group: "states", icon: <IconTrafficLights size={16} />,
+    labelKey: "ui.flow_signalStateFilter", fallback: "Signal state", color: "cyan",
+  },
+  {
+    kind: "locoState", group: "states", icon: <IconTrain size={16} />,
+    labelKey: "ui.flow_locoState", fallback: "Locomotive state", color: "cyan",
+  },
+  {
+    kind: "blockState", group: "states", icon: <IconSquareCheck size={16} />,
+    labelKey: "ui.flow_blockState", fallback: "Block state", color: "cyan",
   },
   {
     kind: "sensorInput",
@@ -374,7 +401,9 @@ export function createDefaultAutomationNodeData(
     case "condition":
     case "waitForCondition":
     case "getState": return { ...base, rules: [{ ...defaultFlowRule }], timeoutMs: 30000 };
+    case "locoState": return { ...base, locoSource: "fixed", locoAddress: 0, locoCondition: "moving", functionNumber: 0 };
     case "getLoco": return { ...base, locoSource: "event" };
+    case "signalStateFilter":
     case "setSignal": return { ...base, accessoryAddress: 0 };
     case "audioPlaylist": return { ...base, playlist: [{ name: "", gapMs: 0 }], audioWaitForEnd: true };
     case "cooldown": return { ...base, delayMs: 60000 };
@@ -397,6 +426,7 @@ export function createDefaultAutomationNodeData(
           '{\n  "locoAddress": 18\n}',
       };
 
+    case "sensorState":
     case "sensorInput":
       return {
         ...base,
@@ -404,6 +434,8 @@ export function createDefaultAutomationNodeData(
         sensorState: true,
       };
 
+    case "blockState":
+      return { ...base, blockElementId: 0, blockCondition: "occupied", locoAddress: 0 };
     case "blockInput":
       return {
         ...base,
@@ -455,6 +487,7 @@ export function createDefaultAutomationNodeData(
         trainLocoAddressFilters: [],
       };
 
+    case "turnoutState":
     case "setTurnout":
       return {
         ...base,
