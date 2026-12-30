@@ -142,6 +142,7 @@ internal static class ArrivalTests
         foreach (var reed in new[] { false, true })
             await Scenario(false, true, false, reed, false, "survey");
         await Scenario(false, true, false, false, false, "surveySeries");
+        await Scenario(false, true, false, false, false, "surveyRetry");
         await Scenario(false, true, false, false, false, "surveyStop");
         await Scenario(false, true, false, false, false, "surveyMissing");
         Console.WriteLine("Survey between non-block sensors, occupancy and reed: PASS");
@@ -153,7 +154,7 @@ internal static class ArrivalTests
         var env = new AppPaths(temp.Root);
         var direction = forward ? "forward" : "reverse";
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
-        var series = stop is "surveySeries" or "surveyStop" or "surveyMissing";
+        var series = stop is "surveySeries" or "surveyRetry" or "surveyStop" or "surveyMissing";
         var doubleFlip = stop == "doubleFlip";
         var precision = stop is "precision" or "lostSensor" or "precisionThrottle" or "precisionAbort";
         var complete = stop is "" or "resume" or "entry" or "survey" || doubleFlip || precision;
@@ -267,7 +268,7 @@ internal static class ArrivalTests
         layout.Changed += (type, _) => { if (type == "blockStateChanged") Observe(); };
         long entered = 0, zero = 0;
         File.WriteAllText(Path.Combine(env.ConfigRootPath,"locos.json"),
-            JsonSerializer.Serialize(new[]{ new { address=7, cruisingSpeed=24, maxSpeed=30 } }));
+            JsonSerializer.Serialize(new[]{ new { id="survey-test", address=7, cruisingSpeed=24, maxSpeed=30 } }));
         var commanded = 0;
         movement.LocoChanged += loco => { if (loco.Speed > 0) commanded = loco.Speed; };
         if (precision)
@@ -350,7 +351,7 @@ internal static class ArrivalTests
                 Check(state.Locos[7].Forward == outwards, "survey direction");
                 layout.SetSensor((ushort)(outwards ? 11 : 12), false);
                 if (stop != "surveyMissing") layout.SetSensor(31, true);
-                Thread.Sleep(150);
+                Thread.Sleep(stop == "surveyRetry" ? passes == 6 ? 1050 : 700 : 150);
                 layout.SetSensor(31, false);
                 layout.SetSensor((ushort)(outwards ? 12 : 11), true);
                 return;
@@ -461,7 +462,7 @@ internal static class ArrivalTests
             tracking.SetEnabled(true);
             Check(tracking.IsCertainAt(7, 1), "survey start tracking");
             result = movement.StartTransient(run, calibrationBypass: false,
-                survey: new SurveyReference(31, 12, 50, 3).WithTracking(tracking, 7));
+                survey: new SurveyReference(31, 12, 50, 3, stop == "surveyRetry").WithTracking(tracking, 7));
         }
         else if (stop == "survey")
         {
@@ -491,7 +492,7 @@ internal static class ArrivalTests
             layout.SetSensor(11, false);
         }
         Check(result.Ok, description + " " + result.Error);
-        var timeout = Environment.TickCount64 + (series ? 32000 : 6000);
+        var timeout = Environment.TickCount64 + (series ? 48000 : 6000);
         while (movement.IsLocoManaged(7) && Environment.TickCount64 < timeout)
             await Task.Delay(10);
         var final = movement.GetState(pageId);
@@ -500,6 +501,21 @@ internal static class ArrivalTests
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
         if (series)
         {
+            var saved = movement.SurveyProfiles(7);
+            if (stop == "surveyRetry")
+            {
+                Check(state.Locos[7].Speed == 0 && passes == 8 && final.CurrentBlockId == 1 &&
+                    final.Survey is { SaveStatus: "saved", Complete: true } &&
+                    saved.Length == 2 && saved[0] is { Forward: true, SpeedStep: 24, Samples.Length: 3 } &&
+                    saved[1] is { Forward: false, SpeedStep: 24, Samples.Length: 4 } &&
+                    saved[1].Samples[2].Grade == "outlier", $"retry {passes} {final}");
+                File.WriteAllText(Path.Combine(env.ConfigRootPath, "locos.json"),
+                    """[{"id":"other","address":7},{"id":"survey-test","address":9}]""");
+                Check(movement.SurveyProfiles(7).Length == 0 && movement.SurveyProfiles(9).Length == 2,
+                    "survey followed the address instead of the locomotive");
+                return;
+            }
+            if (stop != "surveySeries") Check(saved.Length == 0, "partial survey saved");
             Check(state.Locos[7].Speed == 0 && (stop == "surveyStop" ? passes == 1 && stopped :
                 stop == "surveyMissing" ? passes == 1 && final.Error == "survey_missed:X" && final.Survey is { MmPerSecond: null, Outbound.Length: 0 } :
                 passes == 6 && final.CurrentBlockId == 1 && final.Survey is { Outbound.Length: 3, Inbound.Length: 3,

@@ -314,6 +314,7 @@ public sealed partial class MovementRuntime
         public bool MotionStartedPublished { get; set; }
         public TrackSurvey? Survey { get; init; }
         public SurveyReturn? ReturnSurvey { get; init; }
+        public string? SurveyLocoId { get; init; }
         public bool ResumeAfterExternalHold { get; set; }
         public string? ActiveLegOwnerId { get; set; }
         public int? CurrentBlockId { get; set; }
@@ -4856,7 +4857,8 @@ public sealed partial class MovementRuntime
                 "movement_source_loco_mismatch");
 
         int cruise;
-        try { cruise = PrecisionStopPlanner.Cruise(_env, sourceBlock.LocoAddress); }
+        string? surveyLocoId;
+        try { cruise = PrecisionStopPlanner.Cruise(_env, sourceBlock.LocoAddress, out surveyLocoId); }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Cannot resolve locomotive cruising speed");
@@ -4903,6 +4905,7 @@ public sealed partial class MovementRuntime
             {
                 Page = page,
                 Plan = plan,
+                SurveyLocoId = surveyLocoId,
                 Survey = survey == null ? null : new TrackSurvey(survey, page.Speed),
                 ReturnSurvey = surveyReturn == null ? null : surveyReturn with { Page = surveyReturn.Page.AtCruise(cruise) },
                 StationAlternatives = alternatives.ToArray(),
@@ -4938,7 +4941,8 @@ public sealed partial class MovementRuntime
                         null,
                         plan.DescribeRoute())
                     { PlannedLegs = MovementDisplayLeg.FromPlan(plan),
-                      Survey = survey == null ? null : new SurveyReading(survey, page.Speed, null, null) { Pass = 1 } }
+                      Survey = survey == null ? null : new SurveyReading(survey, page.Speed, null, null) { Pass = 1,
+                          OutboundForward = _hubState.ToDecoderForward(sourceBlock.LocoAddress, plan.Direction == "forward") } }
             };
 
         foreach (var pair in LoadFunctionBindingMap(execution.LocoAddress))

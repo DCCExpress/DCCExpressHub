@@ -446,10 +446,27 @@ export type SequentialMovementStatePayload = {
   error: string | null;
 };
 
+export type SurveySample = {
+  speed: number;
+  deviation: number | null;
+  grade: "single" | "good" | "fair" | "outlier";
+};
+
+export type SurveySpeedProfile = {
+  locoId: string;
+  speedStep: number;
+  forward: boolean;
+  mean: number;
+  samples: SurveySample[];
+  distanceMm: number;
+  measuredAt: string;
+};
+
 export type MovementResponsePayload = WsCommandResponseMeta & {
   extra?: {
     sensors?: Record<string, number>;
     markers?: Record<string, number>;
+    profiles?: SurveySpeedProfile[];
     state?: MovementRuntimeStatePayload;
     states?: MovementRuntimeStatePayload[];
     count?: number;

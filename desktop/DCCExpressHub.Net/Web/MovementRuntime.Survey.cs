@@ -52,12 +52,19 @@ public sealed partial class MovementRuntime
         throw new InvalidOperationException("survey_reverse");
     }
 
+    public SurveySpeedProfile[] SurveyProfiles(int address)
+    {
+        PrecisionStopPlanner.Cruise(_env, address, out var id);
+        return string.IsNullOrWhiteSpace(id) ? [] : SurveySpeedStore.ForLocomotive(_env, id);
+    }
+
     // One execution owns the locomotive and cancellation token across all passes.
     // Each pass goes through normal Dispatcher acquisition and final stopping.
     async Task<SurveyReading?> RunPasses(Execution execution)
     {
         var survey = execution.Survey;
         var outbound = execution.Page;
+        var outboundForward = execution.Forward;
         var plan = execution.Plan;
         var token = execution.Cancellation.Token;
         while (true)
@@ -67,9 +74,26 @@ public sealed partial class MovementRuntime
             try { await RunPass(execution); }
             finally { if (survey != null) _layout.SurveyEntry -= survey.OnEntry; }
             if (survey == null) return null;
-            var reading = survey.CompletePass();
-            if (reading.MmPerSecond == null || survey.Pass >= survey.Total || execution.FinishAtNextBlock)
+            token.ThrowIfCancellationRequested();
+            var reading = survey.CompletePass() with { OutboundForward = outboundForward };
+            if (reading.MmPerSecond == null || execution.FinishAtNextBlock || execution.EmergencyAbort)
                 return reading;
+            if (reading.Complete)
+            {
+                try
+                {
+                    SurveySpeedStore.Save(_env, execution.SurveyLocoId ?? "", execution.LocoAddress, reading, token);
+                    return reading with { SaveStatus = "saved" };
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    _log.LogWarning(ex, "Survey save failed for locomotive {Address}", execution.LocoAddress);
+                    return reading with { SaveStatus = "failed" };
+                }
+            }
+            if (survey.Pass >= survey.Total && !reading.RetryPending)
+                return reading with { SaveStatus = "unstable" };
 
             ReleaseAllPreparedLegs(execution);
             Publish(execution, execution.State with {
@@ -97,10 +121,13 @@ public sealed partial class MovementRuntime
             if (SurveyIssue(nextPair, nextPlan) is string issue) throw new InvalidOperationException(issue);
 
             token.ThrowIfCancellationRequested();
+            var nextForward = _hubState.ToDecoderForward(execution.LocoAddress, nextPlan.Direction == "forward");
+            if (nextForward != (returning ? !outboundForward : outboundForward))
+                throw new InvalidOperationException("survey_position");
             survey.Next(nextPair);
             execution.Page = returning ? back.Page : outbound;
             execution.Plan = nextPlan;
-            execution.Forward = _hubState.ToDecoderForward(execution.LocoAddress, nextPlan.Direction == "forward");
+            execution.Forward = nextForward;
             execution.MotionStartedPublished = execution.PrecisionStopped = false;
             execution.AfterArrivedBlocks.Clear();
             execution.ResourceLeaves.Clear();

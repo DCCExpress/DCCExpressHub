@@ -2688,6 +2688,17 @@ public sealed class WsHub
                     return;
                 }
 
+            case "surveyProfiles":
+                try
+                {
+                    var profiles = Movement.SurveyProfiles(I(data, "locoAddress"));
+                    await Reply(true, extra: new { profiles });
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    await Reply(false, "survey_profiles_failed");
+                }
+                return;
             case "surveySensors":
             case "startSurvey":
             case "startTransient":

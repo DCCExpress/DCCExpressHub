@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import type { SurveySample } from "../domain/wsTypes";
 import { quickRouteError } from "./locoTaskStatus";
 import type {
   MovementPage,
@@ -32,6 +33,9 @@ export type MovementEngineState = {
     reference: SurveyReference; speedStep: number; seconds: number | null; mmPerSecond: number | null;
     inbound: number[]; outbound: number[]; inboundMean: number | null; outboundMean: number | null;
     pass: number; turning: boolean;
+    outboundSamples: SurveySample[]; inboundSamples: SurveySample[]; outboundForward: boolean;
+    needsOutbound: boolean; needsInbound: boolean; retryPending: boolean;
+    saveStatus?: "saved" | "unstable" | "failed" | null;
   } | null | undefined;
   movementName?: string | undefined;
   routeDescription?: string | null | undefined;
@@ -498,7 +502,7 @@ export async function startMovement(
   }
 }
 
-export type SurveyReference = { first: number; second: number; distanceMm: number; roundTrips: number };
+export type SurveyReference = { first: number; second: number; distanceMm: number; roundTrips: number; autoRetry: boolean };
 
 export function surveyError(message?: string | null): string {
   const [code, address] = (message ?? "").split(":");
@@ -511,6 +515,14 @@ export function surveyError(message?: string | null): string {
     case "survey_pair": return i18next.t("ui.surveyInvalid");
     default: return message ? quickRouteError(message, i18next.t) : i18next.t("ui.surveyLoad");
   }
+}
+
+export async function surveyProfiles(locoAddress: number) {
+  const id = requestId("surveyProfiles");
+  const response = await wsApi.request("movementCommand", { requestId: id, action: "surveyProfiles", locoAddress },
+    "movementResponse", data => data.requestId === id, 10000);
+  if (!response.ok || !response.extra?.profiles) throw new Error(i18next.t("ui.surveyProfilesFailed"));
+  return response.extra.profiles;
 }
 
 export async function surveySensors(page: MovementPage) {

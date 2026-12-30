@@ -1,17 +1,64 @@
-import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Accordion, Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconRulerMeasure } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
+import type { SurveySample, SurveySpeedProfile } from "@/domain/wsTypes";
 import type { Loco } from "@domain/types";
 import { createMovementPage } from "@/domain/movement";
 import { LayoutView } from "@/models/editor/core/LayoutView";
 import { loadAutomationMovement } from "@/services/automationApi";
 import { buildAutomationSensorCatalog } from "@/services/automationSensorCatalog";
 import type { LiveMovementTask } from "@/services/locoTaskStatus";
-import { abortMovement, startTransientMovement, stopMovement, surveyError, surveySensors } from "@/services/movementEngine";
+import { abortMovement, startTransientMovement, stopMovement, surveyError, surveyProfiles, surveySensors } from "@/services/movementEngine";
 import { applyMovementRouteCandidate, buildMovementRouteCandidates, loadMovementLayout } from "@/services/movementRouteCatalog";
 import { getTrainTrackingState, subscribeTrainTrackingState } from "@/services/trainTrackingRuntime";
 import { routeStartCheck } from "../routes/routeValidation";
 import { useMovementTranslation } from "./movementI18n";
+
+const gradeColors = { single: "gray", good: "green", fair: "yellow", outlier: "red" };
+
+function Samples({ values }: { values: SurveySample[] }) {
+  return <Group gap={4}>
+    {values.map(({ speed, deviation, grade }, i) =>
+      <Badge key={i} size="lg" radius="sm" variant="light" color={gradeColors[grade]}
+        style={{ textTransform: "none", fontVariantNumeric: "tabular-nums" }}>
+        {grade === "outlier" && "✕ "}{speed.toFixed(2)}
+        {deviation != null && ` · ${deviation.toFixed(1)}%`}
+      </Badge>)}
+  </Group>;
+}
+
+function SavedSpeeds({ loco, refresh }: { loco: Loco; refresh: number | null }) {
+  const t = useMovementTranslation();
+  const [profiles, setProfiles] = useState<SurveySpeedProfile[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    void surveyProfiles(loco.address).then(rows => {
+      if (current) setProfiles(rows.filter(row => row.locoId === loco.id));
+    }).catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [loco.address, loco.id, refresh]);
+  if (failed) return <Alert color="orange">{t("surveyProfilesFailed")}</Alert>;
+  if (!profiles.length) return null;
+  return <Accordion variant="separated">
+    <Accordion.Item value="profiles">
+      <Accordion.Control>{t("surveyProfiles")} · {loco.name} ({profiles.length})</Accordion.Control>
+      <Accordion.Panel>
+        <Stack gap="xs">
+          {profiles.map(row => <Paper key={row.speedStep + String(row.forward)} withBorder p="xs">
+            <Group gap="xs" justify="space-between">
+              <Text fw={600} size="sm">DCC {row.speedStep} · {t(row.forward ? "surveyForward" : "surveyBackward")}</Text>
+              <Text fw={700} size="sm">{row.mean.toFixed(2)} mm/s</Text>
+            </Group>
+            <Text size="xs" c="dimmed" mb={4}>{row.distanceMm} mm · {new Date(row.measuredAt).toLocaleString()}</Text>
+            <Samples values={row.samples} />
+          </Paper>)}
+        </Stack>
+      </Accordion.Panel>
+    </Accordion.Item>
+  </Accordion>;
+}
 
 async function routesFrom(block: number) {
   const [layout, document] = await Promise.all([loadMovementLayout(), loadAutomationMovement()]);
@@ -99,7 +146,7 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
     try {
       const current = (await routesFrom(source)).filter(r => r.key === key && r.variantId === route.variantId);
       if (current.length !== 1 || current[0]?.issue) throw new Error(current[0]?.issue || t("surveyInvalid"));
-      await startTransientMovement(page, { first: Number(first), second: Number(second), distanceMm: Number(mm), roundTrips: Number(roundTrips) });
+      await startTransientMovement(page, { first: Number(first), second: Number(second), distanceMm: Number(mm), roundTrips: Number(roundTrips), autoRetry: roundTrips === "3" });
     } catch (e) { setError(e instanceof Error ? e.message : t("surveyInvalid")); }
     finally { setBusy(false); }
   }
@@ -140,6 +187,7 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
         {roundTrips !== "0" && <Text size="xs" c="dimmed">{t("surveyTurnHint")}</Text>}
         <NumberInput label={t("surveyDistance")} value={mm} min={0} decimalScale={1} suffix=" mm" disabled={busy}
           onChange={v => { setMm(v); confirm(false); }} />
+        {roundTrips === "3" && <Text size="sm" c="orange">{t("surveyRetryHint")}</Text>}
         <Checkbox label={t("surveyConfirm")} checked={confirmed} disabled={busy}
           onChange={e => confirm(e.currentTarget.checked)} />
         <Button onClick={() => void start()} disabled={!ready} loading={busy}>{t("surveyStart")}</Button>
@@ -157,19 +205,33 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
           <Text size="sm">{rounds === 0 && <>#{result.reference.first} → #{result.reference.second} · </>}{result.reference.distanceMm} mm · DCC {result.speedStep}</Text>
           {rounds > 0 && <>
             <Group gap="xs">
-              <Badge>{result.pass} / {rounds * 2}</Badge>
+              {result.pass <= rounds * 2
+                ? <Badge>{result.pass} / {rounds * 2}</Badge>
+                : <Badge color="orange">{t("surveyRetry")} {Math.ceil((result.pass - rounds * 2) / 2)} / 2</Badge>}
               {active && <Text size="sm">{result.turning ? t("surveyTurning") :
                 t(result.pass % 2 === 1 ? "surveyOut" : "surveyBack")}</Text>}
             </Group>
             {[
-              { label: t("surveyOut"), values: result.outbound, mean: result.outboundMean },
-              { label: t("surveyBack"), values: result.inbound, mean: result.inboundMean },
-            ].map(row => <Group key={row.label} gap="xs" justify="space-between">
-              <Text size="sm">{row.label} · {row.values.map(n => n.toFixed(2)).join(" / ") || "—"}</Text>
-              <Text size="sm" fw={600} c="teal">{t("surveyMean")} · {row.mean?.toFixed(2) ?? "—"} mm/s</Text>
-            </Group>)}
+              { label: t("surveyOut"), forward: result.outboundForward, values: result.outboundSamples, mean: result.outboundMean },
+              { label: t("surveyBack"), forward: !result.outboundForward, values: result.inboundSamples, mean: result.inboundMean },
+            ].map(row => <Stack key={row.label} gap={3}>
+              <Group gap="xs" justify="space-between">
+                <Text size="sm">{row.label} · {t(row.forward ? "surveyForward" : "surveyBackward")}</Text>
+                <Text size="sm" fw={600}>{t("surveyMean")} · {row.mean?.toFixed(2) ?? "—"} mm/s</Text>
+              </Group>
+              <Samples values={row.values ?? []} />
+            </Stack>)}
+            {rounds === 3 && <Text size="xs" c="dimmed">{t("surveyGrades")}</Text>}
+            {active && result.retryPending && <Text size="sm" c="orange">
+              {result.needsOutbound || result.needsInbound
+                ? t("surveyRetry") + " · " + [result.needsOutbound && t("surveyOut"), result.needsInbound && t("surveyBack")].filter(Boolean).join(" + ")
+                : t("surveyReturnHome")}
+            </Text>}
           </>}
         </Stack>}
+        {result?.saveStatus && <Text size="sm" fw={600} c={result.saveStatus === "saved" ? "teal" : "orange"}>
+          {t(result.saveStatus === "saved" ? "surveySaved" : result.saveStatus === "unstable" ? "surveyUnstable" : "surveySaveFailed")}
+        </Text>}
         {active ? <>
           <Text size="sm">{state.info}</Text>
           <Group grow mt="xs"><Button color="orange" onClick={() => stopMovement(pageId)}>{t("surveyStop")}</Button>
@@ -181,5 +243,6 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
           : result.inbound.length < rounds ? <Text c="orange">{t("surveyStopped")}</Text> : null}
       </Paper>;
     })}
+    {loco && <SavedSpeeds key={loco.id} loco={loco} refresh={task?.stoppedAt ?? null} />}
   </Stack>;
 }

@@ -2,20 +2,51 @@ using System.Diagnostics;
 
 namespace DCCExpressHub.Net.Web;
 
-public sealed record SurveyReference(ushort First, ushort Second, double DistanceMm, int RoundTrips = 0)
+public sealed record SurveyReference(ushort First, ushort Second, double DistanceMm, int RoundTrips = 0, bool AutoRetry = false)
 {
     internal Func<int, bool>? ConfirmBlock { get; private init; }
     public SurveyReference WithTracking(TrainTrackingRuntime tracking, int address) =>
         this with { ConfirmBlock = id => tracking.IsCertainAt(address, id) };
 }
+public sealed record SurveySample(double Speed, double? Deviation, string Grade)
+{
+    public static SurveySample[] Evaluate(IReadOnlyList<double> values)
+    {
+        if (values.Count < 3)
+            return values.Select(v => new SurveySample(v, null, "single")).ToArray();
+
+        // Freeze the reference before retries so that a bad repeat cannot move the goalposts.
+        var median = values.Take(3).Order().ElementAt(1);
+        return values.Select(v =>
+        {
+            var deviation = Math.Abs(v - median) / median * 100;
+            var grade = deviation <= 3 + 1e-10 ? "good" : deviation <= 5 + 1e-10 ? "fair" : "outlier";
+            return new SurveySample(v, deviation, grade);
+        }).ToArray();
+    }
+}
+
 public sealed record SurveyReading(SurveyReference Reference, int SpeedStep, double? Seconds, double? MmPerSecond)
 {
     public double[] Outbound { get; init; } = [];
     public double[] Inbound { get; init; } = [];
     public int Pass { get; init; }
     public bool Turning { get; init; }
-    public double? OutboundMean => Outbound.Length == 0 ? null : Outbound.Average();
-    public double? InboundMean => Inbound.Length == 0 ? null : Inbound.Average();
+    public bool OutboundForward { get; init; }
+    public string? SaveStatus { get; init; }
+    public SurveySample[] OutboundSamples => SurveySample.Evaluate(Outbound);
+    public SurveySample[] InboundSamples => SurveySample.Evaluate(Inbound);
+    public double? OutboundMean => Mean(OutboundSamples);
+    public double? InboundMean => Mean(InboundSamples);
+    static double? Mean(SurveySample[] samples) =>
+        samples.Where(s => s.Grade != "outlier").Average(s => (double?)s.Speed);
+
+    public bool NeedsOutbound => OutboundSamples.Count(s => s.Grade != "outlier") < Math.Max(1, Reference.RoundTrips);
+    public bool NeedsInbound => InboundSamples.Count(s => s.Grade != "outlier") < Reference.RoundTrips;
+    public bool Complete => Pass >= Math.Max(1, Reference.RoundTrips * 2) &&
+        (Reference.RoundTrips == 0 || Pass % 2 == 0) && !NeedsOutbound && !NeedsInbound && MmPerSecond > 0;
+    public bool RetryPending => Reference.AutoRetry && Reference.RoundTrips == 3 &&
+        Pass >= 6 && Pass < 10 && !Complete && MmPerSecond > 0;
 }
 
 // Passive observer only. Route authority, stopping and cancellation stay with MovementRuntime.
@@ -37,8 +68,12 @@ public sealed class TrackSurvey(SurveyReference reference, int speedStep)
         {
             _moving = false;
             var result = Result();
-            if (result.MmPerSecond is double speed)
-                (Pass % 2 == 1 ? _outbound : _inbound).Add(speed);
+            var values = Pass % 2 == 1 ? _outbound : _inbound;
+            // A retry is always a full round trip. Transit in the already complete
+            // direction must not replace an accepted sample or affect its average.
+            if (result.MmPerSecond is double speed &&
+                (Pass <= Total || SurveySample.Evaluate(values).Count(s => s.Grade != "outlier") < 3))
+                values.Add(speed);
             return result with { Outbound = _outbound.ToArray(), Inbound = _inbound.ToArray(), Pass = Pass };
         }
     }

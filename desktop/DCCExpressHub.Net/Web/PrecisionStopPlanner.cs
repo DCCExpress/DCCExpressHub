@@ -61,12 +61,16 @@ public sealed class PrecisionStopPlanner
         return max is >= 1 and <= 126 && step >= 1 && step <= max ? step : 0;
     }
 
-    internal static int Cruise(AppPaths paths, int address)
+    internal static int Cruise(AppPaths paths, int address) => Cruise(paths, address, out _);
+
+    internal static int Cruise(AppPaths paths, int address, out string? locoId)
     {
+        locoId = null;
         var file = Path.Combine(paths.ConfigRootPath,"locos.json");
         if (!File.Exists(file)) return 0;
         var list = JsonNode.Parse(File.ReadAllText(file))!.AsArray();
         var loco = list.OfType<JsonObject>().SingleOrDefault(l => Id(l,"address") == address);
+        locoId = loco?["id"]?.ToString();
         return loco == null ? 0 : Cruise(loco);
     }
 

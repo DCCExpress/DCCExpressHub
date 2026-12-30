@@ -345,6 +345,7 @@ export type MovementCommandAction =
   | "start"
   | "startTransient"
   | "surveySensors"
+  | "surveyProfiles"
   | "startSurvey"
   | "sequenceSnapshot"
   | "sequenceStart"
@@ -367,7 +368,7 @@ export type MovementCommandPayload = {
   locoAddress?: number;
   startStepIndex?: number;
   page?: MovementPage;
-  reference?: { first: number; second: number; distanceMm: number; roundTrips: number };
+  reference?: { first: number; second: number; distanceMm: number; roundTrips: number; autoRetry: boolean };
   emergencyStop?: boolean;
 };
 
