@@ -1,5 +1,6 @@
 import { BrakingInfo } from "../movement/BrakeDiagnostics";
 import locoI18n from "i18next";
+import { IconAlertTriangle } from "@tabler/icons-react";
 import { Alert, Badge, Button, Card, Checkbox, Group, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -379,6 +380,9 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
             });
           }}
         />
+        <Alert color="orange" icon={<IconAlertTriangle size={20} />} title={t("locoEditor.reachCruiseBeforeOff")}>
+          {t("locoEditor.cruiseDuringMeasurement")}
+        </Alert>
         <Text size="sm">{t("locodialog.loco_cruising_speed")} · DCC {speedStep}</Text>
         <Text size="xs">{locoI18n.t("locoEditor.a_block")} {sourceBlockLength || "—"} {locoI18n.t("locoEditor.mm_c_block")} {blockLength || "—"} {locoI18n.t("locoEditor.mm_train")} {locomotiveLength} mm</Text>
         <NumberInput label={locoI18n.t("locoEditor.desired_front_clearance_to_block_end_mm")} value={distance}
