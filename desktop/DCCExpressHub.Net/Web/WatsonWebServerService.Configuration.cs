@@ -343,28 +343,6 @@ public sealed partial class WatsonWebServerService
                 }
             });
 
-        Add(server, WatsonHttpMethod.POST, "/api/precision-braking/confirm-solo",
-            async ctx =>
-            {
-                using var input = await ReadBodyStreamAsync(ctx);
-                try
-                {
-                    var request = await System.Text.Json.JsonSerializer.DeserializeAsync<
-                        PrecisionBrakingRuntime.SoloConfirmation>(input,
-                        System.Text.Json.JsonSerializerOptions.Web, ctx.Token);
-                    if (request is null) throw new System.Text.Json.JsonException();
-                    var profile = await Service<PrecisionBrakingRuntime>().ConfirmSoloAsync(request, ctx.Token);
-                    await SendAsync(ctx, profile != null
-                        ? HubApiResponse.Ok(profile)
-                        : HubApiResponse.Error(409, new { ok = false, message = "braking_confirmation_unavailable" }));
-                }
-                catch (System.Text.Json.JsonException)
-                {
-                    await SendAsync(ctx, HubApiResponse.Error(400,
-                        new { ok = false, message = "invalid_braking_confirmation" }));
-                }
-            });
-
         Add(server, WatsonHttpMethod.POST, "/api/precision-braking/start",
             async ctx =>
             {

@@ -121,37 +121,7 @@ public sealed class PrecisionBrakingRuntime
     public sealed record SavedProfile(
         bool Validated, string? UpdatedAt, int Samples,
         IReadOnlyList<PrecisionBrakingProfile.LearnedPoint> Profile,
-        int RawSamples = 0, string? ConfirmationToken = null)
-    {
-        public bool CanConfirmSolo => ConfirmationToken != null;
-    }
-
-    public sealed record SoloConfirmation(string LocoId, string ConfirmationToken, bool ConfirmSolo);
-
-    public async Task<SavedProfile?> ConfirmSoloAsync(SoloConfirmation request, CancellationToken token)
-    {
-        if (!request.ConfirmSolo || string.IsNullOrWhiteSpace(request.LocoId) ||
-            string.IsNullOrWhiteSpace(request.ConfirmationToken) || !_exclusive.TryEnterCalibration())
-            return null;
-        try
-        {
-            if (Busy()) return null;
-            var restored = await _storage.ExecuteAsync(async () =>
-            {
-                if (!File.Exists(LocoFile)) return false;
-                var root = JsonNode.Parse(await File.ReadAllTextAsync(LocoFile, token)) as JsonArray;
-                var loco = root == null ? null : FindLoco(root, request.LocoId);
-                if (loco == null || !PrecisionBrakingStorage.ConfirmSolo(loco, request.ConfirmationToken))
-                    return false;
-                var temp = LocoFile + ".braking-approve.tmp";
-                await File.WriteAllTextAsync(temp, root!.ToJsonString(), token);
-                File.Move(temp, LocoFile, true);
-                return true;
-            }, token);
-            return restored ? await GetSavedProfileAsync(request.LocoId, token) : null;
-        }
-        finally { _exclusive.ExitCalibration(); }
-    }
+        int RawSamples = 0);
 
     public Task<SavedProfile> GetSavedProfileAsync(
         string locoId, CancellationToken token = default)
@@ -192,7 +162,7 @@ public sealed class PrecisionBrakingRuntime
                 saved["updatedAt"]?.ToString(),
                 trials.Count,
                 PrecisionBrakingProfile.Learn(trials),
-                raw?.Count ?? 0, PrecisionBrakingStorage.SoloConfirmationToken(loco!));
+                raw?.Count ?? 0);
         }, token);
     }
 

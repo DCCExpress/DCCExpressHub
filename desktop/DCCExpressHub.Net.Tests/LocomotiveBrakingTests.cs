@@ -31,20 +31,6 @@ static class LocomotiveBrakingTests
         var original = new[] { Sample("forward", 1, 0), Sample("reverse", 2, 0),
             Sample("forward", 3, 4), Sample("reverse", 4, 4) };
         saved["trials"] = JsonSerializer.SerializeToNode(original, JsonSerializerOptions.Web);
-        var token = PrecisionBrakingStorage.SoloConfirmationToken(loco);
-        Check(token != null, "Old paired trials should allow explicit solo confirmation");
-        var changed = loco.DeepClone().AsObject();
-        changed["address"] = 8;
-        Check(!PrecisionBrakingStorage.ConfirmSolo(changed, token!), "Stale engine confirmation");
-        changed = loco.DeepClone().AsObject();
-        changed["precisionBraking"]!["trials"]![3]!["actualDistanceMm"] = 370;
-        Check(!PrecisionBrakingStorage.ConfirmSolo(changed, token!), "Changed samples cannot reuse confirmation");
-        changed["precisionBraking"]!["trials"]!.AsArray().RemoveAt(0);
-        Check(PrecisionBrakingStorage.SoloConfirmationToken(changed) == null, "Incomplete history");
-        changed = loco.DeepClone().AsObject();
-        changed["precisionBraking"]!.AsObject().Remove("validated");
-        Check(PrecisionBrakingStorage.SoloConfirmationToken(changed) == null, "Uncertified historical data");
-
         var src = new MovementPlanResourceModel { BlockId = 1, SensorAddress = 11 };
         var dest = new MovementPlanResourceModel { BlockId = 2, SensorAddress = 12 };
         var route = new MovementPlanModel { Direction = "forward", Blocks = [src, dest],
@@ -77,8 +63,18 @@ static class LocomotiveBrakingTests
             loco = next;
         }
         Check(Planner().Plan(route, 7, false, 55).Error?.Contains("unapproved") == true, "No automatic recovery");
-        Check(PrecisionBrakingStorage.ConfirmSolo(loco, token!) &&
-            !PrecisionBrakingStorage.ConfirmSolo(loco, token!), "Operator confirmation must be single-use");
+        Edit("name", "Renamed");
+        Check(Planner().Plan(route, 7, false, 55).Error?.Contains("unapproved") == true &&
+            JsonNode.DeepEquals(saved["trials"], loco["precisionBraking"]!["trials"]),
+            "Saving a locomotive cannot approve or erase unapproved trials");
+
+        // A profile already approved with the locomotive alone must survive a save and reload.
+        var solo = original.Select(t => t with { MeasuredLeadingWagonsMm = 0 }).ToArray();
+        loco["precisionBraking"]!["validated"] = true;
+        loco["precisionBraking"]!["trials"] = JsonSerializer.SerializeToNode(solo, JsonSerializerOptions.Web);
+        var approved = loco["precisionBraking"]!.DeepClone();
+        Edit("name", "Test");
+        Check(JsonNode.DeepEquals(approved, loco["precisionBraking"]), "Existing approval and samples must survive editing");
         Expect(true, 445, 360);
         Expect(false, 445, 140);
         Expect(true, 397.5, 360, "center");
@@ -102,8 +98,7 @@ static class LocomotiveBrakingTests
             edited[key] = key == "invert" ? JsonValue.Create(true) : JsonValue.Create(9);
             PrecisionBrakingStorage.Merge(loco, edited);
             var profile = edited["precisionBraking"]!;
-            Check(profile["validated"]?.GetValue<bool>() != true && profile["trials"]!.AsArray().Count == 4 &&
-                PrecisionBrakingStorage.SoloConfirmationToken(edited) == null, "Known engine mismatch " + key);
+            Check(profile["validated"]?.GetValue<bool>() != true && profile["trials"]!.AsArray().Count == 4, "Known engine mismatch " + key);
         }
 
         // Old train-front measurements already include the wagon offset.
@@ -118,6 +113,6 @@ static class LocomotiveBrakingTests
         Expect(true, 445, 160);
         Expect(false, 445, 140);
         Check(loco["precisionBraking"]!["sensorDistanceMm"]!.GetValue<int>() == 900, "Lost route setting");
-        Console.WriteLine("Solo braking, consist edits, direction, detection and historical confirmation: PASS");
+        Console.WriteLine("Solo braking, consist edits, direction, detection and profile preservation: PASS");
     }
 }

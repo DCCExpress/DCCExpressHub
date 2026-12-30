@@ -101,7 +101,6 @@ const holdNotes: Record<string, string> = {
 };
 type SavedProfile = {
   validated: boolean; updatedAt: string | null; samples: number; rawSamples?: number; profile: Point[];
-  canConfirmSolo?: boolean; confirmationToken?: string | null;
 };
 
 
@@ -129,13 +128,12 @@ async function request(path: string, data?: unknown): Promise<State> {
   return value as State;
 }
 
-async function savedProfileRequest(locoId: string, confirmationToken?: string): Promise<SavedProfile> {
-  const path = confirmationToken ? "confirm-solo" : "profile";
-  const response = await fetch("/api/precision-braking/" + path, {
+async function savedProfileRequest(locoId: string): Promise<SavedProfile> {
+  const response = await fetch("/api/precision-braking/profile", {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(confirmationToken ? { locoId, confirmationToken, confirmSolo: true } : { locoId }),
+    body: JSON.stringify({ locoId }),
   });
   const result = await response.json();
   if (!response.ok || result.ok === false)
@@ -161,8 +159,6 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
   const [savedProfile, setSavedProfile] = useState<SavedProfile | null>(null);
   const [savedLoading, setSavedLoading] = useState(true);
   const [savedError, setSavedError] = useState("");
-  const [soloConfirmed, setSoloConfirmed] = useState(false);
-  const [soloResult, setSoloResult] = useState<"success" | "error" | null>(null);
   const settingsChanged = trialSettingsChanged(loco, savedLoco);
   const savedLength = savedLoco && trialLocomotiveLength(savedLoco);
   useEffect(() => {
@@ -170,7 +166,6 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
     setSavedProfile(null);
     setSavedLoading(true);
     setSavedError("");
-    setSoloResult(null);
     void savedProfileRequest(loco.id)
       .then(profile => { if (mounted) setSavedProfile(profile); })
       .catch(e => { if (mounted) setSavedError(e instanceof Error ? e.message : String(e)); })
@@ -236,7 +231,6 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
         setSavedLoading(true);
         try {
           setSavedProfile(await savedProfileRequest(loco.id));
-          setSoloResult(null);
           setSavedError("");
         } catch (e) {
           setSavedError(e instanceof Error ? e.message : String(e));
@@ -255,30 +249,9 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
     ["preparing", "armed", "braking", "measure", "recorded", "saving", "return_preparing", "returning"].includes(state.status);
   const other = state && ["preparing", "armed", "braking", "measure", "recorded", "saving", "return_preparing", "returning"].includes(state.status) && state.locoId !== loco.id;
   const recorded = active && state?.status === "recorded";
-  const soloToken = savedProfile?.canConfirmSolo ? savedProfile.confirmationToken : null;
-  const soloDisabled = !state || active || !!other || settingsChanged || busy || saving || savedLoading;
-  useEffect(() => {
-    setSoloConfirmed(false);
-  }, [soloToken, settingsChanged, active, other]);
   useEffect(() => {
     if (!active) setConfirmed(false);
   }, [active, settingsChanged]);
-  const confirmSolo = async () => {
-    if (soloDisabled || !soloToken || !soloConfirmed) return;
-    setBusy(true);
-    setSoloConfirmed(false);
-    setSoloResult(null);
-    try {
-      const profile = await savedProfileRequest(loco.id, soloToken);
-      setSavedProfile(profile);
-      setSavedError("");
-      setSoloResult(profile.validated ? "success" : "error");
-    } catch {
-      setSoloResult("error");
-    } finally {
-      setBusy(false);
-    }
-  };
   const locomotiveLength = trialLocomotiveLength(loco);
   const blockLength = selectedRoute?.blockLengthMm ?? 0;
   const desiredFrontGap = Number(distance);
@@ -345,22 +318,6 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
         target="_blank" rel="noopener noreferrer">
         {locoI18n.t("locoEditor.f_kez_si_cv_be_ll_t")} </Button>
     </Group>
-    {!active && soloToken && <Alert color="orange" title={t("precisionBrakingMeasurement.restoreTitle", {
-      name: loco.name, address: loco.address, step: speedStep,
-    })}>
-      <Stack gap="sm">
-        <Text size="sm">{t("precisionBrakingMeasurement.restoreHint")}</Text>
-        {settingsChanged && <Text size="sm">{t("locoEditor.save_before_braking_trial")}</Text>}
-        <Checkbox label={t("precisionBrakingMeasurement.restoreConfirmation")}
-          checked={soloConfirmed} disabled={soloDisabled} onChange={event => setSoloConfirmed(event.currentTarget.checked)} />
-        <Button style={{ alignSelf: "flex-start" }} disabled={soloDisabled || !soloConfirmed} onClick={() => void confirmSolo()}>
-          {t("precisionBrakingMeasurement.restore")}
-        </Button>
-      </Stack>
-    </Alert>}
-    {!active && soloResult === "error" && <Alert color="red" role="alert">{t("precisionBrakingMeasurement.restoreFailed")}</Alert>}
-    {!active && soloResult === "success" && !settingsChanged &&
-      <Alert color="green">{t("locoEditor.operator_approved_braking_profile_is_saved")}</Alert>}
     <BrakingInfo />
     <Alert color="orange" title={locoI18n.t("locoEditor.isolated_test_track_only")}>
       {locoI18n.t("locoEditor.trials_issue_physical_locomotive_speed_commands_directly")}</Alert>
