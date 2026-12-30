@@ -2,6 +2,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -24,6 +25,51 @@ class UpdatesTest(unittest.TestCase):
         tags = [dict(ref="refs/tags/" + name, object=dict(type="commit", sha="a"*40)) for name in names]
         with patch.object(updates, "fetch", return_value=json.dumps(tags)):
             self.assertEqual(updates.latest(), ("12.10.0", "a"*40))
+
+    @patch.object(updates.time, "sleep")
+    def test_retry_success_without_fallback(self, sleep):
+        refs = [{"ref": "refs/tags/manager-v12.0.0", "object": {"type": "commit", "sha": "a"*40}}]
+        with patch.object(updates, "download", side_effect=[URLError(TimeoutError()), json.dumps(refs)]) as get:
+            self.assertEqual(updates.latest(), ("12.0.0", "a"*40))
+            self.assertEqual(get.call_count, 2)
+            self.assertEqual(*get.call_args_list)
+            sleep.assert_called_once_with(1)
+
+    @patch.object(updates.time, "sleep")
+    def test_504_fallback_pagination_and_staging(self, sleep):
+        errors = [HTTPError("url", 504, "Gateway Timeout", {}, None) for _ in range(2)]
+        first = [{"name": "alpha16", "commit": {"sha": "a"*40}}] * 100
+        version = updates.VERSION
+        second = [{"name": "manager-v" + version, "commit": {"sha": "b"*40}},
+                  {"name": "manager-v99.0.0-rc", "commit": {"sha": "c"*40}},
+                  {"name": "manager-v98.0.0", "commit": {"sha": "bad"}}]
+        responses = errors + [json.dumps(first), json.dumps(second), self.manifest, self.script]
+        with patch.object(updates, "VERSION", "0.0.1"), patch.object(updates, "download", side_effect=responses) as get:
+            self.assertEqual(updates.stage(self.base, version), version)
+            urls = [call.args[0] for call in get.call_args_list]
+            self.assertEqual(urls[:2], [updates.API + "/git/matching-refs/tags/manager-v"]*2)
+            self.assertEqual(urls[2:4], [updates.API + "/tags?per_page=100&page=" + str(i) for i in (1, 2)])
+            self.assertIn("/" + "b"*40 + "/", urls[-1])
+            sleep.assert_called_once_with(1)
+
+    @patch.object(updates.time, "sleep")
+    def test_unavailable_is_bounded(self, sleep):
+        with patch.object(updates, "download", side_effect=TimeoutError()) as get:
+            with self.assertRaises(updates.TemporaryFailure):
+                updates.stage(self.base, "12.0.0")
+            self.assertEqual(get.call_count, 4)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertFalse(any(self.base.iterdir()))
+
+    @patch.object(updates.time, "sleep")
+    def test_no_retry_for_rate_limits_or_invalid_data(self, sleep):
+        for error in (HTTPError("url", 429, "Limit", {}, None), HTTPError("url", 503, "Busy", {"Retry-After":"60"}, None),
+                      HTTPError("url", 403, "Forbidden", {}, None), ValueError("Invalid source")):
+            with patch.object(updates, "download", side_effect=error) as get:
+                with self.assertRaises(type(error)):
+                    updates.latest()
+                get.assert_called_once()
+        sleep.assert_not_called()
 
     def test_real_installer_staging(self):
         version = updates.VERSION

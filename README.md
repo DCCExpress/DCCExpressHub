@@ -399,6 +399,8 @@ Under **Updates → Hub updates**, select **Check for Hub updates** to list rele
 
 **Testing a local build** — In Manager 1.0.6 or later, open **Updates → Local Hub package**. Stop all trains, turn off track power, stop the Hub and back up your workspace. Select a trusted Linux archive from your computer (for example, `DCCExpressHub-0.1.0-alpha.16-linux-arm64.tar.gz` for a 64-bit Pi). Keep the original filename and paste the SHA-256 supplied by the builder. Select **Upload and install**. The Manager checks the checksum, version and CPU architecture and accepts up to 512 MiB. Start the Hub from **Overview** when ready. Local builds and GitHub releases have separate installation folders. **Restore previous installation** switches back to the previous software and settings, but does not restore workspace data.
 
+From Manager 1.0.8, a temporary connection failure or gateway timeout triggers one retry after a second. If the Manager tag search still fails, the updater checks the same repository's general tag list. Both paths use the same version and checksum checks. If GitHub is unavailable or rate-limits requests, try again later.
+
 Manager versions follow separate `manager-vX.Y.Z` tags. The updater checks the installer against the SHA-256 digest at the same GitHub commit and extracts only Manager application files. Changes to Linux permissions or the service launcher can still require the terminal installer.
 
 The Manager shows the server's IP address. When the Hub is running with network access enabled, scan the QR code from a phone on the same network or select **Open Hub**. Both use the Hub's IP address and HTTP port, so the phone does not need to resolve a `.local` name.

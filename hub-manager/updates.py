@@ -4,20 +4,30 @@ import gzip
 import hashlib
 import io
 import json
+import logging
+from http.client import IncompleteRead
 from pathlib import Path
 import re
 import shutil
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 REPO = "DCCExpress/DCCExpressHub"
+API = f"https://api.github.com/repos/{REPO}"
+LOG = logging.getLogger("manager")
 VERSION = json.loads(Path(__file__).with_name("version.json").read_text())["version"]
 FILES = ("version.json", "manager.py", "updates.py", "index.html", "app.js", "app.css",
          "LICENSE", "THIRD_PARTY_NOTICES.md")
 
 
-def fetch(url, limit):
-    with urllib.request.urlopen(url, timeout=25) as response:
+class TemporaryFailure(Exception):
+    pass
+
+
+def download(url, limit):
+    with urllib.request.urlopen(url, timeout=8 if url.startswith(API + "/") else 25) as response:
         if not response.geturl().startswith("https://"):
             raise ValueError("Insecure update source")
         data = response.read(limit + 1)
@@ -26,14 +36,50 @@ def fetch(url, limit):
     return data
 
 
+def fetch(url, limit):
+    for attempt in range(2):
+        try:
+            return download(url, limit)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+                if exc.code not in (408, 500, 502, 503, 504) or (exc.headers or {}).get("Retry-After"):
+                    raise
+            elif isinstance(exc, urllib.error.URLError) and not isinstance(exc.reason, (TimeoutError, ConnectionError)):
+                raise
+            if attempt:
+                raise TemporaryFailure(url) from exc
+            LOG.warning("Retrying Manager download after %s", exc)
+            time.sleep(1)
+
+
+def manager_tags():
+    try:
+        refs = json.loads(fetch(f"{API}/git/matching-refs/tags/manager-v", 2**20))
+    except TemporaryFailure:
+        LOG.warning("Manager ref search unavailable, using repository tags")
+        # A partial list may omit the newest version. Never install from it.
+        for page in range(1, 6):
+            tags = json.loads(fetch(f"{API}/tags?per_page=100&page={page}", 2**20))
+            if not isinstance(tags, list):
+                raise ValueError("Invalid GitHub tag list")
+            for tag in tags:
+                yield "refs/tags/" + tag["name"], tag["commit"]["sha"]
+            if len(tags) < 100:
+                return
+        raise ValueError("Incomplete GitHub tag list")
+    else:
+        for item in refs:
+            if item["object"]["type"] == "commit":
+                yield item["ref"], item["object"]["sha"]
+
+
 def latest():
-    refs = json.loads(fetch(f"https://api.github.com/repos/{REPO}/git/matching-refs/tags/manager-v", 2**20))
     candidates = {}
-    for item in refs:
-        match = re.fullmatch(r"refs/tags/manager-v(\d{1,6}\.\d{1,6}\.\d{1,6})", item["ref"])
-        obj = item["object"]
-        if match and obj["type"] == "commit" and re.fullmatch("[a-f0-9]{40}", obj["sha"]):
-            candidates[match[1]] = obj["sha"]
+    for ref, sha in manager_tags():
+        match = re.fullmatch(r"refs/tags/manager-v(\d{1,6}\.\d{1,6}\.\d{1,6})", ref)
+        if match and re.fullmatch("[a-f0-9]{40}", sha):
+            candidates[match[1]] = sha
     version = max([VERSION, *candidates], key=lambda v: tuple(map(int, v.split("."))))
     return version, candidates.get(version)
 

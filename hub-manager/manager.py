@@ -722,6 +722,9 @@ class Handler(BaseHTTPRequestHandler):
                 LOG.info("%s OK %s", cmd, result.get("version", ""))
         except Downgrade as exc:
             return self.reply(409, {"error": "downgrade", "directory": exc.args[0], "version": exc.args[1]})
+        except updates.TemporaryFailure as exc:
+            LOG.warning("%s failed after retry (%s)", cmd, exc.__cause__)
+            return self.reply(503, {"error": "managerUnavailable", "journal": journal(self.server.token)})
         except Problem as exc:
             LOG.warning("%s: %s", cmd, exc)
             return self.reply(400, {"error": str(exc), "journal": journal(self.server.token)})

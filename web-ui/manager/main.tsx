@@ -176,6 +176,11 @@ const messages = {
     "Der neue Manager konnte nicht starten. Die vorherige Version läuft.",
     "Az új Manager nem indult el. Az előző verzió fut.",
   ],
+  managerUnavailable: [
+    "GitHub did not respond after retrying. Your Manager is unchanged. Try again later.",
+    "GitHub antwortet auch nach einem erneuten Versuch nicht. Der Manager bleibt unverändert. Versuche es später erneut.",
+    "A GitHub többszöri próbálkozásra sem elérhető. A Manager változatlan maradt. Próbáld újra később.",
+  ],
   managerFailed: [
     "Manager update failed. Check again.",
     "Manager-Update fehlgeschlagen. Erneut prüfen.",
