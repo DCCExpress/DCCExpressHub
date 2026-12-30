@@ -19,6 +19,7 @@ import threading
 import time
 from collections import deque
 import urllib.request
+from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP = Path(__file__).resolve().parent
@@ -36,6 +37,8 @@ ENV = BACKEND / ".env.linux"
 API = "https://api.github.com/repos/DCCExpress/DCCExpressHub/releases"
 ARCH = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine())
 LOCK = threading.Lock()
+UPLOAD_LOCK = threading.Lock()
+MAX_PACKAGE = 512 * 1024**2
 POWER_ACTIONS = {"linuxReboot": "reboot", "linuxPoweroff": "poweroff"}
 LOG = logging.getLogger("manager")
 PROFILES = {
@@ -337,11 +340,12 @@ def unpack(stream, stage, name, digest):
     root = stage / name[:-7]
     with tarfile.open(fileobj=stream, mode="r:gz") as archive:
         size = 0
-        for item in archive:
+        for index, item in enumerate(archive):
             size += item.size
             path = Path(item.name)
             if (not path.parts or path.parts[0] != root.name or ".." in path.parts or
-                    not (item.isfile() or item.isdir()) or size > 1024**3):
+                    not (item.isfile() or item.isdir()) or item.issparse() or
+                    item.size < 0 or index >= 4096 or size > 1024**3):
                 raise Problem("invalid")
             archive.extract(item, stage, filter="data")
     binary = root / BACKEND / "DCCExpressHub.Net"
@@ -393,15 +397,67 @@ def refresh_hub_unit():
             raise
 
 
-def install(ref, fields, confirmed=None):
+def upload_package(source, length, metadata):
+    """Keep the request off the Pi's RAM and out of the systemd lock during transfer."""
+    name = metadata["name"]
+    digest = metadata["sha256"]
+    if not 0 < length <= MAX_PACKAGE:
+        raise Problem("uploadSize")
+    if not name.endswith(".tar.gz") or len(name) > 120 or not name.isascii() or not hub_version(name[:-7]):
+        raise Problem("uploadPackage")
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise Problem("checksum")
+    if not UPLOAD_LOCK.acquire(blocking=False):
+        raise Problem("uploadBusy")
+    try:
+        stopped()
+        with tempfile.TemporaryFile(dir=BASE) as stream:
+            while length:
+                chunk = source.read(min(length, 1024 * 1024))
+                if not chunk:
+                    raise Problem("uploadPackage")
+                stream.write(chunk)
+                length -= len(chunk)
+            stream.seek(0)
+            with LOCK:
+                if (BASE / "manager-pending").exists():
+                    raise Problem("updating")
+                install(name, metadata["config"], metadata.get("confirm"), upload=(stream, digest))
+                return action({"action": "status"})
+    finally:
+        UPLOAD_LOCK.release()
+
+
+def verify_local(root, name):
+    expected = hub_version(name[:-7])[1]
+    with (root / BACKEND / "DCCExpressHub.Net").open("rb") as binary:
+        header = binary.read(20)
+    if (header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") !=
+            {"arm64": 183, "x64": 62}[ARCH]):
+        raise Problem("uploadPackage")
+    version = root / "VERSION"
+    ui = root / "web-ui/dist/version.json"
+    if (not version.is_file() or version.stat().st_size > 128 or
+            not ui.is_file() or ui.stat().st_size > 4096 or
+            version.read_text(encoding="utf8").strip() != expected or
+            json.loads(ui.read_bytes())["version"] != expected or (root / ENV).exists()):
+        raise Problem("uploadPackage")
+
+
+def install(ref, fields, confirmed=None, *, upload=None):
     stopped()
-    name, url, digest = release(ref)
+    if upload:
+        stream, digest = upload
+        name = ref
+    else:
+        name, url, digest = release(ref)
     current = folder()
-    before = hub_version(current.name) if current else None
+    before = hub_version(current.name.partition("-local-")[0]) if current else None
     after = hub_version(name[:-7])
-    if before and after and after[0] < before[0] and confirmed != name[:-7]:
-        raise Downgrade(name[:-7], after[1])
-    dest = BASE / "versions" / name[:-7]
+    directory = name[:-7] + ("-local-" + digest[:16] if upload else "")
+    if before and after and after[0] < before[0] and confirmed != directory:
+        raise Downgrade(directory, after[1])
+    dest = BASE / "versions" / directory
     dest.parent.mkdir(exist_ok=True)
     cached = dest.exists()
     if cached:
@@ -410,11 +466,21 @@ def install(ref, fields, confirmed=None):
         if dest.is_symlink() or any(not (dest / f).is_file() or
                                     not (dest / f).resolve().is_relative_to(dest.resolve()) for f in required):
             raise Problem("unsupported")
-    else:
+    if upload:
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            try:
+                new = unpack(stream, Path(tmp), name, digest)
+                verify_local(new, name)
+            except (tarfile.TarError, EOFError, ValueError, KeyError, TypeError) as exc:
+                raise Problem("uploadPackage") from exc
+            if not cached:
+                stopped()
+                new.rename(dest)
+    elif not cached:
         with tempfile.TemporaryDirectory(dir=BASE) as tmp, tempfile.TemporaryFile(dir=BASE) as stream:
             with urllib.request.urlopen(url, timeout=60) as source:
                 while chunk := source.read(1024 * 1024):
-                    if stream.tell() + len(chunk) > 512 * 1024**2:
+                    if stream.tell() + len(chunk) > MAX_PACKAGE:
                         raise Problem("invalid")
                     stream.write(chunk)
             stream.seek(0)
@@ -583,12 +649,23 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, (APP / name).read_bytes(), mime)
 
     def do_POST(self):
-        if self.path != "/api" or not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
+        if self.path not in ("/api", "/api/upload") or not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
                                                           b"Bearer " + self.server.token):
             return self.reply(401, {"error": "login"})
         cmd = "request"
         try:
             length = int(self.headers["Content-Length"])
+            if self.path == "/api/upload":
+                cmd = "upload"
+                if (self.headers.get_content_type() != "application/octet-stream" or
+                        "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length")) != 1):
+                    raise Problem("invalid")
+                self.connection.settimeout(60)
+                info = json.loads(unquote(self.headers["X-Hub-Package"]))
+                result = upload_package(self.rfile, length, info)
+                result.update(connection_info(self.connection.getsockname()[0], result))
+                LOG.info("Local Hub installed %s", result["version"])
+                return self.reply(200, result)
             if not 0 < length < 8192:
                 raise Problem("invalid")
             data = json.loads(self.rfile.read(length))

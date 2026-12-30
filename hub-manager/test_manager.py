@@ -54,6 +54,69 @@ class ManagerTest(unittest.TestCase):
              patch.object(m.urllib.request, "urlopen", return_value=io.BytesIO(data)):
             return m.action(dict(action="install", release=tag, config=m.public(m.read_config(m.folder()))))
 
+    def local(self, version="0.1.0-alpha.16", machine=183, marker=b"", extra=None):
+        root = f"DCCExpressHub-{version}-linux-arm64"
+        buf = io.BytesIO()
+        files = {
+            "desktop/DCCExpressHub.Net/DCCExpressHub.Net":
+                b"\x7fELF\x02\x01" + bytes(12) + machine.to_bytes(2, "little") + marker,
+            "web-ui/dist/index.html": b"Hub",
+            "web-ui/dist/version.json": m.json.dumps({"version": version}).encode(),
+            "VERSION": version.encode(),
+        }
+        with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+            for path, data in (files | (extra or {})).items():
+                item = tarfile.TarInfo(root + "/" + path)
+                item.size = len(data)
+                archive.addfile(item, io.BytesIO(data))
+        return buf.getvalue(), dict(name=root + ".tar.gz", sha256=hashlib.sha256(buf.getvalue()).hexdigest(),
+                                    config=m.public(m.read_config(m.folder())))
+
+    @patch.object(m, "ARCH", "arm64")
+    def test_local_pi_update_rollback_and_official_release(self):
+        self.model.write_bytes(b"Raspberry Pi 3 Model B")
+        previous = self.install("0.1.0-alpha.15")
+        data, info = self.local()
+        info["config"]["http"] = "5176"
+        result = m.upload_package(io.BytesIO(data), len(data), info)
+        self.assertIn("-local-", result["version"])
+        self.assertFalse(result["running"])
+        self.assertEqual(result["config"]["http"], "5176")
+        self.assertIn("DCCEXPRESS_PI_SHUTDOWN=1", m.UNIT_FILE.read_text())
+        self.assertEqual(m.action({"action": "rollback"})["version"], previous["version"])
+        self.assertEqual(m.upload_package(io.BytesIO(data), len(data), info)["version"], result["version"])
+        data, info = self.local(marker=b"second")
+        self.assertNotEqual(m.upload_package(io.BytesIO(data), len(data), info)["version"], result["version"])
+        self.assertEqual(self.install("0.1.0-alpha.16")["version"], info["name"][:-7])
+
+    @patch.object(m, "ARCH", "arm64")
+    def test_local_rejects_bad_packages_and_busy_hub(self):
+        original = self.install("0.1.0-alpha.15")
+        for data, info in (self.local(machine=62), self.local(extra={"VERSION": b"wrong"}),
+                           self.local(extra={"../escape": b"x"}), self.local(extra={str(m.ENV): b"env"})):
+            with self.assertRaises(m.Problem):
+                m.upload_package(io.BytesIO(data), len(data), info)
+        data, info = self.local()
+        for length, overrides in [(len(data), {"sha256": "0"*64}), (len(data)+1, {}),
+                                  (m.MAX_PACKAGE+1, {}), (len(data), {"name": "../x.tar.gz"})]:
+            with self.assertRaises(m.Problem):
+                m.upload_package(io.BytesIO(data), length, info | overrides)
+        self.active = True
+        with self.assertRaisesRegex(m.Problem, "stopFirst"):
+            m.upload_package(io.BytesIO(data), len(data), info)
+        self.assertEqual(m.folder().name, original["version"])
+        self.assertEqual(len(list((m.BASE / "versions").iterdir())), 1)
+
+    @patch.object(m, "ARCH", "arm64")
+    def test_local_downgrade_confirmation(self):
+        data, info = self.local()
+        m.upload_package(io.BytesIO(data), len(data), info)
+        data, info = self.local("0.1.0-alpha.15")
+        with self.assertRaises(m.Downgrade) as prompt:
+            m.upload_package(io.BytesIO(data), len(data), info)
+        info["confirm"] = prompt.exception.args[0]
+        self.assertEqual(m.upload_package(io.BytesIO(data), len(data), info)["version"], info["confirm"])
+
     def test_performance(self):
         history = m.Performance()
         for i in range(1201):

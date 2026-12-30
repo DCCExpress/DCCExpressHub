@@ -4,6 +4,7 @@ import {
   IconLayoutDashboard,
   IconSettings,
   IconCloudDownload,
+  IconUpload,
   IconServer,
   IconLogout,
   IconWorld,
@@ -16,6 +17,7 @@ import {
   Button,
   Card,
   Container,
+  FileInput,
   Group,
   MantineProvider,
   PasswordInput,
@@ -36,6 +38,20 @@ import { version } from "../../hub-manager/version.json";
 import { QRCodeSVG } from "qrcode.react";
 
 const messages = {
+  localPackage: ["Local Hub package", "Lokales Hub-Paket", "Helyi Hub-csomag"],
+  upload: ["Upload and install", "Hochladen und installieren", "Feltöltés és telepítés"],
+  uploadHint: [
+    "Use only a trusted build. Paste the SHA-256 from the sender. The Hub stays stopped after installation.",
+    "Nur vertrauenswürdige Pakete verwenden. Den SHA-256-Wert des Absenders einfügen. Der Hub bleibt nach der Installation gestoppt.",
+    "Csak megbízható csomagot válassz. Illeszd be a készítőtől kapott SHA-256 értéket. A Hub telepítés után leállítva marad.",
+  ],
+  uploadPackage: [
+    "Invalid Hub package. Check the original file name, version and architecture.",
+    "Ungültiges Hub-Paket. Originaldateinamen, Version und Architektur prüfen.",
+    "Érvénytelen Hub-csomag. Ellenőrizd az eredeti fájlnevet, a verziót és az architektúrát.",
+  ],
+  uploadBusy: ["Another upload is in progress.", "Ein Upload läuft bereits.", "Már folyamatban van egy feltöltés."],
+  uploadSize: ["Select a non-empty package up to 512 MiB.", "Ein nicht leeres Paket bis 512 MiB wählen.", "A csomag nem lehet üres vagy 512 MiB-nál nagyobb."],
   hubPerformance: ["Hub performance", "Hub-Leistung", "Hub teljesítménye"],
   hubCpu: ["Hub CPU", "Hub-CPU", "Hub CPU-terhelése"],
   hubMemory: ["Hub memory (RSS)", "Hub-Speicher (RSS)", "Hub memória (RSS)"],
@@ -455,12 +471,15 @@ function Manager() {
   const [key, setKey] = useState(sessionStorage.getItem("managerKey") || "");
   const [state, setState] = useState<Status>();
   const [release, setRelease] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [digest, setDigest] = useState("");
   const [releases, setReleases] = useState<HubRelease[]>();
   const [selectedTag, setSelectedTag] = useState("");
   const [downgrade, setDowngrade] = useState<{
     directory: string;
     version: string;
     ref: string;
+    upload: boolean;
   }>();
   const [confirmed, confirm] = useState(false);
   const [busy, setBusy] = useState("");
@@ -516,13 +535,20 @@ function Manager() {
       setLog(undefined);
     }
     try {
-      const response = await fetch("/api", {
+      const upload = action === "upload" ? file : null;
+      if (action === "upload" && !upload) return;
+      const response = await fetch(upload ? "/api/upload" : "/api", {
         method: "POST",
         headers: {
           Authorization: "Bearer " + key.trim(),
-          "Content-Type": "application/json",
+          ...(upload ? {
+            "Content-Type": "application/octet-stream",
+            "X-Hub-Package": encodeURIComponent(JSON.stringify({
+              name: upload.name, sha256: digest.toLowerCase(), config: state?.config, confirm: approved,
+            })),
+          } : { "Content-Type": "application/json" }),
         },
-        body: JSON.stringify({
+        body: upload ?? JSON.stringify({
           action,
           target: action === "managerUpdate" ? latest : undefined,
           confirm: action === power ? power : approved,
@@ -537,6 +563,7 @@ function Manager() {
             directory: result.directory,
             version: result.version,
             ref,
+            upload: !!upload,
           });
           return;
         }
@@ -570,6 +597,10 @@ function Manager() {
       if (action === "journal") {
         setLog(result.journal);
         return;
+      }
+      if (upload || action === "status" && !state) {
+        setFile(null);
+        setDigest("");
       }
       setState(result);
       confirm(false);
@@ -1104,6 +1135,48 @@ function Manager() {
                           )}
                         </Stack>
                       </details>
+                      <Stack gap="xs" pt="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
+                        <Group gap="xs">
+                          <IconUpload size={19} />
+                          <Text fw={600}>{t("localPackage")}</Text>
+                          <Badge variant="light">Linux {state.arch}</Badge>
+                        </Group>
+                        <Text size="sm" c="dimmed">{t("uploadHint")}</Text>
+                        <FileInput
+                          aria-label={t("localPackage")}
+                          placeholder={`DCCExpressHub-…-linux-${state.arch}.tar.gz`}
+                          accept=".tar.gz,.gz"
+                          clearable
+                          value={file}
+                          disabled={!!busy}
+                          error={file && (!file.size || file.size > 512 * 1024 ** 2)
+                            ? t("uploadSize") : file && !file.name.endsWith(`-linux-${state.arch}.tar.gz`)
+                              ? t("uploadPackage") : undefined}
+                          onChange={(next) => {
+                            setFile(next);
+                            setDigest("");
+                            setDowngrade(undefined);
+                            setDone(false);
+                            setError("");
+                          }}
+                        />
+                        {file && <>
+                          <TextInput label="SHA-256" autoComplete="off" spellCheck={false}
+                            value={digest} disabled={!!busy}
+                            onChange={(e) => {
+                              setDigest(e.currentTarget.value.trim());
+                              setDowngrade(undefined);
+                            }}
+                            error={digest && !/^[a-f0-9]{64}$/i.test(digest) ? t("checksum") : undefined}
+                          />
+                          <Group>
+                            {button("upload", state.running || !!downgrade || !file.size ||
+                              file.size > 512 * 1024 ** 2 || !file.name.endsWith(`-linux-${state.arch}.tar.gz`) ||
+                              !/^[a-f0-9]{64}$/i.test(digest))}
+                            {state.running && <Text size="sm" c="orange">{t("stopHub")}</Text>}
+                          </Group>
+                        </>}
+                      </Stack>
                       {downgrade && (
                         <Alert color="orange">
                           {t("hubOlder")}
@@ -1119,7 +1192,7 @@ function Manager() {
                               disabled={state.running || !!busy}
                               onClick={() =>
                                 void run(
-                                  "install",
+                                  downgrade.upload ? "upload" : "install",
                                   downgrade.ref,
                                   downgrade.directory,
                                 )
