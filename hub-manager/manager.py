@@ -73,6 +73,7 @@ def health(proc=Path("/proc"), thermal=Path("/sys/class/thermal")):
     info = {"model": read(proc / "device-tree/model") or platform.node(),
             "cores": os.cpu_count()}
     ticks = read(proc / "stat").split("\n", 1)[0].split()
+    info["sampled_at"] = time.monotonic()
     if ticks[:1] == ["cpu"] and len(ticks) >= 5 and all(v.isdecimal() for v in ticks[1:9]):
         values = list(map(int, ticks[1:9]))
         info.update(total=sum(values), idle=sum(values[3:5]))
@@ -120,10 +121,12 @@ def hub_process(proc=Path("/proc")):
 
 
 class Performance:
-    def __init__(self):
+    def __init__(self, ticks_per_second=None):
         self.lock = threading.Lock()
         self.points = deque(maxlen=1200)
         self.latest = {}
+        self.hz = ticks_per_second or (os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 0)
+        self.sampled_at = None
 
     def record(self, sample, now):
         with self.lock:
@@ -132,20 +135,28 @@ class Performance:
                 self.latest = {}
             while self.points and now - self.points[0][0] >= 3600000:
                 self.points.popleft()
-            if self.points and all(k in sample and k in self.latest for k in ("idle", "total")):
-                total = sample["total"] - self.latest["total"]
-                idle = sample["idle"] - self.latest["idle"]
-                if total > 0 and 0 <= idle <= total:
-                    sample["cpu"] = round(100 * (total - idle) / total, 2)
+            stamp = sample.pop("sampled_at", None)
+            cores = sample.get("cores")
+            # Periodic CPU accounting can miss short tasks. Measure capacity from
+            # elapsed time on all online cores, independent of the busy tick sum.
+            capacity = 0
+            if (self.points and stamp is not None and self.sampled_at is not None
+                    and cores and cores == self.latest.get("cores")):
+                capacity = (stamp - self.sampled_at) * self.hz * cores
+            self.sampled_at = stamp
             hub = sample.get("hub", {})
             previous = self.latest.get("hub", {})
             same = "pid" in hub and all(hub[k] == previous.get(k) for k in ("pid", "start"))
-            # /proc/stat counts ticks across all cores, so 100% is the whole machine.
-            if same and "total" in sample and "total" in self.latest:
-                total = sample["total"] - self.latest["total"]
-                ticks = hub["ticks"] - previous["ticks"]
-                if total > 0 and ticks >= 0:
-                    hub["cpu"] = min(100, round(100 * ticks / total, 2))
+            if capacity > 0:
+                ticks = hub["ticks"] - previous["ticks"] if same else 0
+                if same and 0 <= ticks <= capacity + 1:
+                    hub["cpu"] = min(100, round(100 * ticks / capacity, 2))
+                if "idle" in sample and "idle" in self.latest:
+                    idle = sample["idle"] - self.latest["idle"]
+                    if 0 <= idle <= capacity + 2:
+                        # The two reads aren't atomic. Known process time is a
+                        # lower bound on machine usage even at tick boundaries.
+                        sample["cpu"] = max(hub.get("cpu", 0), round(100 * (capacity - idle) / capacity, 2))
             memory = round(100 * sample["used"] / sample["memory"], 2) if sample.get("memory") else None
             self.points.append((now, sample.get("cpu"), memory, sample.get("temperature"),
                                 hub.get("cpu"), hub.get("rss"), int(not same)))

@@ -164,7 +164,9 @@ export function Health({ token }: { token: string }) {
             <Text className="reading">
               {value === undefined
                 ? "—"
-                : format(value) + (thermal ? " °C" : "%")}
+                : title === "processor"
+                  ? value.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) + "%"
+                  : format(value) + (thermal ? " °C" : "%")}
             </Text>
             <Text size="xs" c="dimmed" mb="sm">
               {detail || "—"}

@@ -118,9 +118,9 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(m.upload_package(io.BytesIO(data), len(data), info)["version"], info["confirm"])
 
     def test_performance(self):
-        history = m.Performance()
+        history = m.Performance(ticks_per_second=100)
         for i in range(1201):
-            history.record(dict(total=i*100, idle=i*75, used=1, memory=4), i*3000)
+            history.record(dict(sampled_at=i*3, cores=4, total=i*1200, idle=i*900, used=1, memory=4), i*3000)
         rows = history.snapshot(None)["history"]
         self.assertEqual(len(rows), 1200)
         self.assertEqual(rows[0], (3000, 25, 25, None, None, None, 1))
@@ -128,6 +128,23 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(history.snapshot(3600000)["history"], [])
         history.record({}, 7200000)
         self.assertEqual(history.snapshot(None)["history"], [(7200000, None, None, None, None, None, 1)])
+
+    def test_cpu_capacity_and_tick_drift(self):
+        history = m.Performance(ticks_per_second=100)
+        def record(seconds, total, idle, ticks, cores=4):
+            history.record(dict(sampled_at=seconds, cores=cores, total=total, idle=idle,
+                                hub=dict(pid=42, start=10, ticks=ticks)), int(seconds*1000))
+            state = history.snapshot(None)
+            result = state.get("cpu"), state["hub"].get("cpu")
+            self.assertEqual(result, state["history"][-1][1:5:3])
+            return result
+        self.assertEqual(record(0, 0, 0, 0), (None, None))
+        # Old tick sum: 29/1173 = 2.47% system vs 40/1173 = 3.41% Hub.
+        self.assertEqual(record(3, 1173, 1144, 40), (4.67, 3.33))
+        self.assertEqual(record(5.5, 2173, 1894, 140), (25, 10))
+        self.assertEqual(record(8.5, 3373, 3055, 180), (3.33, 3.33))
+        self.assertEqual(record(11.5, 3973, 3505, 240, 2), (None, None))
+        self.assertEqual(record(14.5, 4573, 3955, 300, 2), (25, 10))
 
     def test_hub_samples(self):
         with tempfile.TemporaryDirectory() as root, patch.object(m, "ctl", return_value="42") as command, \
@@ -141,7 +158,7 @@ class ManagerTest(unittest.TestCase):
             self.assertEqual(hub, dict(pid=42, start=1000, ticks=100, threads=19, uptime=100, rss=1))
             history = m.Performance()
             for i, current in enumerate([hub, dict(hub, ticks=120), dict(hub, start=2000, ticks=150), {}]):
-                history.record(dict(total=i*400, hub=current), i*3000)
+                history.record(dict(sampled_at=i*4, cores=1, total=i*400, hub=current), i*4000)
             self.assertEqual([p[4:] for p in history.snapshot(None)["history"]],
                              [(None, 1, 1), (5, 1, 0), (None, 1, 1), (None, None, 1)])
             stat.unlink()
