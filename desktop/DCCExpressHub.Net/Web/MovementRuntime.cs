@@ -31,6 +31,7 @@ public sealed record MovementRuntimeState(
     internal bool StationSectionBlocked { get; init; }
     internal int? StationSectionTarget { get; init; }
     public MovementDisplayLeg[] PlannedLegs { get; init; } = [];
+    public SurveyReading? Survey { get; init; }
 }
 
 public sealed record MovementDisplayLeg(int? FromBlockId, int? ToBlockId,
@@ -311,6 +312,7 @@ public sealed partial class MovementRuntime
         public readonly SemaphoreSlim ThrottleGate = new(1,1);
         public string? SafetyError { get; set; }
         public bool MotionStartedPublished { get; set; }
+        public TrackSurvey? Survey { get; init; }
         public bool ResumeAfterExternalHold { get; set; }
         public string? ActiveLegOwnerId { get; set; }
         public int? CurrentBlockId { get; set; }
@@ -1478,6 +1480,7 @@ public sealed partial class MovementRuntime
                 ? Math.Clamp(execution.DesiredSpeed, 0, 126)
                 : 0;
 
+        execution.Survey?.Throttle(speed);
         var live = _hubState.Locos.GetValueOrDefault(
             execution.LocoAddress,
             new(execution.LocoAddress, 0, execution.Forward, 0));
@@ -4085,6 +4088,7 @@ public sealed partial class MovementRuntime
 
     async Task RunExecution(Execution execution)
     {
+        if (execution.Survey is { } survey) _layout.SurveyEntry += survey.OnEntry;
         try
         {
             await ArmDirection(execution);
@@ -4179,6 +4183,7 @@ public sealed partial class MovementRuntime
                     CurrentResourceKey = null,
                     ActiveRouteResourceKey = null,
                     Info = "Movement completed",
+                    Survey = execution.Survey?.Result(),
                     Error = null
                 });
         }
@@ -4274,6 +4279,7 @@ public sealed partial class MovementRuntime
         }
         finally
         {
+            if (execution.Survey is { } observer) _layout.SurveyEntry -= observer.OnEntry;
             if (execution.Page.StationCertain != null)
             {
                 _dispatcher.ReleaseStationSection(execution.StationOwner);
@@ -4608,22 +4614,28 @@ public sealed partial class MovementRuntime
         return null;
     }
 
+    internal Dictionary<int, int> SurveySensors(MovementPageModel page) =>
+        TrackSurvey.Sensors(_planBuilder.Build(page));
+
     public (bool Ok, string? Error) StartTransient(
         MovementPageModel page,
         bool calibrationBypass = true,
         MovementPageModel[]? stationAlternatives = null,
-        CancellationToken startCancellation = default) =>
+        CancellationToken startCancellation = default,
+        SurveyReference? survey = null) =>
         StartSavedPage(
             page,
             calibrationBypass,
             stationAlternatives,
-            startCancellation);
+            startCancellation,
+            survey);
 
     (bool Ok, string? Error) StartSavedPage(
         MovementPageModel page,
         bool calibrationBypass,
         MovementPageModel[]? stationAlternatives = null,
-        CancellationToken startCancellation = default)
+        CancellationToken startCancellation = default,
+        SurveyReference? survey = null)
     {
         if (!calibrationBypass &&
             _exclusiveGate.CalibrationActive)
@@ -4644,6 +4656,10 @@ public sealed partial class MovementRuntime
         try
         {
             plan = _planBuilder.Build(page);
+            if (survey is { } pair && (!quickRoute || calibrationBypass || !TrackSurvey.Fits(pair, plan) ||
+                (_layout.TryGetSensorState(pair.First, out var firstOn) && firstOn) ||
+                (_layout.TryGetSensorState(pair.Second, out var secondOn) && secondOn)))
+                return (false, "survey_invalid");
             if (page.StationCertain == null && ClosedBlock(plan) is string closure) return (false, closure);
         }
         catch (Exception ex)
@@ -4877,6 +4893,7 @@ public sealed partial class MovementRuntime
             {
                 Page = page,
                 Plan = plan,
+                Survey = survey == null ? null : new TrackSurvey(survey, page.Speed),
                 StationAlternatives = alternatives.ToArray(),
                 LocoAddress =
                     sourceBlock.LocoAddress,

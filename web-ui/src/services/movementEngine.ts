@@ -28,6 +28,7 @@ export type MovementEngineStatus =
   | "error";
 
 export type MovementEngineState = {
+  survey?: { reference: SurveyReference; speedStep: number; seconds: number | null; mmPerSecond: number | null } | null | undefined;
   movementName?: string | undefined;
   routeDescription?: string | null | undefined;
   currentBlockName?: string | null | undefined;
@@ -162,6 +163,7 @@ function applyBackendState(
 
   const next:
     MovementEngineState = {
+    survey: state.survey,
     movementName: state.movementName,
     routeDescription: state.routeDescription,
     currentBlockName: state.currentBlockName,
@@ -492,8 +494,19 @@ export async function startMovement(
   }
 }
 
+export type SurveyReference = { first: number; second: number; distanceMm: number };
+
+export async function surveySensors(page: MovementPage) {
+  const id = requestId("surveySensors");
+  const response = await wsApi.request("movementCommand", { requestId: id, action: "surveySensors", page },
+    "movementResponse", data => data.requestId === id, 10000);
+  if (!response.ok || !response.extra?.sensors) throw new Error(i18next.t("ui.surveyInvalid"));
+  return Object.entries(response.extra.sensors).map(([key, position]) => ({ address: Number(key), position }))
+    .sort((a, b) => a.position - b.position);
+}
+
 /** Start a one-off Drive to block movement without writing to Saved Movements. */
-export async function startTransientMovement(page: MovementPage): Promise<void> {
+export async function startTransientMovement(page: MovementPage, reference?: SurveyReference): Promise<void> {
   installTracking();
   if (getMovementEngineState(page.id).status === "running") {
     throw new Error(`Movement "${page.name}" is already running.`);
@@ -503,13 +516,14 @@ export async function startTransientMovement(page: MovementPage): Promise<void> 
   const id = requestId("startTransient");
   const response = await wsApi.request(
     "movementCommand",
-    { requestId: id, action: "startTransient", page },
+    { requestId: id, action: reference ? "startSurvey" : "startTransient", page, ...(reference ? { reference } : {}) },
     "movementResponse",
     data => data.requestId === id,
     10000
   );
   if (!response.ok) {
-    const message = quickRouteError(response.message || "Quick route could not be started.", i18next.t);
+    const message = response.message === "survey_invalid" ? i18next.t("ui.surveyInvalid")
+      : quickRouteError(response.message || "Quick route could not be started.", i18next.t);
     publishMovementStartRejection(page, message);
     throw new Error(message);
   }

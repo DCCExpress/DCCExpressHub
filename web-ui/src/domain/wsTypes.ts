@@ -448,6 +448,7 @@ export type SequentialMovementStatePayload = {
 
 export type MovementResponsePayload = WsCommandResponseMeta & {
   extra?: {
+    sensors?: Record<string, number>;
     state?: MovementRuntimeStatePayload;
     states?: MovementRuntimeStatePayload[];
     count?: number;

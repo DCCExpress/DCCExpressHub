@@ -1,6 +1,9 @@
 using DCCExpressHub.Net.CommandCenter;
 using Hub = DCCExpressHub.Net.Web;
 
+TrackSurveyTests.Run();
+await ArrivalTests.SurveyRuns();
+
 static void Expect(string frame, ushort expectedId, bool expectedThrown)
 {
     if (!DccExTurnoutFeedbackParser.TryParse(frame, out var id, out var thrown) ||

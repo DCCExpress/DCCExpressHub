@@ -1,6 +1,6 @@
 DCCExpressHub Alpha 16 installation and build instructions
 
-Version: 0.1.0-alpha.16
+Version: 0.1.0-alpha.17
 Branch: alpha16
 
 Versioning:
@@ -14,7 +14,7 @@ Versioning:
 
 Windows desktop:
 - .\build-desktop.ps1 -Configuration Release -Publish
-- Output: dist/desktop/DCCExpressHub-0.1.0-alpha.16-win-x64.zip
+- Output: dist/desktop/DCCExpressHub-0.1.0-alpha.17-win-x64.zip
 
 Linux:
 - Build the standalone Alpha 16 Manager installer from web-ui with npm ci and npm run build:manager.
@@ -32,7 +32,7 @@ Linux:
 
 Android:
 - Experimental .NET 10 / MAUI app; network command-station connections only.
-- ApplicationVersion = 16, ApplicationDisplayVersion = 0.1.0-alpha.16.
+- ApplicationVersion = 17, ApplicationDisplayVersion = 0.1.0-alpha.17.
 
 Embedded firmware build targets (Sunton ESP32-S3 8048S043):
 - sunton-8048s043-dccex

@@ -1521,6 +1521,8 @@ public sealed partial class LayoutRuntime
         }
     }
 
+    internal event Action<ushort, long>? SurveyEntry;
+
     public bool SetSensor(ushort address, bool on)
     {
         var received = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1615,6 +1617,7 @@ public sealed partial class LayoutRuntime
             }
         }
 
+        if (changed && on) SurveyEntry?.Invoke(address, received);
         // Block ownership is already committed while holding _gate.
         // Emit changes only AFTER releasing it, before sensorChanged so
         // tracking and Movement observers see the authoritative assignment.

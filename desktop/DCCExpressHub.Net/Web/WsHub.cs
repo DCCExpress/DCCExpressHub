@@ -2688,6 +2688,8 @@ public sealed class WsHub
                     return;
                 }
 
+            case "surveySensors":
+            case "startSurvey":
             case "startTransient":
                 {
                     if (!data.TryGetProperty("page", out var pageJson) ||
@@ -2716,7 +2718,33 @@ public sealed class WsHub
                         return;
                     }
 
-                    var result = Movement.StartTransient(page, calibrationBypass: false);
+                    if (action == "surveySensors")
+                    {
+                        Dictionary<int, int> sensors;
+                        try { sensors = Movement.SurveySensors(page); }
+                        catch (InvalidOperationException) { await Reply(false, "survey_invalid"); return; }
+                        await Reply(true, extra: new { sensors });
+                        return;
+                    }
+                    SurveyReference? survey = null;
+                    if (action == "startSurvey")
+                    {
+                        var tracking = TrainTracking.Snapshot();
+                        if (!tracking.Enabled || !tracking.Active || !tracking.Ready ||
+                            page.RouteRef == null || page.Speed is < 1 or > 126 ||
+                            !tracking.Locos.Any(l => l.LocoAddress == page.ExpectedLocoAddress &&
+                                l.Confidence == "certain" && l.CurrentBlockId == page.RouteRef.FromBlockId) ||
+                            !data.TryGetProperty("reference", out var reference) ||
+                            reference.ValueKind != JsonValueKind.Object)
+                        {
+                            await Reply(false, "survey_invalid");
+                            return;
+                        }
+                        try { survey = reference.Deserialize<SurveyReference>(JsonSerializerOptions.Web); }
+                        catch (JsonException) { await Reply(false, "survey_invalid"); return; }
+                        if (survey == null) { await Reply(false, "survey_invalid"); return; }
+                    }
+                    var result = Movement.StartTransient(page, calibrationBypass: false, survey: survey);
                     await Reply(result.Ok, result.Error, new
                     {
                         state = Movement.GetState(page.Id)

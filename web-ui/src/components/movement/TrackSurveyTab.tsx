@@ -1,0 +1,146 @@
+import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import { IconRulerMeasure } from "@tabler/icons-react";
+import { useEffect, useMemo, useState } from "react";
+import type { Loco } from "@domain/types";
+import { createMovementPage } from "@/domain/movement";
+import { LayoutView } from "@/models/editor/core/LayoutView";
+import { loadAutomationMovement } from "@/services/automationApi";
+import { buildAutomationSensorCatalog } from "@/services/automationSensorCatalog";
+import type { LiveMovementTask } from "@/services/locoTaskStatus";
+import { abortMovement, startTransientMovement, stopMovement, surveySensors } from "@/services/movementEngine";
+import { applyMovementRouteCandidate, buildMovementRouteCandidates, loadMovementLayout } from "@/services/movementRouteCatalog";
+import { getTrainTrackingState, subscribeTrainTrackingState } from "@/services/trainTrackingRuntime";
+import { routeStartCheck } from "../routes/routeValidation";
+import { useMovementTranslation } from "./movementI18n";
+
+async function routesFrom(block: number) {
+  const [layout, document] = await Promise.all([loadMovementLayout(), loadAutomationMovement()]);
+  const check = routeStartCheck(LayoutView.fromJSON(layout));
+  const names = new Map(buildAutomationSensorCatalog(layout).map(s => [s.address, s.name]));
+  return buildMovementRouteCandidates(layout, document)
+    .filter(r => r.fromBlockId === block && r.toBlockId !== block && r.locoDirection !== "unknown")
+    .map(r => ({ ...r, issue: check(r), names }));
+}
+
+export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks: LiveMovementTask[] }) {
+  const t = useMovementTranslation();
+  const [tracking, setTracking] = useState(getTrainTrackingState);
+  useEffect(() => subscribeTrainTrackingState(setTracking), []);
+  const [address, choose] = useState<string | null>(null);
+  const loco = locos.find(l => String(l.address) === address);
+  const tracked = tracking.locos.find(l => l.locoAddress === loco?.address);
+  const source = tracking.enabled && tracking.ready && tracking.active && tracked?.confidence === "certain"
+    ? tracked.currentBlockId : null;
+  const [routes, setRoutes] = useState<Awaited<ReturnType<typeof routesFrom>>>([]);
+  const [key, select] = useState<string | null>(null);
+  const route = routes.find(r => r.key === key && r.fromBlockId === source);
+  const [sensors, setSensors] = useState<Awaited<ReturnType<typeof surveySensors>>>([]);
+  const [first, setFirst] = useState<string | null>(null);
+  const [second, setSecond] = useState<string | null>(null);
+  const [mm, setMm] = useState<string | number>("");
+  const [confirmed, confirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const id = "quick-route-loco-" + address + "-survey";
+  const task = tasks.find(item => item.pageId === id)?.state;
+  const running = task?.status === "running" || task?.status === "stopping";
+  const speed = Math.min(loco?.cruisingSpeed ?? 20, loco?.maxSpeed || 126);
+  const name = t("surveyTitle") + " · " + loco?.name + " #" + address;
+  const page = useMemo(() => route && !route.issue && loco ? {
+    ...applyMovementRouteCandidate(createMovementPage(), route), id, name, speed, expectedLocoAddress: loco.address,
+  } : null, [route, id, name, speed, loco?.address]);
+
+  useEffect(() => {
+    let active = true;
+    setRoutes([]); select(null); setError("");
+    if (source && !running) void routesFrom(source)
+      .then(rows => {
+        if (!active) return;
+        setRoutes(rows);
+        if (!rows.length) setError(t("surveyNoRoutes"));
+      })
+      .catch(() => { if (active) setError(t("surveyInvalid")); });
+    return () => { active = false; };
+  }, [source, address, running]);
+
+  useEffect(() => {
+    let active = true;
+    setSensors([]); setFirst(null); setSecond(null); setMm(""); confirm(false);
+    if (page) void surveySensors(page).then(rows => {
+      if (active) {
+        setSensors(rows);
+        if (rows.length < 2) setError(t("surveyInvalid"));
+      }
+    }).catch(() => { if (active) setError(t("surveyInvalid")); });
+    return () => { active = false; };
+  }, [page]);
+
+  const option = ({ address }: { address: number }) => {
+    const label = route?.names.get(address);
+    return { value: String(address), label: label ? label + " · #" + address : "#" + address };
+  };
+  const options = sensors.filter(s => sensors.some(other =>
+    other.address !== s.address && other.position >= s.position)).map(option);
+  const from = sensors.find(s => s.address === Number(first));
+  const ends = sensors.filter(s => from && s.address !== from.address && s.position >= from.position)
+    .map(option);
+  const ready = !!page && !!from && ends.some(s => s.value === second) && Number(mm) > 0 && confirmed;
+  async function start() {
+    if (!page || !route || !ready || !source || busy || running) return;
+    setBusy(true); setError(""); confirm(false);
+    try {
+      const current = (await routesFrom(source)).filter(r => r.key === key && r.variantId === route.variantId);
+      if (current.length !== 1 || current[0]?.issue) throw new Error(current[0]?.issue || t("surveyInvalid"));
+      await startTransientMovement(page, { first: Number(first), second: Number(second), distanceMm: Number(mm) });
+    } catch (e) { setError(e instanceof Error ? e.message : t("surveyInvalid")); }
+    finally { setBusy(false); }
+  }
+  return <Stack gap="sm" pr="xs">
+    <Group gap="xs"><IconRulerMeasure size={20} /><Text fw={700}>{t("surveyReference")}</Text></Group>
+    <Text size="sm" c="dimmed">{t("surveyHint")}</Text>
+    <Select label={t("surveyLoco")} value={address} disabled={busy}
+      data={locos.map(l => ({ value: String(l.address), label: l.name + " #" + l.address }))}
+      onChange={choose} searchable />
+    {loco && !running && <Group><Text size="sm">{t("surveySource")} · {source ? tracked?.currentBlockName : t("surveyUnknown")}</Text>
+      <Badge>DCC {speed}</Badge></Group>}
+    {source && !running && <>
+      <Select label={t("surveyTarget")} value={key} disabled={busy} searchable
+        data={routes.map((r, i) => ({
+          value: r.key,
+          label: (i + 1) + ". " + r.blockPath.map(b => b.name).join(" → ") +
+            (r.turnoutStates.length ? " · " + r.turnoutStates.map(s => "#" + s.address + (s.closed ? " ↔" : " ↗")).join(" ") : ""),
+        }))}
+        onChange={value => { setError(""); select(value); }} />
+      {route?.issue && <Alert color="orange">{route.issue}</Alert>}
+      {page && sensors.length >= 2 && <>
+        <SimpleGrid cols={{ base: 1, xs: 2 }}>
+          <Select label={t("surveyFirst")} disabled={busy} value={first} data={options}
+            onChange={v => { setFirst(v); setSecond(null); setMm(""); confirm(false); }} />
+          <Select label={t("surveySecond")} disabled={busy || !first} value={second} data={ends}
+            onChange={v => { setSecond(v); setMm(""); confirm(false); }} />
+        </SimpleGrid>
+        <NumberInput label={t("surveyDistance")} value={mm} min={0} decimalScale={1} suffix=" mm" disabled={busy}
+          onChange={v => { setMm(v); confirm(false); }} />
+        <Checkbox label={t("surveyConfirm")} checked={confirmed} disabled={busy}
+          onChange={e => confirm(e.currentTarget.checked)} />
+        <Button onClick={() => void start()} disabled={!ready} loading={busy}>{t("surveyStart")}</Button>
+      </>}
+    </>}
+    {error && <Alert color="red">{error}</Alert>}
+    {tasks.filter(item => /^quick-route-loco-\d+-survey$/.test(item.pageId)).map(({ pageId, state }) => {
+      const result = state.survey;
+      return <Paper key={pageId} withBorder p="sm">
+        <Text fw={600}>{state.movementName}</Text>
+        <Text size="sm">{state.routeDescription}</Text>
+        {state.status === "running" || state.status === "stopping" ? <>
+          <Text size="sm">{state.info}</Text>
+          <Group grow mt="xs"><Button color="orange" onClick={() => stopMovement(pageId)}>{t("surveyStop")}</Button>
+            <Button color="red" onClick={() => abortMovement(pageId)}>{t("surveyAbort")}</Button></Group>
+        </> : result?.mmPerSecond ? <>
+          <Text size="sm">#{result.reference.first} → #{result.reference.second} · {result.reference.distanceMm} mm · DCC {result.speedStep}</Text>
+          <Text c="teal" fw={700}>{result.seconds?.toFixed(3)} s · {result.mmPerSecond.toFixed(2)} mm/s</Text>
+        </> : <Text c="orange">{state.error || t("surveyMissing")}</Text>}
+      </Paper>;
+    })}
+  </Stack>;
+}

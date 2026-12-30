@@ -47,6 +47,7 @@ import { assignedStationRoute, stationWaypoints, stationViaLabel } from "@/domai
 import LocoImage from "@/components/loco/LocoImage";
 import StationShuttleRun from "./StationShuttleRun";
 import SequentialMovementsTab from "@/components/routes/SequentialMovementsTab";
+import TrackSurveyTab from "./TrackSurveyTab";
 import { RouteIssue, useRouteStartCheck, useRouteTable } from "@/components/routes/RouteIssue";
 import { routeBlockNames, routeIssue, stationRouteIssue } from "@/components/routes/routeValidation";
 import { useMovementRuns } from "./useMovementRuns";
@@ -493,7 +494,7 @@ function MovementCard({
   );
 }
 
-type MovementCollectionTab = "movement" | "stationRoutes" | "sequential";
+type MovementCollectionTab = "movement" | "stationRoutes" | "sequential" | "survey";
 
 const MOVEMENT_COLLECTION_TAB_KEY = "dcc-express-hub.automation.movements.activeTab";
 const SHOW_NORMAL_MOVEMENT_TAB = false;
@@ -502,7 +503,7 @@ function loadMovementCollectionTab(): MovementCollectionTab {
   if (typeof window === "undefined") return "movement";
   try {
     const saved = window.localStorage.getItem(MOVEMENT_COLLECTION_TAB_KEY);
-    if (saved === "movement" || saved === "stationRoutes" || saved === "sequential") return saved;
+    if (saved === "movement" || saved === "stationRoutes" || saved === "sequential" || saved === "survey") return saved;
   } catch { /* Browsers may restrict local storage. */ }
   return "movement";
 }
@@ -541,7 +542,7 @@ export default function MovementPagesTable({
     [route.id, stationRouteIssue(layout, route, routes, checkStart)])),
     [stationRoutes, layout, routes, checkStart]);
   const changeCollectionTab = (value: string | null) => {
-    if (value !== "movement" && value !== "stationRoutes" && value !== "sequential") return;
+    if (value !== "movement" && value !== "stationRoutes" && value !== "sequential" && value !== "survey") return;
     setSelectedTab(value);
     try { window.localStorage.setItem(MOVEMENT_COLLECTION_TAB_KEY, value); } catch { /* Storage not available. */ }
   };
@@ -1052,7 +1053,11 @@ export default function MovementPagesTable({
           )}
           <Tabs.Tab value="stationRoutes">{mt("automationMovementTypeStation")} ({stationRoutes.length})</Tabs.Tab>
           <Tabs.Tab value="sequential">{mt("automationMovementTypeSequential")} ({document.sequences.length})</Tabs.Tab>
+          <Tabs.Tab value="survey">{mt("surveyTitle")}</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="survey" pt="sm" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+          <TrackSurveyTab locos={locos} tasks={liveTasks} />
+        </Tabs.Panel>
 
         <Tabs.Panel value="movement" pt="sm" style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>

@@ -8,8 +8,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>DCCExpress HUB</ApplicationTitle>
     <ApplicationId>hu.dccexpress.hub</ApplicationId>
-    <ApplicationVersion>16</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0-alpha.16</ApplicationDisplayVersion>
+    <ApplicationVersion>17</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0-alpha.17</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>

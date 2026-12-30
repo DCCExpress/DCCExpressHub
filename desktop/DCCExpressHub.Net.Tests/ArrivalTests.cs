@@ -137,6 +137,13 @@ internal static class ArrivalTests
         Console.WriteLine("Manual tracking, reed and occupancy, reference flips: 16 scenarios PASS");
     }
 
+    public static async Task SurveyRuns()
+    {
+        foreach (var reed in new[] { false, true })
+            await Scenario(false, true, false, reed, false, "survey");
+        Console.WriteLine("Survey between non-block sensors, occupancy and reed: PASS");
+    }
+
     static async Task Scenario(bool reversed, bool forward, bool flip, bool reed, bool via, string stop)
     {
         using var temp = new TempLayout();
@@ -145,7 +152,7 @@ internal static class ArrivalTests
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
         var doubleFlip = stop == "doubleFlip";
         var precision = stop is "precision" or "lostSensor" or "precisionThrottle" or "precisionAbort";
-        var complete = stop is "" or "resume" or "entry" || doubleFlip || precision;
+        var complete = stop is "" or "resume" or "entry" or "survey" || doubleFlip || precision;
         var count = via ? 3 : 2;
         var nodes = new[] { "A", "B", "C" }.Take(count).ToArray();
         var blocks = nodes.Select((name, i) => new { id = i + 1, name, nodeIndex = i }).ToArray();
@@ -176,7 +183,8 @@ internal static class ArrivalTests
             nodes = nodes.Reverse(), blockPath = blocks.Reverse() };
         File.WriteAllText(Path.Combine(env.ConfigRootPath, "layout.json"), JsonSerializer.Serialize(new {
             layers = new[] { new { elements } },
-            routeTopology = new { graph = new { ready = true, nodes = nodes.Select(name => new { name }) },
+            routeTopology = new { graph = new { ready = true, nodes = nodes.Select(name => new { name,
+                detectors = stop == "survey" && name == "A" ? new[] { new { address = 31 }, new { address = 32 } } : null }) },
                 routeTable = returnTrial ? new object[] { route, reverse } : new object[] { route } }
         }));
 
@@ -309,7 +317,8 @@ internal static class ArrivalTests
             movement.LocoChanged += loco => { if (entered>0 && loco.Speed==0 && zero==0) zero=Environment.TickCount64; };
         }
         var stopped = false;
-        void Stop() => stopped = movement.Stop("test");
+        var pageId = stop == "survey" ? "quick-route-loco-7-survey" : "test";
+        void Stop() => stopped = movement.Stop(pageId);
         events.Changed += e =>
         {
             if (e.Event == stop && stop is "arrived" or "afterLeave") Stop();
@@ -322,6 +331,12 @@ internal static class ArrivalTests
         movement.MotionStarted += (_, _) =>
         {
             if (throttle) { started.TrySetResult(); return; }
+            if (stop == "survey")
+            {
+                layout.SetSensor(31, true);
+                Thread.Sleep(100);
+                layout.SetSensor(32, true);
+            }
             if (stop == "resume")
             {
                 var task = driver.Snapshot().Single().TaskId;
@@ -382,7 +397,7 @@ internal static class ArrivalTests
             var bad = new MovementPageModel { Id="bad", Name="bad", RouteRef=page.RouteRef, Speed=21 };
             Check(movement.CheckPrecisionRoute([page,bad],7)==null,"legacy route speed used in CHECK");
         }
-        var run = new MovementPageModel { Id = "test", Name = "test", Speed = 43,
+        var run = new MovementPageModel { Id = pageId, Name = "test", Speed = 43,
             RouteRef = new() { FromBlockId = 1, ToBlockId = count, Direction = direction } };
         (bool Ok, string? Error) result;
         if (stop.StartsWith("prepare", StringComparison.Ordinal))
@@ -411,6 +426,11 @@ internal static class ArrivalTests
             var start = driver.Start("semi-auto", run);
             result = (start.Ok, start.Error);
         }
+        else if (stop == "survey")
+        {
+            run.ExpectedLocoAddress = 7;
+            result = movement.StartTransient(run, calibrationBypass: false, survey: new(31, 32, 50));
+        }
         else result = movement.StartTransient(run);
         if (throttle && result.Ok)
         {
@@ -437,7 +457,9 @@ internal static class ArrivalTests
         var timeout = Environment.TickCount64 + 6000;
         while (movement.IsLocoManaged(7) && Environment.TickCount64 < timeout)
             await Task.Delay(10);
-        var final = movement.GetState("test");
+        var final = movement.GetState(pageId);
+        if (stop == "survey") Check(final.Survey is { SpeedStep: 24, MmPerSecond: > 0 } &&
+            state.Locos[7].Speed == 0, "survey completion " + final);
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
         var history = movement.BrakeHistory();
         if (throttle)

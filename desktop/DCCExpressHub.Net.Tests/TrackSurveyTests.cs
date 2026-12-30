@@ -1,0 +1,43 @@
+using DCCExpressHub.Net.Web;
+using System.Diagnostics;
+
+static class TrackSurveyTests
+{
+    public static void Run()
+    {
+        var source = new MovementPlanResourceModel { SensorAddress = 1, NodeIndex = 0 };
+        var target = new MovementPlanResourceModel { SensorAddress = 4, NodeIndex = 3 };
+        var plan = new MovementPlanModel {
+            Blocks = [source, target],
+            Resources = [source, new() { Detectors = [12, 9], NodeIndex = 1 },
+                new() { Detectors = [7, 9], NodeIndex = 2 }, target]
+        };
+        var pair = new SurveyReference(12, 7, 500);
+        if (!TrackSurvey.Fits(pair, plan) || TrackSurvey.Fits(new(7, 12, 500), plan) ||
+            TrackSurvey.Fits(new(1, 7, 500), plan) || TrackSurvey.Fits(new(12, 4, 500), plan) ||
+            TrackSurvey.Fits(new(9, 7, 500), plan) || TrackSurvey.Fits(new(12, 12, 500), plan) ||
+            TrackSurvey.Fits(new(12, 7, 0), plan) || TrackSurvey.Fits(new(12, 99, 500), plan))
+            throw new Exception("Invalid reference path");
+        var survey = new TrackSurvey(pair, 48);
+        survey.Throttle(48);
+        survey.OnEntry(12, 100);
+        survey.OnEntry(22, 200);
+        survey.OnEntry(7, 100 + 5 * Stopwatch.Frequency);
+        survey.Throttle(0);
+        if (survey.Result() is not { Seconds: 5, MmPerSecond: 100 })
+            throw new Exception("Reference speed");
+        foreach (var mode in new[] { "stop", "reverse", "repeat", "missing", "speed" })
+        {
+            survey = new TrackSurvey(pair, 48);
+            survey.Throttle(48);
+            if (mode == "reverse") survey.OnEntry(7, 50);
+            survey.OnEntry(12, 100);
+            if (mode == "repeat") survey.OnEntry(12, 200);
+            if (mode == "stop") survey.Throttle(0);
+            if (mode == "speed") survey.Throttle(30);
+            survey.Throttle(48);
+            if (mode != "missing") survey.OnEntry(7, 100 + 5 * Stopwatch.Frequency);
+            if (survey.Result().MmPerSecond != null) throw new Exception("Invalid measurement: " + mode);
+        }
+    }
+}
