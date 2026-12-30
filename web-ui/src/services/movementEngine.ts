@@ -28,7 +28,11 @@ export type MovementEngineStatus =
   | "error";
 
 export type MovementEngineState = {
-  survey?: { reference: SurveyReference; speedStep: number; seconds: number | null; mmPerSecond: number | null } | null | undefined;
+  survey?: {
+    reference: SurveyReference; speedStep: number; seconds: number | null; mmPerSecond: number | null;
+    inbound: number[]; outbound: number[]; inboundMean: number | null; outboundMean: number | null;
+    pass: number; turning: boolean;
+  } | null | undefined;
   movementName?: string | undefined;
   routeDescription?: string | null | undefined;
   currentBlockName?: string | null | undefined;
@@ -494,14 +498,29 @@ export async function startMovement(
   }
 }
 
-export type SurveyReference = { first: number; second: number; distanceMm: number };
+export type SurveyReference = { first: number; second: number; distanceMm: number; roundTrips: number };
+
+export function surveyError(message?: string | null): string {
+  const [code, address] = (message ?? "").split(":");
+  switch (code) {
+    case "survey_missed": return i18next.t("ui.surveyMissed", { section: message?.slice("survey_missed:".length) });
+    case "survey_occupied": return i18next.t("ui.surveyOccupied", { address });
+    case "survey_markers": return i18next.t("ui.surveyMarkers");
+    case "survey_reverse": return i18next.t("ui.surveyReverse");
+    case "survey_position": return i18next.t("ui.surveyPosition");
+    case "survey_pair": return i18next.t("ui.surveyInvalid");
+    default: return message ? quickRouteError(message, i18next.t) : i18next.t("ui.surveyLoad");
+  }
+}
 
 export async function surveySensors(page: MovementPage) {
   const id = requestId("surveySensors");
   const response = await wsApi.request("movementCommand", { requestId: id, action: "surveySensors", page },
     "movementResponse", data => data.requestId === id, 10000);
-  if (!response.ok || !response.extra?.sensors) throw new Error(i18next.t("ui.surveyInvalid"));
-  return Object.entries(response.extra.sensors).map(([key, position]) => ({ address: Number(key), position }))
+  if (!response.ok || !response.extra?.sensors || !response.extra.markers) throw new Error(
+    response.ok ? i18next.t("ui.surveyLoad") : surveyError(response.message));
+  const { sensors, markers } = response.extra;
+  return Object.entries(sensors).map(([key, position]) => ({ address: Number(key), position, reverse: markers[key] }))
     .sort((a, b) => a.position - b.position);
 }
 
@@ -522,7 +541,7 @@ export async function startTransientMovement(page: MovementPage, reference?: Sur
     10000
   );
   if (!response.ok) {
-    const message = response.message === "survey_invalid" ? i18next.t("ui.surveyInvalid")
+    const message = reference ? surveyError(response.message)
       : quickRouteError(response.message || "Quick route could not be started.", i18next.t);
     publishMovementStartRejection(page, message);
     throw new Error(message);

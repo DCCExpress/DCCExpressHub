@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconRulerMeasure } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Loco } from "@domain/types";
@@ -7,7 +7,7 @@ import { LayoutView } from "@/models/editor/core/LayoutView";
 import { loadAutomationMovement } from "@/services/automationApi";
 import { buildAutomationSensorCatalog } from "@/services/automationSensorCatalog";
 import type { LiveMovementTask } from "@/services/locoTaskStatus";
-import { abortMovement, startTransientMovement, stopMovement, surveySensors } from "@/services/movementEngine";
+import { abortMovement, startTransientMovement, stopMovement, surveyError, surveySensors } from "@/services/movementEngine";
 import { applyMovementRouteCandidate, buildMovementRouteCandidates, loadMovementLayout } from "@/services/movementRouteCatalog";
 import { getTrainTrackingState, subscribeTrainTrackingState } from "@/services/trainTrackingRuntime";
 import { routeStartCheck } from "../routes/routeValidation";
@@ -37,6 +37,7 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
   const [sensors, setSensors] = useState<Awaited<ReturnType<typeof surveySensors>>>([]);
   const [first, setFirst] = useState<string | null>(null);
   const [second, setSecond] = useState<string | null>(null);
+  const [roundTrips, setRounds] = useState("3");
   const [mm, setMm] = useState<string | number>("");
   const [confirmed, confirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,7 +60,7 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
         setRoutes(rows);
         if (!rows.length) setError(t("surveyNoRoutes"));
       })
-      .catch(() => { if (active) setError(t("surveyInvalid")); });
+      .catch(() => { if (active) setError(t("surveyLoad")); });
     return () => { active = false; };
   }, [source, address, running]);
 
@@ -69,9 +70,13 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
     if (page) void surveySensors(page).then(rows => {
       if (active) {
         setSensors(rows);
-        if (rows.length < 2) setError(t("surveyInvalid"));
+        if (rows.length < 2) setError(t("surveyTooFew"));
+        else if (rows.length === 2 && rows[0]!.position < rows[1]!.position) {
+          setFirst(String(rows[0]!.address));
+          setSecond(String(rows[1]!.address));
+        }
       }
-    }).catch(() => { if (active) setError(t("surveyInvalid")); });
+    }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("surveyLoad")); });
     return () => { active = false; };
   }, [page]);
 
@@ -84,14 +89,17 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
   const from = sensors.find(s => s.address === Number(first));
   const ends = sensors.filter(s => from && s.address !== from.address && s.position >= from.position)
     .map(option);
-  const ready = !!page && !!from && ends.some(s => s.value === second) && Number(mm) > 0 && confirmed;
+  const to = sensors.find(s => s.address === Number(second));
+  const returnValid = !!from?.reverse && !!to?.reverse && from.reverse !== to.reverse;
+  const ready = !!page && !!from && ends.some(s => s.value === second) &&
+    (roundTrips === "0" || returnValid) && Number(mm) > 0 && confirmed;
   async function start() {
     if (!page || !route || !ready || !source || busy || running) return;
     setBusy(true); setError(""); confirm(false);
     try {
       const current = (await routesFrom(source)).filter(r => r.key === key && r.variantId === route.variantId);
       if (current.length !== 1 || current[0]?.issue) throw new Error(current[0]?.issue || t("surveyInvalid"));
-      await startTransientMovement(page, { first: Number(first), second: Number(second), distanceMm: Number(mm) });
+      await startTransientMovement(page, { first: Number(first), second: Number(second), distanceMm: Number(mm), roundTrips: Number(roundTrips) });
     } catch (e) { setError(e instanceof Error ? e.message : t("surveyInvalid")); }
     finally { setBusy(false); }
   }
@@ -119,6 +127,17 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
           <Select label={t("surveySecond")} disabled={busy || !first} value={second} data={ends}
             onChange={v => { setSecond(v); setMm(""); confirm(false); }} />
         </SimpleGrid>
+        <SegmentedControl fullWidth value={roundTrips} disabled={busy}
+          data={[{ value: "0", label: t("surveyOnce") }, { value: "1", label: t("surveyOneRound") },
+            { value: "3", label: t("surveyThreeRounds") }]}
+          onChange={v => { setRounds(v); confirm(false); setError(""); }} />
+        {from && to && <Group gap="sm">
+          <Badge variant="light">{t("surveyOut")} · #{first} → #{second}</Badge>
+          {roundTrips !== "0" && (returnValid
+            ? <Badge color="teal" variant="light">{t("surveyBack")} · #{to.reverse} → #{from.reverse}</Badge>
+            : <Alert color="orange">{t("surveyMarkers")}</Alert>)}
+        </Group>}
+        {roundTrips !== "0" && <Text size="xs" c="dimmed">{t("surveyTurnHint")}</Text>}
         <NumberInput label={t("surveyDistance")} value={mm} min={0} decimalScale={1} suffix=" mm" disabled={busy}
           onChange={v => { setMm(v); confirm(false); }} />
         <Checkbox label={t("surveyConfirm")} checked={confirmed} disabled={busy}
@@ -129,17 +148,37 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
     {error && <Alert color="red">{error}</Alert>}
     {tasks.filter(item => /^quick-route-loco-\d+-survey$/.test(item.pageId)).map(({ pageId, state }) => {
       const result = state.survey;
+      const active = state.status === "running" || state.status === "stopping";
+      const rounds = result?.reference.roundTrips ?? 0;
       return <Paper key={pageId} withBorder p="sm">
         <Text fw={600}>{state.movementName}</Text>
         <Text size="sm">{state.routeDescription}</Text>
-        {state.status === "running" || state.status === "stopping" ? <>
+        {result && <Stack gap={4} my="xs">
+          <Text size="sm">{rounds === 0 && <>#{result.reference.first} → #{result.reference.second} · </>}{result.reference.distanceMm} mm · DCC {result.speedStep}</Text>
+          {rounds > 0 && <>
+            <Group gap="xs">
+              <Badge>{result.pass} / {rounds * 2}</Badge>
+              {active && <Text size="sm">{result.turning ? t("surveyTurning") :
+                t(result.pass % 2 === 1 ? "surveyOut" : "surveyBack")}</Text>}
+            </Group>
+            {[
+              { label: t("surveyOut"), values: result.outbound, mean: result.outboundMean },
+              { label: t("surveyBack"), values: result.inbound, mean: result.inboundMean },
+            ].map(row => <Group key={row.label} gap="xs" justify="space-between">
+              <Text size="sm">{row.label} · {row.values.map(n => n.toFixed(2)).join(" / ") || "—"}</Text>
+              <Text size="sm" fw={600} c="teal">{t("surveyMean")} · {row.mean?.toFixed(2) ?? "—"} mm/s</Text>
+            </Group>)}
+          </>}
+        </Stack>}
+        {active ? <>
           <Text size="sm">{state.info}</Text>
           <Group grow mt="xs"><Button color="orange" onClick={() => stopMovement(pageId)}>{t("surveyStop")}</Button>
             <Button color="red" onClick={() => abortMovement(pageId)}>{t("surveyAbort")}</Button></Group>
-        </> : result?.mmPerSecond ? <>
-          <Text size="sm">#{result.reference.first} → #{result.reference.second} · {result.reference.distanceMm} mm · DCC {result.speedStep}</Text>
-          <Text c="teal" fw={700}>{result.seconds?.toFixed(3)} s · {result.mmPerSecond.toFixed(2)} mm/s</Text>
-        </> : <Text c="orange">{state.error || t("surveyMissing")}</Text>}
+        </> : state.error ? <Text c="orange">{surveyError(state.error)}</Text>
+          : state.info === "Movement aborted" || state.info === "Movement stopped" ? <Text>{t("surveyStopped")}</Text>
+          : !result?.mmPerSecond ? <Text c="orange">{t("surveyMissing")}</Text>
+          : rounds === 0 ? <Text c="teal" fw={700}>{result.seconds?.toFixed(3)} s · {result.mmPerSecond.toFixed(2)} mm/s</Text>
+          : result.inbound.length < rounds ? <Text c="orange">{t("surveyStopped")}</Text> : null}
       </Paper>;
     })}
   </Stack>;

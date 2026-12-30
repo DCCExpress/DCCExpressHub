@@ -2720,29 +2720,29 @@ public sealed class WsHub
 
                     if (action == "surveySensors")
                     {
-                        Dictionary<int, int> sensors;
-                        try { sensors = Movement.SurveySensors(page); }
-                        catch (InvalidOperationException) { await Reply(false, "survey_invalid"); return; }
-                        await Reply(true, extra: new { sensors });
+                        try
+                        {
+                            var (sensors, markers) = Movement.SurveySensors(page);
+                            await Reply(true, extra: new { sensors, markers });
+                        }
+                        catch (InvalidOperationException ex) { await Reply(false, ex.Message); }
                         return;
                     }
                     SurveyReference? survey = null;
                     if (action == "startSurvey")
                     {
-                        var tracking = TrainTracking.Snapshot();
-                        if (!tracking.Enabled || !tracking.Active || !tracking.Ready ||
-                            page.RouteRef == null || page.Speed is < 1 or > 126 ||
-                            !tracking.Locos.Any(l => l.LocoAddress == page.ExpectedLocoAddress &&
-                                l.Confidence == "certain" && l.CurrentBlockId == page.RouteRef.FromBlockId) ||
+                        if (page.ExpectedLocoAddress is not int address || page.RouteRef == null ||
+                            page.Speed is < 1 or > 126 || !TrainTracking.IsCertainAt(address, page.RouteRef.FromBlockId) ||
                             !data.TryGetProperty("reference", out var reference) ||
                             reference.ValueKind != JsonValueKind.Object)
                         {
-                            await Reply(false, "survey_invalid");
+                            await Reply(false, "survey_position");
                             return;
                         }
                         try { survey = reference.Deserialize<SurveyReference>(JsonSerializerOptions.Web); }
-                        catch (JsonException) { await Reply(false, "survey_invalid"); return; }
-                        if (survey == null) { await Reply(false, "survey_invalid"); return; }
+                        catch (JsonException) { await Reply(false, "survey_pair"); return; }
+                        if (survey == null) { await Reply(false, "survey_pair"); return; }
+                        survey = survey.WithTracking(TrainTracking, address);
                     }
                     var result = Movement.StartTransient(page, calibrationBypass: false, survey: survey);
                     await Reply(result.Ok, result.Error, new

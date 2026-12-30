@@ -1560,6 +1560,8 @@ public sealed partial class LayoutRuntime
 
             if (on)
             {
+                // Timestamp the boundary before the arrival can trigger a zero-speed command.
+                if (changed) SurveyEntry?.Invoke(address, received);
                 if (changed && !reedMode && _brakeEdges.TryGetValue(address, out var brake))
                     brake.Arrival.TrySetResult(received);
                 if (!reedMode) ObserveBrakeSource(address, null);
@@ -1617,7 +1619,6 @@ public sealed partial class LayoutRuntime
             }
         }
 
-        if (changed && on) SurveyEntry?.Invoke(address, received);
         // Block ownership is already committed while holding _gate.
         // Emit changes only AFTER releasing it, before sensorChanged so
         // tracking and Movement observers see the authoritative assignment.

@@ -20,7 +20,7 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Survey train (experimental)** — In **Movements → Survey train**, choose a locomotive with a confirmed starting block and select a route to a different stop block. Pick two intermediate sensors in travel order and enter the known distance between their activation points in millimetres. Leave room for acceleration and braking. Supervise the run with the locomotive alone on an isolated route. The Hub drives to the stop block and shows elapsed time and average speed between the sensors. The latest result per locomotive is temporary. This reference run does not update layout lengths.
+**Survey train (experimental)** — In **Movements → Survey train**, choose a locomotive with a confirmed starting block and select a route to a different stop block. Select two sensors in travel order. The second may be the stop block sensor. Enter the distance between their activation points in millimetres. With occupancy detection, the adjacent section reports the same boundary on the return trip. Check both pairs before starting. Leave room for acceleration and braking. Supervise the locomotive alone on an isolated route. Choose one way, one round trip or three round trips. After a stop the Hub waits three seconds before attempting the return. A missing or invalid measurement ends the series at the stop block. Speeds and averages are shown separately for each direction. Results are temporary and do not change layout lengths.
 
 **Alpha 17 development build · 0.1.0-alpha.17** · [Linux & Raspberry Pi – Hub Manager](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
 

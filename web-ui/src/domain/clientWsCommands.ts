@@ -367,7 +367,7 @@ export type MovementCommandPayload = {
   locoAddress?: number;
   startStepIndex?: number;
   page?: MovementPage;
-  reference?: { first: number; second: number; distanceMm: number };
+  reference?: { first: number; second: number; distanceMm: number; roundTrips: number };
   emergencyStop?: boolean;
 };
 

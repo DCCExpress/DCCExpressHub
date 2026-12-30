@@ -3,6 +3,7 @@ using Hub = DCCExpressHub.Net.Web;
 
 TrackSurveyTests.Run();
 await ArrivalTests.SurveyRuns();
+if (args is ["--survey"]) return;
 
 static void Expect(string frame, ushort expectedId, bool expectedThrown)
 {

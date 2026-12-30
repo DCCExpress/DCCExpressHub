@@ -279,7 +279,7 @@ public sealed partial class MovementRuntime
         public string? ClosedSection;
         public StationAlternative[] StationAlternatives { get; init; } = [];
         public required int LocoAddress { get; init; }
-        public required bool Forward { get; init; }
+        public required bool Forward { get; set; }
         public required CancellationTokenSource Cancellation { get; init; }
         public required MovementRuntimeState State { get; set; }
         public int DesiredSpeed { get; set; }
@@ -313,6 +313,7 @@ public sealed partial class MovementRuntime
         public string? SafetyError { get; set; }
         public bool MotionStartedPublished { get; set; }
         public TrackSurvey? Survey { get; init; }
+        public SurveyReturn? ReturnSurvey { get; init; }
         public bool ResumeAfterExternalHold { get; set; }
         public string? ActiveLegOwnerId { get; set; }
         public int? CurrentBlockId { get; set; }
@@ -2309,6 +2310,11 @@ public sealed partial class MovementRuntime
                    eventName))
         {
             execution.Cancellation.Token.ThrowIfCancellationRequested();
+            // A missing upstream contact must never keep the survey locomotive
+            // moving past an occupied destination. TraverseLeg stops before release.
+            if (execution.Survey != null && leg.To.SensorAddress is > 0 and <= 65535 &&
+                _layout.TryGetSensorState((ushort)leg.To.SensorAddress.Value, out var arrived) && arrived)
+                throw new InvalidOperationException("survey_missed:" + resource.Name);
 
             await DrainReadyResourceLeaves(
                 execution);
@@ -4086,88 +4092,91 @@ public sealed partial class MovementRuntime
         Publish(execution, execution.State with { StationViaSeconds = null, StationSectionBlocked = false, Info = null });
     }
 
+    async Task RunPass(Execution execution)
+    {
+        await ArmDirection(execution);
+
+        await RunActions(
+            execution,
+            "movement",
+            "start");
+
+        // A Station Route can choose a different *future* leg while
+        // stopped. Re-read the plan after every completed block.
+        for (var legIndex = 0; legIndex < execution.Plan.Legs.Length; legIndex++)
+        {
+            await TraverseLeg(execution, execution.Plan.Legs[legIndex]);
+            // TraverseLeg releases the incoming lease after a confirmed stop.
+            // Keep trailing protection but never hold a free route for an announcement.
+            var endpoint = legIndex == execution.Plan.Legs.Length - 1;
+            if (execution.Page.EventActions.Length > 0 &&
+                execution.CurrentBlockId == execution.Plan.Legs[legIndex].To.BlockId &&
+                (endpoint || execution.Page.StationViaWaits?.ContainsKey(legIndex) == true))
+                await PlayEvents(execution.Page.EventActions, execution.LocoAddress, "arrived",
+                    endpoint ? execution.Page.EventTo : execution.Page.EventVias[legIndex],
+                    endpoint, execution.Cancellation.Token, execution.Page.EventMonitor);
+            // A diversion may have changed both the plan and the VIA block.
+            if (!execution.FinishAtNextBlock &&
+                execution.Page.StationViaWaits?.TryGetValue(legIndex, out var stop) == true)
+                await WaitAtStationVia(execution, stop, legIndex + 1);
+            // Finish means the last block arrival has completed with the
+            // normal final-leg zero-speed command, not a task cancellation.
+            if (execution.FinishAtNextBlock)
+            {
+                // Verify the train is stopped before releasing even a
+                // previously prepared route reservation.
+                execution.Moving = false;
+                execution.DesiredSpeed = 0;
+                await ApplySpeed(execution, force: true);
+                ReleaseAllPreparedLegs(execution);
+                break;
+            }
+        }
+
+        await DrainReadyResourceLeaves(
+            execution);
+
+        execution.Moving = false;
+        execution.DesiredSpeed = 0;
+        await ApplySpeed(execution, force: true);
+
+        await RunActions(
+            execution,
+            "movement",
+            "complete");
+
+        if (!execution.BackgroundTasks.IsEmpty)
+            await Task.WhenAll(
+                execution.BackgroundTasks.ToArray());
+
+        // Finishing a Movement (including a timetable/sequential child)
+        // is NOT proof of arrival unless the destination still owns the
+        // locomotive. Never publish "Movement completed" with an empty
+        // reed destination; that previously hid a lost target commit.
+        if (_layout.ReedDetectionMode &&
+            execution.CurrentBlockId is >= 1 and <= 65535)
+        {
+            var arrivedBlock = Block(execution.CurrentBlockId.Value);
+            if (arrivedBlock?.LocoAddress != execution.LocoAddress)
+                throw new InvalidOperationException(
+                    "reed_arrival_block_assignment_missing: block #" +
+                    execution.CurrentBlockId.Value +
+                    " does not contain locomotive #" +
+                    execution.LocoAddress);
+
+            _log.LogInformation(
+                "Reed Movement completed: locomotive #{LocoAddress} confirmed in block #{BlockId}, finishRequested={FinishRequested}",
+                execution.LocoAddress,
+                execution.CurrentBlockId.Value,
+                execution.FinishAtNextBlock);
+        }
+    }
+
     async Task RunExecution(Execution execution)
     {
-        if (execution.Survey is { } survey) _layout.SurveyEntry += survey.OnEntry;
         try
         {
-            await ArmDirection(execution);
-
-            await RunActions(
-                execution,
-                "movement",
-                "start");
-
-            // A Station Route can choose a different *future* leg while
-            // stopped. Re-read the plan after every completed block.
-            for (var legIndex = 0; legIndex < execution.Plan.Legs.Length; legIndex++)
-            {
-                await TraverseLeg(execution, execution.Plan.Legs[legIndex]);
-                // TraverseLeg releases the incoming lease after a confirmed stop.
-                // Keep trailing protection but never hold a free route for an announcement.
-                var endpoint = legIndex == execution.Plan.Legs.Length - 1;
-                if (execution.Page.EventActions.Length > 0 &&
-                    execution.CurrentBlockId == execution.Plan.Legs[legIndex].To.BlockId &&
-                    (endpoint || execution.Page.StationViaWaits?.ContainsKey(legIndex) == true))
-                    await PlayEvents(execution.Page.EventActions, execution.LocoAddress, "arrived",
-                        endpoint ? execution.Page.EventTo : execution.Page.EventVias[legIndex],
-                        endpoint, execution.Cancellation.Token, execution.Page.EventMonitor);
-                // A diversion may have changed both the plan and the VIA block.
-                if (!execution.FinishAtNextBlock &&
-                    execution.Page.StationViaWaits?.TryGetValue(legIndex, out var stop) == true)
-                    await WaitAtStationVia(execution, stop, legIndex + 1);
-                // Finish means the last block arrival has completed with the
-                // normal final-leg zero-speed command, not a task cancellation.
-                if (execution.FinishAtNextBlock)
-                {
-                    // Verify the train is stopped before releasing even a
-                    // previously prepared route reservation.
-                    execution.Moving = false;
-                    execution.DesiredSpeed = 0;
-                    await ApplySpeed(execution, force: true);
-                    ReleaseAllPreparedLegs(execution);
-                    break;
-                }
-            }
-
-            await DrainReadyResourceLeaves(
-                execution);
-
-            execution.Moving = false;
-            execution.DesiredSpeed = 0;
-            await ApplySpeed(execution, force: true);
-
-            await RunActions(
-                execution,
-                "movement",
-                "complete");
-
-            if (!execution.BackgroundTasks.IsEmpty)
-                await Task.WhenAll(
-                    execution.BackgroundTasks.ToArray());
-
-            // Finishing a Movement (including a timetable/sequential child)
-            // is NOT proof of arrival unless the destination still owns the
-            // locomotive. Never publish "Movement completed" with an empty
-            // reed destination; that previously hid a lost target commit.
-            if (_layout.ReedDetectionMode &&
-                execution.CurrentBlockId is >= 1 and <= 65535)
-            {
-                var arrivedBlock = Block(execution.CurrentBlockId.Value);
-                if (arrivedBlock?.LocoAddress != execution.LocoAddress)
-                    throw new InvalidOperationException(
-                        "reed_arrival_block_assignment_missing: block #" +
-                        execution.CurrentBlockId.Value +
-                        " does not contain locomotive #" +
-                        execution.LocoAddress);
-
-                _log.LogInformation(
-                    "Reed Movement completed: locomotive #{LocoAddress} confirmed in block #{BlockId}, finishRequested={FinishRequested}",
-                    execution.LocoAddress,
-                    execution.CurrentBlockId.Value,
-                    execution.FinishAtNextBlock);
-            }
-
+            var reading = await RunPasses(execution);
             var stoppedAt = NowMs();
 
             Publish(
@@ -4183,7 +4192,7 @@ public sealed partial class MovementRuntime
                     CurrentResourceKey = null,
                     ActiveRouteResourceKey = null,
                     Info = "Movement completed",
-                    Survey = execution.Survey?.Result(),
+                    Survey = reading,
                     Error = null
                 });
         }
@@ -4279,7 +4288,6 @@ public sealed partial class MovementRuntime
         }
         finally
         {
-            if (execution.Survey is { } observer) _layout.SurveyEntry -= observer.OnEntry;
             if (execution.Page.StationCertain != null)
             {
                 _dispatcher.ReleaseStationSection(execution.StationOwner);
@@ -4614,9 +4622,6 @@ public sealed partial class MovementRuntime
         return null;
     }
 
-    internal Dictionary<int, int> SurveySensors(MovementPageModel page) =>
-        TrackSurvey.Sensors(_planBuilder.Build(page));
-
     public (bool Ok, string? Error) StartTransient(
         MovementPageModel page,
         bool calibrationBypass = true,
@@ -4652,14 +4657,19 @@ public sealed partial class MovementRuntime
         }
 
         MovementPlanModel plan;
+        SurveyReturn? surveyReturn = null;
 
         try
         {
             plan = _planBuilder.Build(page);
-            if (survey is { } pair && (!quickRoute || calibrationBypass || !TrackSurvey.Fits(pair, plan) ||
-                (_layout.TryGetSensorState(pair.First, out var firstOn) && firstOn) ||
-                (_layout.TryGetSensorState(pair.Second, out var secondOn) && secondOn)))
-                return (false, "survey_invalid");
+            if (survey is { } pair)
+            {
+                if (!quickRoute || calibrationBypass || plan.Legs.Length == 0) return (false, "survey_pair");
+                if (_hubState.EmergencyStop || (_commandCenter.EmergencyPauseStateKnown && _commandCenter.EmergencyPaused))
+                    return (false, "survey_position");
+                if (SurveyIssue(pair, plan) is string issue) return (false, issue);
+                if (pair.RoundTrips > 0) surveyReturn = PrepareSurveyReturn(page, plan, pair);
+            }
             if (page.StationCertain == null && ClosedBlock(plan) is string closure) return (false, closure);
         }
         catch (Exception ex)
@@ -4894,6 +4904,7 @@ public sealed partial class MovementRuntime
                 Page = page,
                 Plan = plan,
                 Survey = survey == null ? null : new TrackSurvey(survey, page.Speed),
+                ReturnSurvey = surveyReturn == null ? null : surveyReturn with { Page = surveyReturn.Page.AtCruise(cruise) },
                 StationAlternatives = alternatives.ToArray(),
                 LocoAddress =
                     sourceBlock.LocoAddress,
@@ -4926,7 +4937,8 @@ public sealed partial class MovementRuntime
                         "Starting from " + source.Name,
                         null,
                         plan.DescribeRoute())
-                    { PlannedLegs = MovementDisplayLeg.FromPlan(plan) }
+                    { PlannedLegs = MovementDisplayLeg.FromPlan(plan),
+                      Survey = survey == null ? null : new SurveyReading(survey, page.Speed, null, null) { Pass = 1 } }
             };
 
         foreach (var pair in LoadFunctionBindingMap(execution.LocoAddress))
@@ -4972,6 +4984,13 @@ public sealed partial class MovementRuntime
                     if (stop.Error != null) return (false, stop.Error);
                     execution.Precision = true;
                     execution.RegisterPrecisionPlan(plan, stop.Holds!);
+                    if (surveyReturn != null)
+                    {
+                        var back = planner.Plan(surveyReturn.Plan, execution.LocoAddress,
+                            _hubState.ToDecoderForward(execution.LocoAddress, surveyReturn.Plan.Direction == "forward"), page.Speed);
+                        if (back.Error != null) return (false, back.Error);
+                        execution.RegisterPrecisionPlan(surveyReturn.Plan, back.Holds!);
+                    }
                     foreach (var alternative in alternatives)
                     {
                         var other = planner.Plan(alternative.Plan, execution.LocoAddress, execution.Forward, page.Speed);

@@ -141,6 +141,9 @@ internal static class ArrivalTests
     {
         foreach (var reed in new[] { false, true })
             await Scenario(false, true, false, reed, false, "survey");
+        await Scenario(false, true, false, false, false, "surveySeries");
+        await Scenario(false, true, false, false, false, "surveyStop");
+        await Scenario(false, true, false, false, false, "surveyMissing");
         Console.WriteLine("Survey between non-block sensors, occupancy and reed: PASS");
     }
 
@@ -150,6 +153,7 @@ internal static class ArrivalTests
         var env = new AppPaths(temp.Root);
         var direction = forward ? "forward" : "reverse";
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
+        var series = stop is "surveySeries" or "surveyStop" or "surveyMissing";
         var doubleFlip = stop == "doubleFlip";
         var precision = stop is "precision" or "lostSensor" or "precisionThrottle" or "precisionAbort";
         var complete = stop is "" or "resume" or "entry" or "survey" || doubleFlip || precision;
@@ -176,16 +180,23 @@ internal static class ArrivalTests
             edges.Add(new { from = "B", to = "C", locoDirection = arrival,
                 referenceDirections = new { departure = arrival, arrival = direction } });
         else if (via) edges.Add(new { from = "B", to = "C", locoDirection = arrival });
+        if (series)
+        {
+            nodes = ["A", "X", "Y", "B"];
+            blocks[1] = new { id = 2, name = "B", nodeIndex = 3 };
+            edges = nodes.Zip(nodes.Skip(1), (from, to) => (object)new { from, to, locoDirection = direction }).ToList();
+        }
         var route = new { fromBlockId = 1, toBlockId = count, locoDirection = direction,
             arrivalDirection = doubleFlip ? direction : arrival, nodes, blockPath = blocks, edgePath = edges };
         var returnTrial = reversed && !via && stop == "precision";
         var reverse = new { fromBlockId = 2, toBlockId = 1, locoDirection = "reverse",
-            nodes = nodes.Reverse(), blockPath = blocks.Reverse() };
+            nodes = nodes.Reverse(), blockPath = blocks.Reverse().Select(b => new { b.id, b.name, nodeIndex = nodes.Length - 1 - b.nodeIndex }),
+            edgePath = nodes.Reverse().Zip(nodes.Reverse().Skip(1), (from, to) => new { from, to, locoDirection = "reverse" }) };
         File.WriteAllText(Path.Combine(env.ConfigRootPath, "layout.json"), JsonSerializer.Serialize(new {
             layers = new[] { new { elements } },
             routeTopology = new { graph = new { ready = true, nodes = nodes.Select(name => new { name,
-                detectors = stop == "survey" && name == "A" ? new[] { new { address = 31 }, new { address = 32 } } : null }) },
-                routeTable = returnTrial ? new object[] { route, reverse } : new object[] { route } }
+                detectors = series && name is "X" or "Y" ? new[] { new { address = 31 } } : stop == "survey" && name == "A" ? new[] { new { address = 31 }, new { address = 32 } } : null }) },
+                routeTable = returnTrial || series ? new object[] { route, reverse } : new object[] { route } }
         }));
 
         var state = new HubState { TrackPower = true };
@@ -209,6 +220,7 @@ internal static class ArrivalTests
             layout.SetSensor(11, true);
             layout.SetSensor(12, false);
             if (via) layout.SetSensor(13, false);
+            if (series) layout.SetSensor(31, false);
         }
 
         string description = $"rev={reversed} fwd={forward} flip={flip} reed={reed} via={via} stop={stop}";
@@ -317,7 +329,8 @@ internal static class ArrivalTests
             movement.LocoChanged += loco => { if (entered>0 && loco.Speed==0 && zero==0) zero=Environment.TickCount64; };
         }
         var stopped = false;
-        var pageId = stop == "survey" ? "quick-route-loco-7-survey" : "test";
+        int passes = 0;
+        var pageId = series || stop == "survey" ? "quick-route-loco-7-survey" : "test";
         void Stop() => stopped = movement.Stop(pageId);
         events.Changed += e =>
         {
@@ -331,6 +344,17 @@ internal static class ArrivalTests
         movement.MotionStarted += (_, _) =>
         {
             if (throttle) { started.TrySetResult(); return; }
+            if (series)
+            {
+                var outwards = ++passes % 2 == 1;
+                Check(state.Locos[7].Forward == outwards, "survey direction");
+                layout.SetSensor((ushort)(outwards ? 11 : 12), false);
+                if (stop != "surveyMissing") layout.SetSensor(31, true);
+                Thread.Sleep(150);
+                layout.SetSensor(31, false);
+                layout.SetSensor((ushort)(outwards ? 12 : 11), true);
+                return;
+            }
             if (stop == "survey")
             {
                 layout.SetSensor(31, true);
@@ -380,6 +404,11 @@ internal static class ArrivalTests
         bool sent = false;
         movement.Changed += s =>
         {
+            if (!stopped && stop == "surveyStop" && s.Survey?.Turning == true && s.Status == "running")
+            {
+                stopped = true;
+                movement.Stop(pageId);
+            }
             if (!stopped && stop == "waitLeave" && s.Info == "Waiting to leave A") Stop();
             if (via && !sent && s.CurrentBlockId == 2 && s.TargetBlockId == 3 && s.Moving &&
                 s.Info?.Contains("Waiting for arrival") == true)
@@ -426,6 +455,14 @@ internal static class ArrivalTests
             var start = driver.Start("semi-auto", run);
             result = (start.Ok, start.Error);
         }
+        else if (series)
+        {
+            run.ExpectedLocoAddress = 7;
+            tracking.SetEnabled(true);
+            Check(tracking.IsCertainAt(7, 1), "survey start tracking");
+            result = movement.StartTransient(run, calibrationBypass: false,
+                survey: new SurveyReference(31, 12, 50, 3).WithTracking(tracking, 7));
+        }
         else if (stop == "survey")
         {
             run.ExpectedLocoAddress = 7;
@@ -454,13 +491,21 @@ internal static class ArrivalTests
             layout.SetSensor(11, false);
         }
         Check(result.Ok, description + " " + result.Error);
-        var timeout = Environment.TickCount64 + 6000;
+        var timeout = Environment.TickCount64 + (series ? 32000 : 6000);
         while (movement.IsLocoManaged(7) && Environment.TickCount64 < timeout)
             await Task.Delay(10);
         var final = movement.GetState(pageId);
         if (stop == "survey") Check(final.Survey is { SpeedStep: 24, MmPerSecond: > 0 } &&
             state.Locos[7].Speed == 0, "survey completion " + final);
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
+        if (series)
+        {
+            Check(state.Locos[7].Speed == 0 && (stop == "surveyStop" ? passes == 1 && stopped :
+                stop == "surveyMissing" ? passes == 1 && final.Error == "survey_missed:X" && final.Survey is { MmPerSecond: null, Outbound.Length: 0 } :
+                passes == 6 && final.CurrentBlockId == 1 && final.Survey is { Outbound.Length: 3, Inbound.Length: 3,
+                    OutboundMean: > 0, InboundMean: > 0 }), $"series passes={passes} {final}");
+            return;
+        }
         var history = movement.BrakeHistory();
         if (throttle)
         {

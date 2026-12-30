@@ -14,10 +14,19 @@ static class TrackSurveyTests
         };
         var pair = new SurveyReference(12, 7, 500);
         if (!TrackSurvey.Fits(pair, plan) || TrackSurvey.Fits(new(7, 12, 500), plan) ||
-            TrackSurvey.Fits(new(1, 7, 500), plan) || TrackSurvey.Fits(new(12, 4, 500), plan) ||
+            TrackSurvey.Fits(new(1, 7, 500), plan) || !TrackSurvey.Fits(new(12, 4, 500), plan) ||
             TrackSurvey.Fits(new(9, 7, 500), plan) || TrackSurvey.Fits(new(12, 12, 500), plan) ||
             TrackSurvey.Fits(new(12, 7, 0), plan) || TrackSurvey.Fits(new(12, 99, 500), plan))
             throw new Exception("Invalid reference path");
+        var section = new MovementPlanModel {
+            Blocks = [source, target],
+            Resources = [source, new() { Detectors = [5], NodeIndex = 1 },
+                new() { Detectors = [5], NodeIndex = 2 }, target]
+        };
+        var boundaries = TrackSurvey.ReverseMarkers(section, false);
+        if (!TrackSurvey.Fits(new(5, 4, 500, 3), section) || boundaries[4] != 5 || boundaries[5] != 1 ||
+            TrackSurvey.ReverseMarkers(section, true)[5] != 5 || TrackSurvey.Fits(new(5, 4, 500, 4), section))
+            throw new Exception("Repeated section boundaries");
         var survey = new TrackSurvey(pair, 48);
         survey.Throttle(48);
         survey.OnEntry(12, 100);
