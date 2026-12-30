@@ -1,7 +1,16 @@
 import type { Graph } from "@/domain/railway/graph";
-import { isTurnoutElement, type LayoutView } from "@/models/editor/core/LayoutView";
+import { isTurnoutElement, LayoutView } from "@/models/editor/core/LayoutView";
 import { TrackTurnoutDoubleSingleElement } from "@/models/editor/elements/TrackTurnoutDoubleSingleElement";
 import type { PersistedRouteTableEntry as Route } from "@/services/clientRouteGraphCache";
+import { TrackElement } from "@/models/editor/core/TrackElement";
+
+export function sequenceMapCopy(layout: LayoutView) {
+  const copy = LayoutView.fromJSON(JSON.parse(JSON.stringify(layout)));
+  for (const rail of copy.track.elements) {
+    if (rail instanceof TrackElement) rail.neutralTrackColor = true;
+  }
+  return copy;
+}
 
 // The route graph retains the physical passage even when a turnout has no
 // DCC address. Use the adjoining sections solely to draw that passage.

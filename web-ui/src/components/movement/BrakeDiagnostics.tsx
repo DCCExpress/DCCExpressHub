@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Badge, Button, Group, Loader, Paper, ScrollArea, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconActivity, IconInfoCircle } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
+import { approachSpeedDifference } from "@domain/brakingTrialSettings";
 import AppModal from "@/components/common/AppModal";
 
 type Trace = {
@@ -11,9 +12,12 @@ type Trace = {
   outcome: string;
   requestedMs: number | null;
   completedMs: number | null;
+  measuredMmS?: number | null;
   plan: {
     loco: string; block: string; direction: string; step: number;
     blockMm: number; targetMm: number; speedMmS: number; baseStopMm: number; holdSeconds: number;
+    trialApproachMmS?: number;
+    measurementMm?: number | null;
   };
 };
 
@@ -32,8 +36,11 @@ function BrakeEntry({ row }: { row: Trace }) {
   const { plan, requestedMs, completedMs, outcome } = row;
   const planned = plan.holdSeconds * 1000;
   const lag = completedMs == null ? null : completedMs - planned;
-  const format = (value: number | null, unit: string) => value == null ? "—" :
+  const difference = approachSpeedDifference(plan.trialApproachMmS, row.measuredMmS);
+  const format = (value: number | null | undefined, unit: string) => value == null ? "—" :
     value.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) + " " + unit;
+  const signed = (value: number) => value.toLocaleString(i18n.language,
+    { maximumFractionDigits: 2, signDisplay: "exceptZero" });
   const values = [
     ["block", format(plan.blockMm,"mm")],
     ["target", format(plan.targetMm,"mm")],
@@ -55,6 +62,26 @@ function BrakeEntry({ row }: { row: Trace }) {
       <Text size="xs">OCC #{row.sensor}</Text>
       <Text size="xs" fw={600} c={outcome === "sent" ? "teal" : "orange"}>{message}</Text>
     </Group>
+    <Paper withBorder p="xs" mb="xs">
+      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
+        <div>
+          <Text size="xs" c="dimmed">{t("brakeLog.trial")}</Text>
+          <Text size="sm" fw={600}>{format(plan.trialApproachMmS, "mm/s")}</Text>
+        </div>
+        <div>
+          <Text size="xs" c="dimmed">{t("brakeLog.measured")}</Text>
+          <Text size="sm" fw={600}>{format(row.measuredMmS, "mm/s")}</Text>
+        </div>
+        <div style={{ gridColumn: "span 2" }}>
+          {difference ? <>
+            <Text size="xs" c="dimmed">{t("brakeLog.difference")}</Text>
+            <Badge color={difference.withinTolerance ? "teal" : "orange"} size="lg" tt="none" variant="light">
+              {signed(difference.percent)}% · {signed(difference.delta)} mm/s
+            </Badge>
+          </> : <Text size="xs" c="dimmed">{t(plan.measurementMm ? "brakeLog.noTiming" : "brakeLog.noDistance")}</Text>}
+        </div>
+      </SimpleGrid>
+    </Paper>
     <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
       {values.map(([key, value]) => <div key={key}>
         <Text size="xs" c="dimmed">{t("brakeLog." + key)}</Text>
@@ -98,6 +125,7 @@ export default function BrakeDiagnostics() {
     <AppModal opened={opened} onClose={() => setOpened(false)} title={t("brakeLog.title")} size="52rem" centered draggable>
       <Stack gap="xs">
         <Text size="sm">{t("brakeLog.legend")}</Text>
+        <Text size="sm">{t("brakeLog.comparison")}</Text>
         {failed && <Alert color="orange">{t("brakeLog.failed")}</Alert>}
         <ScrollArea h="min(58dvh, 32rem)" offsetScrollbars>
           <Stack gap="xs">

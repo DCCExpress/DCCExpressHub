@@ -155,16 +155,40 @@ public sealed partial class LayoutRuntime
     // or treat an ON input left over from a previous route as a new arrival.
     readonly Dictionary<ushort, long> _sensorOnGenerations = new();
     long _sensorOnSequence;
-    readonly Dictionary<ushort, TaskCompletionSource<long>> _brakeEdges = new();
+    // Diagnostic only. Match the trial's raw OFF → ON timing, before the
+    // occupancy release delay. A new ON cancels a transient source dropout.
+    internal sealed class BrakeEdge(ushort source)
+    {
+        internal readonly TaskCompletionSource<long> Arrival = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal ushort Source => source;
+        internal long? Departure;
 
-    internal bool ArmBrake(ushort address, TaskCompletionSource<long> edge)
+        internal double? Speed(double? distanceMm, long arrival)
+        {
+            if (distanceMm is not > 0 || Departure is not long start || arrival <= start) return null;
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start, arrival).TotalSeconds;
+            var speed = PrecisionBrakingProfile.TrialSpeed(distanceMm.Value, elapsed);
+            return speed > 0 ? speed : null;
+        }
+    }
+
+    readonly Dictionary<ushort, BrakeEdge> _brakeEdges = new();
+
+    void ObserveBrakeSource(ushort address, long? timestamp)
+    {
+        foreach (var edge in _brakeEdges.Values)
+            if (edge.Source == address && !edge.Arrival.Task.IsCompleted)
+                edge.Departure = timestamp;
+    }
+
+    internal bool ArmBrake(ushort address, BrakeEdge edge)
     {
         lock (_gate)
             return _sensorStates.TryGetValue(address, out var occupied) && !occupied &&
                 _brakeEdges.TryAdd(address, edge);
     }
 
-    internal void DisarmBrake(ushort address, TaskCompletionSource<long> edge)
+    internal void DisarmBrake(ushort address, BrakeEdge edge)
     {
         lock (_gate)
             if (_brakeEdges.GetValueOrDefault(address) == edge) _brakeEdges.Remove(address);
@@ -1458,6 +1482,8 @@ public sealed partial class LayoutRuntime
             _pendingSensorOff.Clear();
             hadKnown = _sensorStates.Count > 0;
             _sensorStates.Clear();
+            foreach (var edge in _brakeEdges.Values)
+                if (!edge.Arrival.Task.IsCompleted) edge.Departure = null;
             foreach (var block in _blocks) block.TrailingLoco = 0;
         }
 
@@ -1483,6 +1509,7 @@ public sealed partial class LayoutRuntime
                 if (_pendingSensorOff.Remove(key, out var pending))
                     pending.Cancel();
                 changed |= _sensorStates.Remove(key);
+                ObserveBrakeSource(key, null);
                 foreach (var block in _blocks.Where(b => b.SensorAddress == key))
                     block.TrailingLoco = 0;
             }
@@ -1519,6 +1546,7 @@ public sealed partial class LayoutRuntime
                 // A brief loss of current must not release a block or fire LEAVE.
                 pendingOff = new CancellationTokenSource();
                 _pendingSensorOff[address] = pendingOff;
+                ObserveBrakeSource(address, received);
             }
             else
             {
@@ -1531,7 +1559,8 @@ public sealed partial class LayoutRuntime
             if (on)
             {
                 if (changed && !reedMode && _brakeEdges.TryGetValue(address, out var brake))
-                    brake.TrySetResult(received);
+                    brake.Arrival.TrySetResult(received);
+                if (!reedMode) ObserveBrakeSource(address, null);
                 // A repeated ON report is still a valid reed contact report.
                 // Record every ON in reed mode, even if the input was already
                 // ON (for example, a simulator toggle or repeated feedback).

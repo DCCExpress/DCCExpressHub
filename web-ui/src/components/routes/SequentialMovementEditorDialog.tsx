@@ -99,6 +99,7 @@ export default function SequentialMovementEditorDialog({
                   {!last && <Stack align="center" py="xl" gap="xs">
                     <IconRoute size={38} color="var(--mantine-color-blue-5)"/>
                     <Text fw={600}>{mt("sequenceFirst")}</Text>
+                    <Text size="sm" c="dimmed" ta="center" maw={580}>{mt("sequenceDirectionHelp")}</Text>
                   </Stack>}
                   {segments.map(({ routeRef: ref, endStepIndex: end }, index) => {
                     const final = index === segments.length - 1;

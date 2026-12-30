@@ -13,17 +13,19 @@ public sealed class PrecisionBrakingRuntime
     public sealed record TrialRequest(string LocoId, int LocoAddress,
         MovementRouteRefModel RouteRef, int SpeedStep,
         double TargetDistanceMm, bool IsolatedTestTrackConfirmed, int ReturnSpeedStep = 20,
-        double? TargetFrontClearanceMm = null, double SensorDistanceMm = 0);
+        double? TargetFrontClearanceMm = null, double SensorDistanceMm = 0,
+        bool LocomotiveOnlyConfirmed = false);
     // Positive distance from the entry boundary to the leading end in either direction.
     public sealed record TrialMeasurement(double ActualDistanceMm, bool Approve = false,
-        bool ConfirmPosition = false);
+        bool ConfirmPosition = false, bool Skip = false);
     public sealed record TrialState(string Status, string? Error,
         string? LocoId, int? LocoAddress, int? SensorAddress,
         string? Direction, int? SpeedStep, double? SpeedMmPerSecond,
         double? TargetDistanceMm, double? ActualDistanceMm,
         IReadOnlyList<PrecisionBrakingProfile.LearnedPoint> Profile,
         double CommandedRampSeconds, string? HoldReason, bool ReedMode,
-        int? TargetBlockId, string? TargetBlockName, double? TargetBlockLengthMm);
+        int? TargetBlockId, string? TargetBlockName, double? TargetBlockLengthMm,
+        bool CanApprove, bool Skipped, string? PendingBaseline, double? ReferenceSpeedMmS);
     readonly object _sync = new();
     readonly ICommandCenter _commandCenter;
     readonly AutomationExclusiveGate _exclusive;
@@ -33,12 +35,14 @@ public sealed class PrecisionBrakingRuntime
     readonly FlowRuntime _flows;
     readonly TimetableRuntime _timetable;
     readonly LocoStorageCoordinator _storage;
+    readonly LocoCounterRuntime _counters;
     readonly AppPaths _paths;
     readonly MovementPlanBuilder _planBuilder;
     readonly LayoutRuntime _layout;
     double? _targetBlockLengthMm;
     string? _targetBlockName;
-    double? _trainLengthMm;
+    double? _locomotiveLengthMm;
+    string? _trainingEngine;
     readonly ILogger<PrecisionBrakingRuntime> _log;
     CancellationTokenSource? _cts;
     bool _ownsGate;
@@ -52,7 +56,7 @@ public sealed class PrecisionBrakingRuntime
     int? _startSensor;
     long? _startOffTicks;
     double _sensorDistanceMm;
-    List<PrecisionBrakingProfile.Trial> _trials = new();
+    PrecisionBrakingTraining _training = new();
     string? _holdReason;
 
     public PrecisionBrakingRuntime(ICommandCenter commandCenter,
@@ -60,7 +64,7 @@ public sealed class PrecisionBrakingRuntime
         MovementRuntime movement, ScriptRuntime scripts, FlowRuntime flows,
         TimetableRuntime timetable, LocoStorageCoordinator storage,
         AppPaths paths, MovementPlanBuilder planBuilder,
-        LayoutRuntime layout, ILogger<PrecisionBrakingRuntime> log)
+        LayoutRuntime layout, ILogger<PrecisionBrakingRuntime> log, LocoCounterRuntime counters)
     {
         _commandCenter = commandCenter;
         _exclusive = exclusive;
@@ -70,6 +74,7 @@ public sealed class PrecisionBrakingRuntime
         _flows = flows;
         _timetable = timetable;
         _storage = storage;
+        _counters = counters;
         _paths = paths;
         _planBuilder = planBuilder;
         _layout = layout;
@@ -89,9 +94,12 @@ public sealed class PrecisionBrakingRuntime
                 _active?.RouteRef.Direction, _active?.SpeedStep,
                 _active is null ? null : _currentSpeedMmS,
                 _active?.TargetDistanceMm, _actual,
-                PrecisionBrakingProfile.Learn(_trials), _commandedRampSeconds,
+                PrecisionBrakingProfile.Learn(_training.Samples), _commandedRampSeconds,
                 _holdReason, _layout.ReedDetectionMode, _active?.RouteRef.ToBlockId,
-                _targetBlockName, _targetBlockLengthMm);
+                _targetBlockName, _targetBlockLengthMm,
+                _status == "recorded" && _training.CanApprove,
+                _status == "recorded" && _training.Skipped, _training.PendingBaseline,
+                _training.Reference(_active?.RouteRef.Direction)?.ApproachMillimetersPerSecond);
     }
 
     bool Busy() =>
@@ -113,7 +121,37 @@ public sealed class PrecisionBrakingRuntime
     public sealed record SavedProfile(
         bool Validated, string? UpdatedAt, int Samples,
         IReadOnlyList<PrecisionBrakingProfile.LearnedPoint> Profile,
-        int RawSamples = 0);
+        int RawSamples = 0, string? ConfirmationToken = null)
+    {
+        public bool CanConfirmSolo => ConfirmationToken != null;
+    }
+
+    public sealed record SoloConfirmation(string LocoId, string ConfirmationToken, bool ConfirmSolo);
+
+    public async Task<SavedProfile?> ConfirmSoloAsync(SoloConfirmation request, CancellationToken token)
+    {
+        if (!request.ConfirmSolo || string.IsNullOrWhiteSpace(request.LocoId) ||
+            string.IsNullOrWhiteSpace(request.ConfirmationToken) || !_exclusive.TryEnterCalibration())
+            return null;
+        try
+        {
+            if (Busy()) return null;
+            var restored = await _storage.ExecuteAsync(async () =>
+            {
+                if (!File.Exists(LocoFile)) return false;
+                var root = JsonNode.Parse(await File.ReadAllTextAsync(LocoFile, token)) as JsonArray;
+                var loco = root == null ? null : FindLoco(root, request.LocoId);
+                if (loco == null || !PrecisionBrakingStorage.ConfirmSolo(loco, request.ConfirmationToken))
+                    return false;
+                var temp = LocoFile + ".braking-approve.tmp";
+                await File.WriteAllTextAsync(temp, root!.ToJsonString(), token);
+                File.Move(temp, LocoFile, true);
+                return true;
+            }, token);
+            return restored ? await GetSavedProfileAsync(request.LocoId, token) : null;
+        }
+        finally { _exclusive.ExitCalibration(); }
+    }
 
     public Task<SavedProfile> GetSavedProfileAsync(
         string locoId, CancellationToken token = default)
@@ -154,7 +192,7 @@ public sealed class PrecisionBrakingRuntime
                 saved["updatedAt"]?.ToString(),
                 trials.Count,
                 PrecisionBrakingProfile.Learn(trials),
-                raw?.Count ?? 0);
+                raw?.Count ?? 0, PrecisionBrakingStorage.SoloConfirmationToken(loco!));
         }, token);
     }
 
@@ -263,6 +301,8 @@ public sealed class PrecisionBrakingRuntime
     {
         if (!request.IsolatedTestTrackConfirmed)
             return (false, "isolated_test_track_confirmation_required");
+        if (!request.LocomotiveOnlyConfirmed)
+            return (false, "braking_locomotive_only_required");
         if (_layout.ReedDetectionMode)
             return (false, "braking_requires_occupancy");
         if (!double.IsFinite(request.SensorDistanceMm) || request.SensorDistanceMm <= 0)
@@ -293,6 +333,10 @@ public sealed class PrecisionBrakingRuntime
             _cts = preparing;
             _active = request;
             _status = "preparing";
+            _training = new();
+            _holdReason = null;
+            _actual = null;
+            _commandedRampSeconds = _currentSpeedMmS = 0;
             _targetBlockName = null;
             _targetBlockLengthMm = null;
             _error = null;
@@ -396,22 +440,19 @@ public sealed class PrecisionBrakingRuntime
                 return (false, "braking_target_block_sensor_missing");
             var referenceSensor = targetBlock.SensorAddress;
             var blockLengthMm = destinationLength;
-            var locomotiveLengthMm = double.TryParse(loco["locomotiveLengthMm"]?.ToString(),
+            var locomotiveLengthMm = double.TryParse((loco["locomotiveLengthMm"] ?? loco["length"])?.ToString(),
                 System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var locomotiveLength)
                 ? locomotiveLength : 0;
-            var wagonLengthMm = double.TryParse(loco["wagonsLengthMm"]?.ToString(),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var wagonLength)
-                ? wagonLength : 0;
-            var trainLengthMm = locomotiveLengthMm + wagonLengthMm;
+            // The operator removes the wagons for training. Keep the saved
+            // consist intact for subsequent automatic movements.
             if (request.TargetFrontClearanceMm.HasValue)
             {
-                if (blockLengthMm is null || locomotiveLengthMm <= 0 || wagonLengthMm < 0 ||
-                    !double.IsFinite(trainLengthMm) ||
+                if (blockLengthMm is null || locomotiveLengthMm <= 1 ||
+                    !double.IsFinite(locomotiveLengthMm) ||
                     !double.IsFinite(request.TargetFrontClearanceMm.Value) ||
                     request.TargetFrontClearanceMm.Value < 0 ||
-                    blockLengthMm.Value <= trainLengthMm + request.TargetFrontClearanceMm.Value)
+                    blockLengthMm.Value < locomotiveLengthMm + request.TargetFrontClearanceMm.Value)
                     return (false, "braking_train_does_not_fit_block");
                 var expected = blockLengthMm.Value - request.TargetFrontClearanceMm.Value;
                 if (Math.Abs(expected - request.TargetDistanceMm) > 1)
@@ -421,7 +462,8 @@ public sealed class PrecisionBrakingRuntime
             {
                 _targetBlockLengthMm = blockLengthMm;
                 _targetBlockName = destinationName;
-                _trainLengthMm = trainLengthMm > 0 ? trainLengthMm : null;
+                _locomotiveLengthMm = locomotiveLengthMm > 0 ? locomotiveLengthMm : null;
+                _trainingEngine = PrecisionBrakingStorage.EngineIdentity(loco);
             }
 
             // Reject missing feedback before touching any turnouts. The same
@@ -485,21 +527,14 @@ public sealed class PrecisionBrakingRuntime
                 return (false, $"reference_sensor_occupied_{referenceSensor}");
             }
 
-            var learned = new List<PrecisionBrakingProfile.Trial>();
-
             preparingToken.ThrowIfCancellationRequested();
             lock (_sync)
             {
                 preparingToken.ThrowIfCancellationRequested();
                 _referenceSensor = referenceSensor;
-                _currentSpeedMmS = 0;
                 _sensorDistanceMm = request.SensorDistanceMm;
                 _startSensor = startBlock.SensorAddress;
                 _startOffTicks = null;
-                _trials = learned;
-                _holdReason = null;
-                _actual = null;
-                _commandedRampSeconds = 0;
                 _error = null;
             }
 
@@ -516,6 +551,7 @@ public sealed class PrecisionBrakingRuntime
             lock (_sync)
             {
                 preparingToken.ThrowIfCancellationRequested();
+                _counters.SetSoloTrial(request.LocoAddress);
                 _status = "armed";
             }
             if (!await _commandCenter.SetLocoAsync(request.LocoAddress,
@@ -591,9 +627,9 @@ public sealed class PrecisionBrakingRuntime
             lock (_sync)
             {
                 token.ThrowIfCancellationRequested();
-                var hold = PrecisionBrakingProfile.PlanHold(_trials, trial.SpeedStep,
+                var hold = _training.Plan(trial.SpeedStep,
                     trial.RouteRef.Direction, _currentSpeedMmS, trial.TargetDistanceMm,
-                    _targetBlockLengthMm, trial.TargetFrontClearanceMm ?? 0, supervised: true);
+                    _targetBlockLengthMm, trial.TargetFrontClearanceMm ?? 0);
                 seconds = hold.Seconds;
                 _holdReason = hold.Reason;
                 _commandedRampSeconds = seconds;
@@ -629,14 +665,24 @@ public sealed class PrecisionBrakingRuntime
 
     public async Task<(bool Ok, string Error)> RecordAsync(TrialMeasurement measurement)
     {
-        if (!double.IsFinite(measurement.ActualDistanceMm) ||
-            measurement.ActualDistanceMm is <= 0 or > 20000)
-            return (false, "invalid_measured_distance");
         PrecisionBrakingProfile.Trial row;
         lock (_sync)
         {
             if (_status != "measure" || _active is null)
                 return (false, "braking_trial_not_ready_for_measurement");
+            if (_cts is null || _cts.IsCancellationRequested)
+                return (false, "braking_trial_cancelled");
+            if (measurement.Skip)
+            {
+                if (measurement.Approve || !_training.Skip(_holdReason))
+                    return (false, "braking_measurement_inconsistent");
+                _actual = null;
+                _status = "recorded";
+                return (true, "");
+            }
+            if (!double.IsFinite(measurement.ActualDistanceMm) ||
+                measurement.ActualDistanceMm is <= 0 or > 20000)
+                return (false, "invalid_measured_distance");
             var trial = _active;
             var speed = _currentSpeedMmS;
             if (!double.IsFinite(speed) || speed <= 0)
@@ -644,26 +690,14 @@ public sealed class PrecisionBrakingRuntime
             var sample = new PrecisionBrakingProfile.Trial(trial.SpeedStep,
                 trial.RouteRef.Direction, speed, trial.TargetDistanceMm,
                 measurement.ActualDistanceMm, DateTimeOffset.UtcNow, _commandedRampSeconds);
-            var assessed = PrecisionBrakingProfile.AssessMeasurement(_trials, sample);
-            if (assessed is null)
-                return (false, "braking_measurement_inconsistent");
-            if (PrecisionBrakingProfile.ImmediateFront(sample) is null && !measurement.ConfirmPosition)
-                return (false, "braking_confirm_position");
-            if (measurement.Approve && PrecisionBrakingProfile.NeedsVerification(_trials.Append(assessed)))
-                return (false, "braking_verification_pending");
-            row = assessed;
-            _status = "saving";
+            var error = _training.Record(sample, _holdReason, measurement.ConfirmPosition, measurement.Approve);
+            if (error != null) return (false, error);
+            row = _training.Samples[^1];
+            _actual = measurement.ActualDistanceMm;
+            _status = "recorded";
         }
         try
         {
-            lock (_sync)
-            {
-                if (_status != "saving" || _cts is null || _cts.IsCancellationRequested)
-                    return (false, "braking_trial_cancelled");
-                _trials.Add(row);
-                _actual = measurement.ActualDistanceMm;
-                _status = "recorded";
-            }
             _log.LogInformation(
                 "Precision braking measurement {Direction} DCC {Step}: front {Front} mm, target {Target} mm, approach {Speed:F3} mm/s, hold {Seconds:F3} s, verification pending {Pending}",
                 row.Direction, row.DccStep, row.ActualDistanceMm, row.TargetDistanceMm,
@@ -682,6 +716,17 @@ public sealed class PrecisionBrakingRuntime
                 _status = "error";
             }
             return (false, "braking_measurement_save_failed");
+        }
+    }
+
+    public (bool Ok, string Error) RequestBaseline()
+    {
+        lock (_sync)
+        {
+            if (_status != "recorded" || _active == null || _cts is not { IsCancellationRequested: false } ||
+                !_training.RequestBaseline(_active.RouteRef.Direction))
+                return (false, "braking_baseline_request_unavailable");
+            return (true, "");
         }
     }
 
@@ -756,9 +801,9 @@ public sealed class PrecisionBrakingRuntime
             {
                 token.ThrowIfCancellationRequested();
                 var reverseTargetLength = ReadBlockLengthMm(reverseRoute.ToBlockId, out var reverseName);
-                if (reverseTargetLength is null || _trainLengthMm is null ||
+                if (reverseTargetLength is null || _locomotiveLengthMm is null ||
                     !trial.TargetFrontClearanceMm.HasValue ||
-                    reverseTargetLength.Value < _trainLengthMm.Value + trial.TargetFrontClearanceMm.Value)
+                    reverseTargetLength.Value < _locomotiveLengthMm.Value + trial.TargetFrontClearanceMm.Value)
                     throw new InvalidOperationException("braking_return_block_geometry_invalid");
                 _targetBlockLengthMm = reverseTargetLength;
                 _targetBlockName = reverseName;
@@ -835,6 +880,7 @@ public sealed class PrecisionBrakingRuntime
             _cts?.Dispose();
             _cts = null;
             release = _ownsGate;
+            if (release) _counters.SetSoloTrial(null);
             _ownsGate = false;
         }
         if (release) _exclusive.ExitCalibration();
@@ -870,12 +916,14 @@ public sealed class PrecisionBrakingRuntime
         PrecisionBrakingProfile.Trial[] samples;
         lock (_sync)
         {
-            if (_status != "recorded" || _active is null || _trials.Count == 0)
+            if (_status != "recorded" || _active is null)
                 return (false, "braking_training_not_ready_for_approval");
-            if (PrecisionBrakingProfile.NeedsVerification(_trials))
+            if (PrecisionBrakingProfile.NeedsVerification(_training.Samples))
                 return (false, "braking_verification_pending");
+            if (!_training.CanApprove)
+                return (false, "braking_both_directions_required");
             trial = _active;
-            samples = _trials.ToArray();
+            samples = _training.Samples.ToArray();
             _status = "saving";
         }
         try
@@ -887,6 +935,8 @@ public sealed class PrecisionBrakingRuntime
                 var loco = FindLoco(root, trial.LocoId)
                     ?? throw new InvalidOperationException("locomotive_not_found");
                 var data = loco["precisionBraking"] as JsonObject ?? new JsonObject();
+                if (PrecisionBrakingStorage.EngineIdentity(loco) != _trainingEngine)
+                    throw new InvalidOperationException("braking_engine_changed");
                 if (PrecisionStopPlanner.Cruise(loco) != trial.SpeedStep)
                     throw new InvalidOperationException("cruising_speed_changed");
                 var merged = PrecisionStopPlanner.Approved(loco).Where(t => t.DccStep != trial.SpeedStep).Concat(samples);
@@ -907,9 +957,10 @@ public sealed class PrecisionBrakingRuntime
         catch (Exception ex)
         {
             _log.LogError(ex, "Braking profile approval failed");
-            lock (_sync) { _status = "error"; _error = "braking_approval_failed"; }
+            var failure = ex.Message == "braking_engine_changed" ? ex.Message : "braking_approval_failed";
+            lock (_sync) { _status = "error"; _error = failure; }
             ReleaseGate();
-            return (false, "braking_approval_failed");
+            return (false, failure);
         }
     }
 
@@ -918,7 +969,7 @@ public sealed class PrecisionBrakingRuntime
         await StopAsync();
         lock (_sync)
         {
-            _trials.Clear();
+            _training = new();
             _status = "aborted";
         }
         await InvalidateProfileAsync();

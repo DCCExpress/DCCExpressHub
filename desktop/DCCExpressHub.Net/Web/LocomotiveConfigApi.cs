@@ -5,7 +5,7 @@ using DCCExpressHub.Net.CommandCenter;
 
 namespace DCCExpressHub.Net.Web;
 
-public sealed class LocomotiveConfigApi
+public sealed partial class LocomotiveConfigApi
 {
     readonly AppPaths _paths;
     readonly LocoCounterRuntime _counters;
@@ -279,6 +279,10 @@ public sealed class LocomotiveConfigApi
                         ConfigFile(
                             "locos.json");
 
+                    if (incoming.OfType<JsonObject>().Any(l => l["wagonIds"] != null) &&
+                        !(await WagonCatalog.ReadAsync(WagonPath, cancellationToken)).Matches(incoming))
+                        return null;
+
                     if (File.Exists(path))
                     {
                         try
@@ -304,9 +308,6 @@ public sealed class LocomotiveConfigApi
                                 // braking runtime, so ordinary Save must not
                                 // accidentally erase measured results.
                                 var previousLocos = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-                                var precisionById =
-                                    new Dictionary<string, JsonObject>(
-                                        StringComparer.Ordinal);
 
                                 foreach (var node in existing)
                                 {
@@ -320,11 +321,8 @@ public sealed class LocomotiveConfigApi
                                     if (loco["calibration"] is JsonNode calibration)
                                         calibrationById[id] = calibration.DeepClone();
 
-                                    if (loco["precisionBraking"] is JsonObject braking)
-                                    {
+                                    if (loco["precisionBraking"] is JsonObject)
                                         previousLocos[id] = loco;
-                                        precisionById[id] = (JsonObject)braking.DeepClone();
-                                    }
                                 }
 
                                 foreach (var node in incoming)
@@ -342,37 +340,8 @@ public sealed class LocomotiveConfigApi
                                         loco["calibration"] = calibration.DeepClone();
                                     }
 
-                                    if (!precisionById.TryGetValue(id, out var stored))
-                                        continue;
-
-                                    var previous = previousLocos[id];
-                                    foreach (var key in new[] { "address", "locomotiveLengthMm", "wagonsLengthMm",
-                                        "trainConsistMode", "entireTrainDetectable", "invert", "trainDetectionOffsetMm" })
-                                        if (previous[key]?.ToString() != loco[key]?.ToString())
-                                            stored["validated"] = false;
-
-                                    if (loco["precisionBraking"] is not JsonObject updated)
-                                    {
-                                        // Older clients omit this optional
-                                        // section; never delete the saved route.
-                                        loco["precisionBraking"] = stored.DeepClone();
-                                        continue;
-                                    }
-
-                                    // The selected routeRef (including direction)
-                                    // comes from the incoming editor. Measurements
-                                    // are always preserved from the current disk
-                                    // state, even if the editor was opened before
-                                    // the latest trial was recorded.
-                                    foreach (var entry in stored)
-                                    {
-                                        // Both measured trials AND their operator validation
-                                        // are runtime-owned. A stale editor copy must never
-                                        // accidentally revoke or fabricate a certified profile.
-                                        if (entry.Key is "trials" or "validated" ||
-                                            !updated.ContainsKey(entry.Key))
-                                            updated[entry.Key] = entry.Value?.DeepClone();
-                                    }
+                                    if (previousLocos.TryGetValue(id, out var previous))
+                                        PrecisionBrakingStorage.Merge(previous, loco);
                                 }
 
                             }
@@ -409,6 +378,9 @@ public sealed class LocomotiveConfigApi
                     return body;
                 },
                 cancellationToken);
+
+        if (normalizedBody == null)
+            return HubApiResponse.Error(409, new { error = "wagonConflict" });
 
         if (
             !_configuredCommandCenter

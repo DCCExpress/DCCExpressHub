@@ -518,6 +518,7 @@ public sealed class WsHub
                     Scripts.AbortManualOnPowerOff();
                     Timetable.StopScheduler();
                 }
+                if (!on) _ = LocoCounters.SaveAsync();
                 Scripts.NotifyTrackPowerChanged(on);
             }
             await BroadcastPower();

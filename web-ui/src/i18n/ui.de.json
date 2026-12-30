@@ -234,6 +234,7 @@
   "sequenceSelectRoute": "Fahrstraße auswählen",
   "sequenceAdd": "Fahrstraße hinzufügen",
   "sequenceRemove": "Letzte Fahrstraße entfernen",
+  "sequenceDirectionHelp": "„Vorwärts“ und „Rückwärts“ zeigen, in welcher Richtung der Zug den Startblock im Gleisplan verlässt. Der Hub bestimmt die Fahrtrichtung der Lok anhand ihrer Ausrichtung. Nach einer Kehrschleife kann die Lok auf einer mit „Rückwärts“ gekennzeichneten Fahrstraße weiter vorwärts fahren.",
   "sequenceFirst": "Wähle die erste Strecke über „Fahrstraße hinzufügen“.",
   "sequencePathHelp": "Jede Fahrstraße beginnt am vorherigen Ziel. Nur die letzte Fahrstraße lässt sich ersetzen oder löschen. In den Zwischenblöcken ist keine Wartezeit vorgesehen. Der Zug kann jedoch kurz anhalten, während die Weichen gestellt werden.",
   "sequenceDeparture": "Vor der Abfahrt",

@@ -1,29 +1,26 @@
-import { useId, useRef, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import {
-  ActionIcon,
   Badge,
   Button,
   Checkbox,
   FileButton,
   Group,
-  Input,
   NumberInput,
   ScrollArea,
   SimpleGrid,
   Stack,
   Switch,
   Text,
-  Textarea,
   TextInput,
   Tooltip,
 } from "@mantine/core";
 
-import { IconAlertTriangle, IconArrowsMaximize, IconPhoto } from "@tabler/icons-react";
+import { IconAlertTriangle, IconPhoto } from "@tabler/icons-react";
 import { latestCv29, speedStepsMismatch } from "../../domain/decoderComparison";
 import { useLocoHistory } from "./DecoderHistoryProvider";
-import AppModal from "../common/AppModal";
+import VehicleNotesEditor from "../VehicleNotesEditor";
 
 import type { Loco } from "@domain/types";
 import { useLocoImageMirrored } from "../../hooks/useLocoImageMirrored";
@@ -79,67 +76,6 @@ type LocoGeneralTabProps = {
   onImageFile: (file: File | null) => void;
   t: (key: string) => string;
 };
-
-function LocoNotesEditor({
-  loco, onPatch, t, notesExpanded, setNotesExpanded,
-}: Omit<LocoGeneralTabProps, "onImageFile">) {
-  const inputId = useId();
-  const close = () => setNotesExpanded(false);
-  const label = t("locodialog.notes");
-  const expandLabel = t("locodialog.expand_notes");
-  const field = {
-    placeholder: t("locodialog.notes_placeholder"),
-    value: loco.notes ?? "",
-    onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => onPatch({ notes: event.currentTarget.value }),
-  };
-
-  return (
-    <>
-      <Group mt="xs" mb={4} gap="xs">
-        <Input.Label htmlFor={inputId}>{label}</Input.Label>
-        <Tooltip label={expandLabel}>
-          <ActionIcon
-            variant="light"
-            color="blue"
-            size="sm"
-            aria-label={expandLabel}
-            aria-haspopup="dialog"
-            onClick={() => setNotesExpanded(true)}
-          >
-            <IconArrowsMaximize size={16} />
-          </ActionIcon>
-        </Tooltip>
-      </Group>
-      <Textarea {...field} id={inputId} rows={4} resize="vertical" />
-
-      <AppModal
-        opened={notesExpanded}
-        onClose={close}
-        closeButtonProps={{ "aria-label": t("locodialog.close") }}
-        title={<Text fw={700} truncate>{label} · {loco.name} (#{loco.address})</Text>}
-        centered
-        draggable
-        size="min(960px, 96vw)"
-        xOffset="2vw"
-        yOffset="2dvh"
-      >
-        <Stack gap="sm">
-          <Textarea
-            {...field}
-            data-autofocus
-            aria-label={label}
-            size="md"
-            styles={{ input: { height: "min(68dvh, 720px)", resize: "none" } }}
-          />
-          <Group wrap="nowrap" justify="space-between">
-            <Text size="xs" c="dimmed">{t("locodialog.notes_save_hint")}</Text>
-            <Button style={{ flexShrink: 0 }} onClick={close}>{t("locodialog.notes_done")}</Button>
-          </Group>
-        </Stack>
-      </AppModal>
-    </>
-  );
-}
 
 export default function LocoGeneralTab({
   loco,
@@ -255,10 +191,11 @@ export default function LocoGeneralTab({
         />
         </Stack>
       </SimpleGrid>
-      <LocoNotesEditor
+      <VehicleNotesEditor
         key={loco.id}
-        loco={loco}
-        onPatch={onPatch}
+        title={loco.name + " (#" + loco.address + ")"}
+        value={loco.notes ?? ""}
+        onChange={notes => onPatch({ notes })}
         t={t}
         notesExpanded={notesExpanded}
         setNotesExpanded={setNotesExpanded}

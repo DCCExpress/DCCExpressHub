@@ -1,0 +1,56 @@
+.wagon-workspace {
+  display: grid;
+  grid-template-columns: minmax(255px, 30%) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  gap: var(--mantine-spacing-md);
+}
+.wagon-list, .wagon-main { min-height: 0; min-width: 0; }
+.wagon-group + .wagon-group { margin-top: var(--mantine-spacing-xs); }
+.wagon-group-header {
+  min-height: 36px;
+  padding: 0 8px;
+  user-select: none;
+  background: var(--mantine-color-default-hover);
+}
+.wagon-group-header:hover { background: var(--mantine-color-blue-light); }
+.wagon-group-header:focus-visible { outline: 2px solid var(--mantine-color-blue-5); outline-offset: -2px; }
+.wagon-group .mantine-Stack-root:has(> .wagon-group-header) { gap: 0; }
+.wagon-group-body { padding: 0 5px 5px; }
+.wagon-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 35% minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 8px;
+  border-radius: var(--mantine-radius-sm);
+  border: 1px solid var(--mantine-color-default-border);
+}
+.wagon-row:hover { background: var(--mantine-color-default-hover); }
+.wagon-row[aria-pressed=true] {
+  border-color: var(--mantine-color-blue-6);
+  background: var(--mantine-color-blue-light);
+}
+.wagon-image { display: grid; place-items: center; min-width: 0; }
+.wagon-image svg[role="img"] { display: block; width: 100%; height: 34px; overflow: hidden; }
+.wagon-preview {
+  height: 100px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default-hover);
+  padding: 8px;
+}
+.wagon-preview svg[role="img"] { height: 78px; max-width: 520px; }
+@media (max-width: 760px), (max-height: 540px) {
+  .wagon-workspace { display: block; overflow: auto; }
+  .wagon-list { height: 250px; margin-bottom: 12px; }
+  .wagon-main { height: 680px; }
+}
+
+.wagon-picture { position: relative; }
+.wagon-picture > .mantine-Group-root { position: absolute; top: 6px; right: 6px; }
+.wagon-picture .wagon-preview { padding-inline: min(12%, 78px); }
+.wagon-totals { font-variant-numeric: tabular-nums; }
+.wagon-totals > div + div { padding-left: 20px; border-left: 1px solid var(--mantine-color-default-border); }
+@media (max-width: 760px) {
+  .wagon-picture .wagon-preview { padding: 32px 4px 4px; height: 118px; }
+}

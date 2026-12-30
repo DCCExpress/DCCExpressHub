@@ -208,6 +208,16 @@ public sealed partial class WatsonWebServerService
                         .SaveDecoderProfileAsync(input, ctx.Token));
             });
 
+        Add(server, WatsonHttpMethod.GET, "/api/wagons", async ctx =>
+            await SendAsync(ctx, await Service<LocomotiveConfigApi>().GetWagonsAsync(ctx.Token)));
+        Add(server, WatsonHttpMethod.GET, "/api/wagons/counters", async ctx =>
+            await SendAsync(ctx, Service<LocomotiveConfigApi>().GetWagonCounters()));
+        Add(server, WatsonHttpMethod.POST, "/api/wagons", async ctx =>
+        {
+            using var input = await ReadBodyStreamAsync(ctx);
+            await SendAsync(ctx, await Service<LocomotiveConfigApi>().SaveWagonsAsync(input, ctx.Token));
+        });
+
         Add(
             server,
             WatsonHttpMethod.GET,
@@ -333,6 +343,28 @@ public sealed partial class WatsonWebServerService
                 }
             });
 
+        Add(server, WatsonHttpMethod.POST, "/api/precision-braking/confirm-solo",
+            async ctx =>
+            {
+                using var input = await ReadBodyStreamAsync(ctx);
+                try
+                {
+                    var request = await System.Text.Json.JsonSerializer.DeserializeAsync<
+                        PrecisionBrakingRuntime.SoloConfirmation>(input,
+                        System.Text.Json.JsonSerializerOptions.Web, ctx.Token);
+                    if (request is null) throw new System.Text.Json.JsonException();
+                    var profile = await Service<PrecisionBrakingRuntime>().ConfirmSoloAsync(request, ctx.Token);
+                    await SendAsync(ctx, profile != null
+                        ? HubApiResponse.Ok(profile)
+                        : HubApiResponse.Error(409, new { ok = false, message = "braking_confirmation_unavailable" }));
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    await SendAsync(ctx, HubApiResponse.Error(400,
+                        new { ok = false, message = "invalid_braking_confirmation" }));
+                }
+            });
+
         Add(server, WatsonHttpMethod.POST, "/api/precision-braking/start",
             async ctx =>
             {
@@ -377,6 +409,16 @@ public sealed partial class WatsonWebServerService
                     await SendAsync(ctx, HubApiResponse.Error(400,
                         new { ok = false, message = "invalid_braking_measurement" }));
                 }
+            });
+
+        Add(server, WatsonHttpMethod.POST, "/api/precision-braking/rebaseline",
+            async ctx =>
+            {
+                var runtime = Service<PrecisionBrakingRuntime>();
+                var result = runtime.RequestBaseline();
+                await SendAsync(ctx, result.Ok
+                    ? HubApiResponse.Ok(runtime.Snapshot())
+                    : HubApiResponse.Error(409, new { ok = false, message = result.Error }));
             });
 
         Add(server, WatsonHttpMethod.POST, "/api/precision-braking/continue",

@@ -1,0 +1,53 @@
+[data-mantine-color-scheme="dark"] .coupled-wagon-dropdown {
+  background-color: var(--mantine-color-dark-8);
+  border-color: var(--mantine-color-dark-4);
+}
+
+.coupled-wagon-dropdown [data-combobox-disabled] {
+  opacity: 0.65;
+}
+
+.consist-panel { container-type: inline-size; }
+.consist-columns, .consist-metrics { display: grid; gap: 12px; }
+.consist-columns { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+.consist-metrics { grid-template-columns: repeat(4, 1fr); }
+.consist-metrics > div + div { border-left: 1px solid var(--mantine-color-default-border); padding-left: 12px; }
+.consist-track {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  position: relative;
+  height: 118px;
+  margin: 8px 0;
+  padding: 6px 12px 19px;
+  background: var(--mantine-color-gray-1);
+  border-radius: 6px;
+}
+[data-mantine-color-scheme="dark"] .consist-track { background: var(--mantine-color-dark-8); }
+.consist-track::after {
+  content: "";
+  position: absolute;
+  bottom: 8px;
+  inset-inline: 8px;
+  height: 7px;
+  border-block: 2px solid #8794a2;
+  box-sizing: content-box;
+  background: repeating-linear-gradient(90deg, transparent 0 10px, #68717a 10px 14px);
+}
+.consist-track svg { display: block; width: 100%; height: auto; max-height: 67px; overflow: hidden; }
+.consist-columns > * { min-width: 0; }
+.consist-columns .loco-rows { container-type: inline-size; }
+.consist-row { padding: 6px 4px; background: var(--mantine-color-body); border: 1px solid var(--mantine-color-default-border); border-radius: 6px; }
+.consist-row > svg { width: 16%; height: 32px; }
+.consist-add.mantine-Select-input { background-color: var(--mantine-color-blue-light); border-color: var(--mantine-color-blue-7); }
+.consist-add::placeholder, .consist-help summary { color: var(--mantine-color-blue-light-color); font-weight: 600; }
+.consist-help summary { cursor: pointer; font-size: var(--mantine-font-size-sm); }
+@container (max-width: 720px) {
+  .consist-columns { grid-template-columns: minmax(0, 1fr); }
+  .consist-metrics { grid-template-columns: repeat(2, 1fr); }
+  .consist-metrics > div:nth-child(3) { border: 0; padding: 0; }
+}
+@container (max-width: 390px) {
+  .consist-row > svg { display: none; }
+  .consist-row { gap: 2px !important; }
+}

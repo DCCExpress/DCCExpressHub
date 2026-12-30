@@ -66,6 +66,7 @@ If a train stops between blocks, check the whole train’s position, the block a
 
 ## Features
 
+- [**Wagons**](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-wagons) — give each passenger or freight car a unique code, picture, item number and notes. Collapse the passenger and freight groups independently. The browser remembers which groups you closed. The **Tillig 01500** template adds all three freight cars with separate codes and an editable default length of 118 mm per car. Check the length over buffers before coupling. In [**Locos → Consist**](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-consist), select wagons starting with the one nearest the locomotive and choose **Pull** or **Push** for forward travel. The Hub adds up their lengths and records running time and estimated distance for each coupled wagon. Solo braking trials leave wagon counters unchanged.
 - **Locomotive control** — speed, direction, and functions. Use **General → Notes** in the locomotive editor to save function lists, decoder details or maintenance records with each locomotive. Select the expand icon beside **Notes** for a larger editor, then choose **Done** and **Save**.
 - **Turnouts and signals** — operate accessories from the control panel or track layout.
 - **[Visual layout editor](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#elements)** — draw the track plan, set turnouts with a Route button or start selected Station-to-Station and Sequential movements with an Automation button.
@@ -129,7 +130,7 @@ Open [**LocoPanel settings**](doc/images/loco-settings.png) with the gear icon t
 
 **Why this matters for precision braking.** Precision braking uses the stopping distance measured at cruising speed. After a stop between blocks, the train may have too little track left to reach that speed before braking begins. It could then stop short of or beyond the intended position. Check the train’s actual location and block assignment before starting a new run.
 
-**Checking brake timing.** Open **Debug** and select [**Brake log**](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#stopping-step-14) beside **Refresh snapshot**. The Hub keeps the last 30 precision stops until it restarts. The log estimates extra travel from command timing. Check the actual stopping position on the layout.
+**Checking brake timing.** Open **Debug** and select [**Brake log**](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#stopping-step-14) beside **Refresh snapshot**. The Hub keeps the last 30 precision stops until it restarts. On the same measured section, it compares the average approach speed with the latest approved trial for that direction and DCC step. Green means within ±5%, orange means outside that range. The comparison does not change braking. The log estimates extra travel from command timing. Check the actual stopping position on the layout.
 
 ## What's new in Alpha14
 
@@ -138,7 +139,8 @@ Open [**LocoPanel settings**](doc/images/loco-settings.png) with the gear icon t
 
 - In Flow Editor, select Train Event → `enter` and a specific block or the Block resource type to detect entry into a controlled movement's destination. This fires once per leg, independently of any extra Arrived conditions or delay. Use `arrived` for confirmed arrival. Unscoped inputs keep their previous behavior.
 
-- The [precision braking trial](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-precision-braking) measures speed on every pass. Enter the distance travelled from start block OFF to destination ON. Choose a route where those events occur in that order in both directions. The trial runs on a supervised, isolated track and does not use a saved speed calibration.
+- Run the [precision braking trial](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-precision-braking) with **the locomotive alone** on a supervised, isolated track. Leave the wagon settings in place. Enter the distance travelled from starting block OFF to destination ON. The Hub measures speed on every pass. Record a baseline and at least one fine-tuning stop in each direction before approval.
+- After coupling wagons, save their total length, **Pull** or **Push** for forward travel, and electrical detectability. The Hub keeps the locomotive profile, accounts for undetected wagons ahead of the locomotive and checks the [whole train against the block](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#stopping). Verify the first stops under load in both directions.
 - SwitchMan shows the locomotive holding a turnout reservation. The flow editor supports dragging event and action nodes onto the canvas.
 - The locomotive decoder dialog supports CV ranges, saved readings and bit editing. In [Read history](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#locomotives-decoder-cv), star a reading to set the baseline for that locomotive. Compare another reading to see which values increased or decreased. Main-track reads require compatible feedback.
 - The home page includes credits and offline license notices.

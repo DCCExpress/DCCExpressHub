@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import type { Loco } from "@domain/types";
 import { dropIndex, rowOffset } from "./locoOrder";
 
 type Drag = {
@@ -14,7 +13,7 @@ type Drag = {
 };
 
 export function useLocoReorder(
-  locos: Loco[], disabled: boolean, move: (id: string, to: number) => void,
+  locos: readonly { id: string }[], disabled: boolean, move: (id: string, to: number) => void,
   onDraggingChange: (dragging: boolean) => void,
 ) {
   const viewport = useRef<HTMLDivElement>(null);

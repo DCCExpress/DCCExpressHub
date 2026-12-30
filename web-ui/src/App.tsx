@@ -1047,6 +1047,7 @@ export default function App({ piShutdown = false }: { piShutdown?: boolean }) {
   const [status, setStatus] = useState<WsConnectionStatus>(wsClient.getStatus());
   const [locos, setLocos] = useState<Loco[]>([]);
   const [loadState, setLoadState] = useState<LoadState>("idle");
+  const [consistId, setConsistId] = useState<string>();
   const [locoEditorOpened, setLocoEditorOpened] = useState(false);
   const [driveLayoutOpen, setDriveLayoutOpen] = useState(false);
   const [version, setVersion] = useState("development");
@@ -1140,6 +1141,7 @@ export default function App({ piShutdown = false }: { piShutdown?: boolean }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(nextLocos),
     });
+    if (response.status === 409) throw new Error("wagonConflict");
     if (!response.ok) throw new Error(i18next.t("ui.couldNotSaveLocomotivesToTheExCsb1"));
   }, [i18next.resolvedLanguage, ]);
 
@@ -1254,9 +1256,9 @@ export default function App({ piShutdown = false }: { piShutdown?: boolean }) {
       );
     }
 
-    if (page === "tablet") return <LiteLayoutPage key="tablet" tabletMode version={version} locos={locos} automationFlow={automationFlow} onAutomationFlowChange={setAutomationFlow} onBack={() => navigate("home")} onOpenLocoEditor={() => setLocoEditorOpened(true)} />;
+    if (page === "tablet") return <LiteLayoutPage key="tablet" tabletMode version={version} locos={locos} automationFlow={automationFlow} onAutomationFlowChange={setAutomationFlow} onBack={() => navigate("home")} onOpenLocoEditor={id => { setConsistId(id); setLocoEditorOpened(true); }} />;
 
-    if (page === "layout") return <LiteLayoutPage version={version} locos={locos} automationFlow={automationFlow} onAutomationFlowChange={setAutomationFlow} onBack={() => navigate("home")} onOpenLocoEditor={() => setLocoEditorOpened(true)} />;
+    if (page === "layout") return <LiteLayoutPage version={version} locos={locos} automationFlow={automationFlow} onAutomationFlowChange={setAutomationFlow} onBack={() => navigate("home")} onOpenLocoEditor={id => { setConsistId(id); setLocoEditorOpened(true); }} />;
 
     if (page === "drive") {
       return (
@@ -1358,7 +1360,8 @@ export default function App({ piShutdown = false }: { piShutdown?: boolean }) {
       </Stack>
       <LocoDialog
         opened={locoEditorOpened}
-        onClose={() => setLocoEditorOpened(false)}
+        consistId={consistId}
+        onClose={() => { setLocoEditorOpened(false); setConsistId(undefined); }}
         onSaved={() => void loadLocos()}
         loadLocos={loadLocosForEditor}
         saveLocos={saveLocosForEditor}

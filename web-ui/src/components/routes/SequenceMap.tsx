@@ -6,12 +6,12 @@ import { useTranslation } from "react-i18next";
 import { useShowLayoutWarnings } from "@/context/EditorSettingsContext";
 import { useMovementTranslation } from "@/components/movement/movementI18n";
 import { ELEMENT_TYPES } from "@/domain/layout/elementTypes";
-import { LayoutView } from "@/models/editor/core/LayoutView";
+import type { LayoutView } from "@/models/editor/core/LayoutView";
 import { BlockElement } from "@/models/editor/elements/BlockElement";
 import { TrackStraightElement } from "@/models/editor/elements/TrackStraightElement";
 import { getFreshClientRouteGraphResult, type PersistedRouteTableEntry as Route } from "@/services/clientRouteGraphCache";
 import { RouteRevision } from "./RouteIssue";
-import { createSequenceMapTrace } from "./sequenceMapTrace";
+import { createSequenceMapTrace, sequenceMapCopy } from "./sequenceMapTrace";
 
 type Camera = { x: number; y: number; scale: number };
 type Visit = { blockId: number; returning: boolean };
@@ -34,7 +34,7 @@ type Props = {
 
 function makeMap(layout: LayoutView) {
   // Keep drawing state local. The map has no live layout controls or commands.
-  const copy = LayoutView.fromJSON(JSON.parse(JSON.stringify(layout)));
+  const copy = sequenceMapCopy(layout);
   const blocks = copy.blocks.elements.filter((b): b is BlockElement => b instanceof BlockElement);
   const rails = copy.track.elements
     .filter(t => t.type !== ELEMENT_TYPES.CLOCK)

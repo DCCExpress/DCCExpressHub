@@ -18,6 +18,7 @@ public sealed class LocoCounterRuntime : IDisposable
     private sealed class Entry
     {
         public required int Address { get; init; }
+        public string[] WagonIds { get; set; } = [];
         public double TotalKm { get; set; }
         public double TotalHours { get; set; }
         public double DailyKm { get; set; }
@@ -33,8 +34,22 @@ public sealed class LocoCounterRuntime : IDisposable
     private readonly string _locosPath;
     private readonly string _statePath;
     private readonly Dictionary<int, Entry> _entries = new();
+    public sealed record WagonReading(string Id, double TotalKm, double TotalHours);
+    private readonly Dictionary<string, WagonReading> _wagonTotals = new();
+    private readonly string _wagonStatePath;
     private readonly Timer _timer;
     private bool _trackPowerOn;
+    private int? _soloTrialAddress;
+
+    // The operator uncouples the wagons physically, leaving the saved consist intact.
+    public void SetSoloTrial(int? address)
+    {
+        lock (_gate)
+        {
+            IntegrateAll(Environment.TickCount64);
+            _soloTrialAddress = address;
+        }
+    }
 
     public event Action? Changed;
 
@@ -51,6 +66,23 @@ public sealed class LocoCounterRuntime : IDisposable
             "data",
             "state",
             "loco-counters.json");
+
+        _wagonStatePath = Path.Combine(env.StateRootPath, "wagon-counters.json");
+        if (File.Exists(_wagonStatePath))
+        {
+            try
+            {
+                var saved = JsonSerializer.Deserialize<WagonReading[]>(
+                    File.ReadAllText(_wagonStatePath), JsonSerializerOptions.Web);
+                foreach (var row in saved ?? [])
+                    if (row is { Id.Length: > 0, TotalKm: >= 0, TotalHours: >= 0 })
+                        _wagonTotals[row.Id] = row;
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("Wagon counters could not be loaded: " + ex.Message);
+            }
+        }
 
         _timer = new Timer(
             _ => Tick(),
@@ -97,6 +129,14 @@ public sealed class LocoCounterRuntime : IDisposable
         entry.DailyHours += elapsedHours;
         entry.TotalKm += distanceKm;
         entry.DailyKm += distanceKm;
+
+        if (_soloTrialAddress == entry.Address) return;
+        foreach (var id in entry.WagonIds)
+        {
+            _wagonTotals.TryGetValue(id, out var previous);
+            _wagonTotals[id] = new(id, (previous?.TotalKm ?? 0) + distanceKm,
+                (previous?.TotalHours ?? 0) + elapsedHours);
+        }
     }
 
     private void IntegrateAll(long nowTicks)
@@ -189,6 +229,10 @@ public sealed class LocoCounterRuntime : IDisposable
         lock (_gate)
         {
             var now = Environment.TickCount64;
+            // Accrue up to the coupling change against the previous consist only.
+            IntegrateAll(now);
+            foreach (var entry in _entries.Values) entry.WagonIds = [];
+            var assigned = new HashSet<string>();
             var activeAddresses = new HashSet<int>();
 
             foreach (var node in locos)
@@ -249,6 +293,11 @@ public sealed class LocoCounterRuntime : IDisposable
                     entry.DailyKm = 0;
                     entry.DailyHours = 0;
                 }
+
+                if (loco["wagonIds"] is JsonArray wagons)
+                    entry.WagonIds = wagons.OfType<JsonValue>()
+                        .Where(x => x.GetValueKind() == JsonValueKind.String)
+                        .Select(x => x.GetValue<string>()).Where(assigned.Add).ToArray();
 
                 entry.MaxSpeedStep = Math.Clamp(
                     loco["maxSpeed"]?.GetValue<int>() ?? 100,
@@ -343,18 +392,29 @@ public sealed class LocoCounterRuntime : IDisposable
         }
     }
 
+    public WagonReading[] WagonSnapshot()
+    {
+        lock (_gate)
+        {
+            IntegrateAll(Environment.TickCount64);
+            return _wagonTotals.Values.ToArray();
+        }
+    }
+
     public async Task<bool> SaveAsync()
     {
-        await _saveGate.WaitAsync();
+        await _saveGate.WaitAsync().ConfigureAwait(false);
 
         try
         {
             Dictionary<int, (double Km, double Hours)> totals;
+            WagonReading[] wagons;
 
             lock (_gate)
             {
                 IntegrateAll(Environment.TickCount64);
 
+                wagons = _wagonTotals.Values.ToArray();
                 totals = _entries.Values.ToDictionary(
                     x => x.Address,
                     x => (x.TotalKm, x.TotalHours));
@@ -387,6 +447,13 @@ public sealed class LocoCounterRuntime : IDisposable
 
             Directory.CreateDirectory(directory);
 
+            if (wagons.Length > 0)
+            {
+                await File.WriteAllTextAsync(_wagonStatePath + ".tmp",
+                    JsonSerializer.Serialize(wagons, JsonSerializerOptions.Web)).ConfigureAwait(false);
+                File.Move(_wagonStatePath + ".tmp", _wagonStatePath, true);
+            }
+
             var tempPath =
                 _statePath + ".tmp";
 
@@ -396,7 +463,7 @@ public sealed class LocoCounterRuntime : IDisposable
                     new JsonSerializerOptions
                     {
                         WriteIndented = true
-                    }));
+                    })).ConfigureAwait(false);
 
             File.Move(
                 tempPath,
@@ -418,6 +485,8 @@ public sealed class LocoCounterRuntime : IDisposable
     public void Dispose()
     {
         _timer.Dispose();
+        if (WagonSnapshot().Length > 0)
+            SaveAsync().GetAwaiter().GetResult();
         _saveGate.Dispose();
     }
 }

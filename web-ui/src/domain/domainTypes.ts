@@ -141,6 +141,8 @@ export type LocoPrecisionBrakingProfile = {
     actualDistanceMm: number;
     measuredAt: string;
     commandedRampSeconds?: number | null;
+    isBaseline?: boolean | null;
+    measuredLeadingWagonsMm?: number | null;
     verifiedCoastMmS?: number | null;
   }>;
 };
@@ -172,6 +174,7 @@ export type Loco = {
   length: number;
   locomotiveLengthMm?: number;
   wagonsLengthMm?: number;
+  wagonIds?: string[];
   trainConsistMode?: "pull" | "push";
   trainType?: LocoTrainType;
   occupancyDetectionPosition?: LocoOccupancyDetectionPosition;

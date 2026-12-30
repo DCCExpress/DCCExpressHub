@@ -77,6 +77,9 @@ export abstract class TrackElement extends BaseElement {
 
   state: TrackStates = TrackStates.free;
 
+  /** Drawing only. Leave occupancy and routing data intact on planning maps. */
+  neutralTrackColor = false;
+
   section: number = 0;
 
   /** Visual-only subsegment name; not persisted as a physical section. */
@@ -142,6 +145,7 @@ export abstract class TrackElement extends BaseElement {
 
   getStateColor(isRoute = this.isRoute, reserved = this.reservedConnectionIndices.length > 0,
     planned = this.plannedConnectionIndices.length > 0): string {
+    if (this.neutralTrackColor) return TrackColors.free;
     const occupied = this.isTrackOccupied();
 
     /**

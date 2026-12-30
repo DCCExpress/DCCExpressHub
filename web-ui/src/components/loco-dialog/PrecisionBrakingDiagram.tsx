@@ -1,28 +1,23 @@
-import locoI18n from "i18next";
 import { Card, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 
 type Props = {
   sensorDistanceMm: number;
-  mode: "pull" | "push";
   locomotiveLengthMm: number;
-  wagonsLengthMm: number;
   blockLengthMm: number;
   sourceBlockLengthMm: number;
 };
 
-export function CurrentStopDiagram({ blockName, reverse, mode, wagons, distance }: {
-  blockName: string; reverse: boolean; mode: "pull" | "push"; wagons: boolean; distance: number | null;
+export function CurrentStopDiagram({ blockName, reverse, distance }: {
+  blockName: string; reverse: boolean; distance: number | null;
 }) {
   const { t } = useTranslation();
   // Same schematic axis as TrainGeometryPreview. Decoder inversion is handled by the station.
   const sign = reverse ? -1 : 1;
   const entry = 310;
-  const front = entry + sign * (wagons ? 122 : 40);
+  const front = entry + sign * 100;
   const engineWidth = 72;
-  const wagonWidth = wagons ? 185 : 0;
-  const left = reverse ? front : front - engineWidth - wagonWidth;
-  const engineRight = mode === "pull";
+  const left = reverse ? front : front - engineWidth;
   const label = distance == null ? t("precisionBrakingMeasurement.distance") : distance + " mm";
   const heading = (reverse ? t("locoEditor.reverse") : t("locoEditor.forward")) + " · " + blockName;
   return <svg viewBox="0 0 620 120" width="100%" style={{ maxHeight: 160 }} role="img"
@@ -33,9 +28,8 @@ export function CurrentStopDiagram({ blockName, reverse, mode, wagons, distance 
       stroke="#3b82f6" strokeWidth="2" fill="none" />
     <path d="M310 6 V115" stroke="currentColor" strokeDasharray="5 4" strokeWidth="2" />
     <path d="M10 97 H610" stroke="#8292a5" strokeWidth="3" />
-    <image href="/images/bobo.png" x={left + (engineRight ? wagonWidth : 0)} y="68" width={engineWidth} height="28" />
-    {wagons && <image href="/images/vagon.png" x={left + (engineRight ? 0 : engineWidth)} y="68" width={wagonWidth} height="28" />}
-    <text x={entry + sign * 83} y="32" fill="#ef4444" fontWeight="bold" textAnchor="middle">{label}</text>
+    <image href="/images/bobo.png" x={left} y="68" width={engineWidth} height="28" />
+    <text x={entry + sign * 70} y="32" fill="#ef4444" fontWeight="bold" textAnchor="middle">{label}</text>
     <g stroke="#ef4444" strokeWidth="2" fill="none">
       <path d={`M310 48 H${front}`} />
       <path d={`M${front} 48 V96`} strokeDasharray="3 3" />
@@ -44,16 +38,14 @@ export function CurrentStopDiagram({ blockName, reverse, mode, wagons, distance 
   </svg>;
 }
 
-/** Dynamic SVG: the two train positions explain A -> B -> C, not live tracking. */
+/** The two stopping positions show the same uncoupled locomotive. */
 export default function PrecisionBrakingDiagram({
   sensorDistanceMm,
-  mode, locomotiveLengthMm, wagonsLengthMm, blockLengthMm, sourceBlockLengthMm,
+  locomotiveLengthMm, blockLengthMm, sourceBlockLengthMm,
 }: Props) {
   const { t } = useTranslation();
-  // The illustration uses the image edges as the leading/trailing ends.
-  const trainHeight = 14;
+  const trainHeight = 21;
   const engineWidth = 113 * trainHeight / 44;
-  const wagonWidth = 264 * trainHeight / 40;
   const blocks = [
     { name: "A", x: 18 },
     { name: "B", x: 228 },
@@ -62,30 +54,11 @@ export default function PrecisionBrakingDiagram({
   const blockWidth = 194;
   const entryA = 220; // The A-boundary, reached from the right.
   const entryC = 430; // The C-boundary, reached from the left.
-  // Each illustration shows the train already crossing INTO the destination block.
-  // The dimension is the POSITIVE penetration of its LEADING edge.
-  const trainLengthPx = engineWidth + wagonWidth;
-  const illustratedOverlapPx = 74;
-  const trainStartA = entryA - illustratedOverlapPx; // Reverse: front is LEFT edge.
-  const trainStartC = entryC + illustratedOverlapPx - trainLengthPx; // Forward: front is RIGHT edge.
-  const trainFrontA = trainStartA;
-  const trainFrontC = trainStartC + trainLengthPx;
+  const trainFrontA = entryA - 90; // Reverse: the left end leads.
+  const trainFrontC = entryC + 90; // Forward: the right end leads.
   const trackY = 106;
   const trainY = trackY - 2 - trainHeight;
   const measurementY = trainY - 12;
-
-  const train = (x: number, key: string) => {
-    const engineX = mode === "pull" ? x + wagonWidth : x;
-    const wagonX = mode === "pull" ? x : x + engineWidth;
-    return (
-      <g key={key}>
-        <image href="/images/bobo.png" x={engineX} y={trainY}
-          width={engineWidth} height={trainHeight} preserveAspectRatio="xMidYMid meet" />
-        <image href="/images/vagon.png" x={wagonX} y={trackY - 2 - trainHeight}
-          width={wagonWidth} height={trainHeight} preserveAspectRatio="xMidYMid meet" />
-      </g>
-    );
-  };
 
   return (
     <Card withBorder p="sm">
@@ -111,9 +84,14 @@ export default function PrecisionBrakingDiagram({
               fill="currentColor">{block.name}</text>
           </g>
         ))}
-        <text x="325" y="16" fill="currentColor" fontSize="13" textAnchor="middle">{t("precisionBrakingMeasurement.forward")}</text>
-        <path d="M235 31 H415" stroke="#3b82f6" strokeWidth="1.5"
-          fill="none" markerEnd="url(#braking-forward-head)" />
+        {[{ x: entryA - 45, sign: -1, label: t("locoEditor.reverse") },
+          { x: entryC + 45, sign: 1, label: t("locoEditor.forward") }].map(({ x, sign, label }) => (
+          <g key={sign}>
+            <text x={x} y="16" fill="currentColor" fontSize="13" textAnchor="middle">{label}</text>
+            <path d={`M${x - sign * 45} 31 h${sign * 90}`} stroke="#3b82f6" strokeWidth="1.5"
+              fill="none" markerEnd="url(#braking-forward-head)" />
+          </g>
+        ))}
         {/* Minimal single-line track with unobtrusive short sleepers. */}
         {Array.from({ length: 68 }, (_, i) => (
           <line key={i}
@@ -125,8 +103,8 @@ export default function PrecisionBrakingDiagram({
           stroke="#64748b" strokeWidth="1.8" />
         {[entryA, entryC].map(x => <path key={x} d={`M${x} 49 V155`}
           stroke="currentColor" strokeWidth="2" strokeDasharray="5 5" />)}
-        {train(trainStartA, "origin")}
-        {train(trainStartC, "destination")}
+        <image href="/images/bobo.png" x={trainFrontA} y={trainY} width={engineWidth} height={trainHeight} />
+        <image href="/images/bobo.png" x={trainFrontC - engineWidth} y={trainY} width={engineWidth} height={trainHeight} />
         <g>
           <title>{t("locoEditor.travel_from_start_off_to_destination_on")}</title>
           <text x={(entryA + entryC) / 2} y="119" fontSize="10" fontWeight="600"
@@ -137,7 +115,7 @@ export default function PrecisionBrakingDiagram({
           <path d={`M${entryA} 125 H${entryC}`} stroke="#dc2626" strokeWidth="1.3"
             markerStart="url(#braking-measure-head)" markerEnd="url(#braking-measure-head)" />
         </g>
-        {/* The arrow spans the block entry line to the TRAIN FRONT, never the rear. */}
+        {/* The arrow spans the block entry line to the leading end of the locomotive. */}
         <path d={`M${entryA} ${measurementY} H${trainFrontA}`}
           stroke="#dc2626" strokeWidth="1.4" fill="none"
           markerStart="url(#braking-measure-head)"
@@ -159,9 +137,7 @@ export default function PrecisionBrakingDiagram({
           {t("precisionBrakingMeasurement.distance")}
         </text>
         <text x="325" y="176" textAnchor="middle" fill="currentColor" fontSize="11">
-          {t(mode === "pull" ? "precisionBrakingMeasurement.pull" : "precisionBrakingMeasurement.push")}
-          {" · "}{t("precisionBrakingMeasurement.locomotive")} {locomotiveLengthMm} mm
-          {" · "}{t("precisionBrakingMeasurement.wagons")} {wagonsLengthMm} mm
+          {t("precisionBrakingMeasurement.locomotive")} {locomotiveLengthMm} mm
           {sourceBlockLengthMm > 0 ? ` · A ${sourceBlockLengthMm} mm` : ""}
           {blockLengthMm > 0 ? ` · C ${blockLengthMm} mm` : ""}
         </text>

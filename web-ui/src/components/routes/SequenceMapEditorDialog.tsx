@@ -171,7 +171,10 @@ function MapEditor({ draft, table, busy, layout, error, validationIssue, rowIssu
                 </UnstyledButton>)}
               </div> : <>
                 <div ref={list} style={{ flex: 1, overflowY: "auto", position: "relative" }}>
-                  {!visits.length && <Text size="sm" c="dimmed">{mt("sequenceMapHelp")}</Text>}
+                  {!visits.length && <Stack gap="xs">
+                    <Text size="sm" c="dimmed">{mt("sequenceMapHelp")}</Text>
+                    <Text size="sm" c="dimmed">{mt("sequenceDirectionHelp")}</Text>
+                  </Stack>}
                   {visits.map((visit, i) => {
                     const leg = visit.returning ? visits.length - 1 - i : i - 1;
                     const route = legs[leg];

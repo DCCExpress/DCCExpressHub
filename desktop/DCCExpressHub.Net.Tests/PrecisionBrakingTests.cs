@@ -6,6 +6,8 @@ static class PrecisionBrakingTests
     public static void Run()
     {
         TestDelayedStopCorrection();
+        TestLockedReferences();
+        LocomotiveBrakingTests.Run();
         if (TrialSpeed(720, 18) != 40 || TrialSpeed(720, 20) != 36 ||
             TrialSpeed(720, null) != 0 || TrialSpeed(720, 0.05) != 0 ||
             TrialSpeed(720, 600) != 0 || TrialSpeed(0, 18) != 0 ||
@@ -92,6 +94,88 @@ static class PrecisionBrakingTests
         Check(0, "invalid_duration", speed: double.Epsilon);
 
         Console.WriteLine("Precision braking prediction and verification: PASS");
+    }
+
+    static void TestLockedReferences()
+    {
+        var training = new PrecisionBrakingTraining();
+        var index = 0;
+        Trial Measure(string direction, double speed, double target, double actual, double seconds) =>
+            new(55, direction, speed, target, actual, DateTimeOffset.UnixEpoch.AddSeconds(++index), seconds);
+        HoldPlan Reverse(double speed = 61) => training.Plan(55, "reverse", speed, 380, 400, 20);
+        HoldPlan Forward() => training.Plan(55, "forward", 65, 410, 430, 20);
+        void Accept(Trial sample, HoldPlan plan, bool approve = false)
+        {
+            if (sample.CommandedRampSeconds != plan.Seconds ||
+                training.Record(sample, plan.Reason, false, approve) is string)
+                throw new Exception($"Unexpected rejection: {sample}, {plan}");
+        }
+        var reverseBase = Measure("reverse", 61, 380, 135, 0);
+        var forwardBase = Measure("forward", 65, 410, 125, 0);
+        Accept(reverseBase, Reverse());
+        Accept(forwardBase, Forward());
+        var first = Reverse();
+        var good = Measure("reverse", 61, 380, 360, first.Seconds);
+        if (first.Reason != "predicted" || Math.Abs(first.Seconds - 245d / 61) > 1e-8 ||
+            training.Record(good, first.Reason, false, true) != "braking_both_directions_required" ||
+            training.CanApprove || training.Samples.Count != 2)
+            throw new Exception("Both directions require independent refinements before approval");
+        Accept(good, first);
+        var second = Forward();
+        Accept(Measure("forward", 65, 410, 390, second.Seconds), second, true);
+        if (!training.CanApprove) throw new Exception("Two pairs should be approvable");
+
+        // A protective immediate stop on the third reverse pass must never
+        // overwrite the directional baseline or the -20 mm correction.
+        var saved = training.Samples.ToArray();
+        var guard = Reverse(65.761);
+        if (guard != new HoldPlan(0, "speed_changed") ||
+            training.Record(Measure("reverse", 65.761, 380, 135, 0), guard.Reason, false, false) != "braking_skip_required" ||
+            !training.Skip(guard.Reason) || training.CanApprove || !training.Skipped ||
+            !training.Samples.SequenceEqual(saved) ||
+            Learn(training.Samples).Single(p => p.Direction == "reverse").LastErrorMm != -20)
+            throw new Exception("Outlier stops must be excluded from learning and approval");
+        var forward = Forward();
+        Accept(Measure("forward", 65, 410, 410, forward.Seconds), forward);
+        var resumed = Reverse();
+        if (resumed.Reason != "predicted" || Math.Abs(resumed.Seconds - 265d / 61) > 1e-8 ||
+            training.Reference("reverse")?.ActualDistanceMm != 135)
+            throw new Exception("A skipped stop lost the last good correction");
+        Accept(Measure("reverse", 61, 380, 380, resumed.Seconds), resumed);
+
+        var keepForward = training.Samples.Where(t => t.Direction == "forward").ToArray();
+        if (!training.RequestBaseline("reverse") || training.RequestBaseline("forward") ||
+            training.CanApprove || Forward().Reason != "predicted" || Reverse(0).Reason != "missing_input" ||
+            training.Skip("missing_input") || Reverse(68) != new HoldPlan(0, "baseline") ||
+            training.Record(Measure("reverse", 68, 380, 0, 0), "baseline", false, false) == null ||
+            training.Reference("reverse")?.ActualDistanceMm != 135 || training.PendingBaseline != "reverse")
+            throw new Exception("A request or invalid measurement discarded an existing reference");
+        Accept(Measure("reverse", 68, 380, 140, 0), Reverse(68));
+        if (training.PendingBaseline != null || training.CanApprove ||
+            training.Reference("reverse")?.ActualDistanceMm != 140 ||
+            !training.Samples.Where(t => t.Direction == "forward").SequenceEqual(keepForward) ||
+            training.Samples.Count(t => t.Direction == "reverse") != 1)
+            throw new Exception("Remeasure only the requested direction after a valid stop");
+
+        var slower = Reverse(65);
+        Accept(Measure("reverse", 65, 380, 370, slower.Seconds), slower);
+        var faster = Reverse(71);
+        if (faster.Reason != "predicted" || faster.Seconds > 240d / 71 ||
+            Reverse(72).Reason != "speed_changed" || !training.CanApprove)
+            throw new Exception("Use the fixed reference and cap the adjustment across the speed band");
+
+        var zero = new PrecisionBrakingTraining();
+        zero.Record(forwardBase with { ActualDistanceMm = 410 }, "baseline", false, false);
+        var plan = zero.Plan(55, "forward", 65, 410, 430, 20);
+        if (plan != new HoldPlan(0, "predicted") ||
+            zero.Record(Measure("forward", 65, 410, 405, 0), plan.Reason, false, false) != null)
+            throw new Exception("Zero-delay refinement should remain a refinement");
+        var options = System.Text.Json.JsonSerializerOptions.Web;
+        var json = System.Text.Json.JsonSerializer.Serialize(zero.Samples, options);
+        var read = System.Text.Json.JsonSerializer.Deserialize<Trial[]>(json, options)!;
+        if (read[1].IsBaseline != false || Learn(read).Single().BaselineStoppingDistanceMm != 410 ||
+            !forwardBase.ReferenceStop || !json.Contains("\"isBaseline\":true"))
+            throw new Exception("Explicit and legacy reference markers must round-trip");
     }
 
     static void TestDelayedStopCorrection()

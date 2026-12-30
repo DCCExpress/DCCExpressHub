@@ -194,6 +194,7 @@ public sealed class MovementPlanLegModel
 
 public sealed class MovementPlanModel
 {
+    internal string[] RouteNodes { get; init; } = [];
     public string Direction { get; set; } = "unknown";
     public MovementPlanResourceModel[] Resources { get; set; } = [];
     public MovementPlanResourceModel[] Blocks { get; set; } = [];
@@ -346,7 +347,8 @@ public sealed partial class MovementRuntime
     readonly ILogger<MovementRuntime> _log;
 
     public sealed record BrakeTrace(DateTimeOffset Time, int Address, int Sensor,
-        PrecisionStopPlanner.StopPlan Plan, double? RequestedMs, double? CompletedMs, string Outcome);
+        PrecisionStopPlanner.StopPlan Plan, double? RequestedMs, double? CompletedMs, string Outcome,
+        double? MeasuredMmS);
 
     readonly Queue<BrakeTrace> _brakeHistory = new();
     public BrakeTrace[] BrakeHistory()
@@ -3247,7 +3249,7 @@ public sealed partial class MovementRuntime
         var precise = execution.Precision;
         using var brakeLifetime = precise
             ? CancellationTokenSource.CreateLinkedTokenSource(execution.Cancellation.Token) : null;
-        var edge = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var edge = new LayoutRuntime.BrakeEdge((ushort)(leg.From.SensorAddress ?? 0));
         var sensor = (ushort)(leg.To.SensorAddress ?? 0);
         async Task Brake(CancellationToken token)
         {
@@ -3257,7 +3259,7 @@ public sealed partial class MovementRuntime
             string outcome = "cancelled";
             try
             {
-                since = await edge.Task.WaitAsync(token);
+                since = await edge.Arrival.Task.WaitAsync(token);
                 stop = execution.Holds[execution.Plan][leg.Index];
                 var hold = stop.HoldSeconds;
                 while (since != 0)
@@ -3299,7 +3301,7 @@ public sealed partial class MovementRuntime
             {
                 if (stop != null)
                     RecordBrake(new(DateTimeOffset.UtcNow, execution.LocoAddress, sensor, stop,
-                        requestedMs, completedMs, outcome));
+                        requestedMs, completedMs, outcome, outcome == "sent" ? edge.Speed(stop.MeasurementMm, since) : null));
             }
         }
         Task? brake = null;
@@ -3651,7 +3653,7 @@ public sealed partial class MovementRuntime
             if (precise)
             {
                 // A missing event timestamp cannot justify additional coasting.
-                edge.TrySetResult(0);
+                edge.Arrival.TrySetResult(0);
                 PublishBlockEntry();
                 await brake!;
                 execution.Cancellation.Token.ThrowIfCancellationRequested();

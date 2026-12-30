@@ -1,4 +1,4 @@
-import{_ as e,i as t,n,t as r}from"./c-BXq7VrPl.js";import{B as i,z as a}from"./app-v2.js";var o=`                    GNU GENERAL PUBLIC LICENSE\r
+import{_ as e,i as t,n,t as r}from"./c-BXq7VrPl.js";import{et as i,tt as a}from"./app-v2.js";var o=`                    GNU GENERAL PUBLIC LICENSE\r
                        Version 3, 29 June 2007\r
 \r
  Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>\r
@@ -2704,4 +2704,4 @@ Library.
 `,c=e(),l=[{title:`DCCExpressHub · GNU GPL v3.0`,body:o},...s.replace(/\r\n/g,`
 `).split(/^#{2,3} /m).slice(1).map(e=>{let[t,...n]=e.trim().split(`
 `);return{title:(t==null?``:t).replace(/\[([^\]]+)\]\([^)]+\)/g,`$1`),body:n.join(`
-`).replace(/^~~~~(text)?$/gm,``).replace(/\[([^\]]+)\]\([^)]+\)/g,`$1`).trim()}})];function u(){return(0,c.jsxs)(r,{gap:`sm`,children:[(0,c.jsx)(a,{size:`sm`,href:`https://github.com/DCCExpress/DCCExpressHub/blob/main/THIRD_PARTY_NOTICES.md`,target:`_blank`,rel:`noopener noreferrer`,children:`THIRD_PARTY_NOTICES.md ↗`}),(0,c.jsx)(i,{variant:`contained`,children:l.map(({title:e,body:r})=>(0,c.jsxs)(i.Item,{value:e,children:[(0,c.jsx)(i.Control,{children:(0,c.jsx)(n,{size:`sm`,style:{overflowWrap:`anywhere`},children:e})}),(0,c.jsx)(i.Panel,{children:(0,c.jsx)(t,{component:`pre`,fz:`xs`,style:{whiteSpace:`pre-wrap`,overflowWrap:`anywhere`},children:r})})]},e))})]})}export{u as default};
+`).replace(/^~~~~(text)?$/gm,``).replace(/\[([^\]]+)\]\([^)]+\)/g,`$1`).trim()}})];function u(){return(0,c.jsxs)(r,{gap:`sm`,children:[(0,c.jsx)(i,{size:`sm`,href:`https://github.com/DCCExpress/DCCExpressHub/blob/main/THIRD_PARTY_NOTICES.md`,target:`_blank`,rel:`noopener noreferrer`,children:`THIRD_PARTY_NOTICES.md ↗`}),(0,c.jsx)(a,{variant:`contained`,children:l.map(({title:e,body:r})=>(0,c.jsxs)(a.Item,{value:e,children:[(0,c.jsx)(a.Control,{children:(0,c.jsx)(n,{size:`sm`,style:{overflowWrap:`anywhere`},children:e})}),(0,c.jsx)(a.Panel,{children:(0,c.jsx)(t,{component:`pre`,fz:`xs`,style:{whiteSpace:`pre-wrap`,overflowWrap:`anywhere`},children:r})})]},e))})]})}export{u as default};

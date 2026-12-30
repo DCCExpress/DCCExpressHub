@@ -6,7 +6,7 @@ const { LayoutView } = await load("models/editor/core/LayoutView");
 const { TrackStraightElement: Rail } = await load("models/editor/elements/TrackStraightElement");
 const { TrackTurnoutRightElement: Right } = await load("models/editor/elements/TrackTurnoutRightElement");
 const { BlockElement: Block } = await load("models/editor/elements/BlockElement");
-const { createSequenceMapTrace } = await load("components/routes/sequenceMapTrace");
+const { createSequenceMapTrace, sequenceMapCopy } = await load("components/routes/sequenceMapTrace");
 
 function junction() {
   const layout = new LayoutView();
@@ -49,4 +49,23 @@ test("sequence preview refuses missing or ambiguous turnout geometry", () => {
   assert.deepEqual(createSequenceMapTrace(layout)(route("a", "b")), []);
   graph.nodes[1].elementIds.push(rails.c.id);
   assert.deepEqual(createSequenceMapTrace(layout, graph)(route("a","b")), []);
+});
+
+test("sequence map keeps occupied rails and turnout branches neutral without changing the live layout", () => {
+  const { layout, rails, turnout } = junction();
+  const free = new Rail(0, 0).stateColor;
+  for (const track of [rails.a, turnout]) {
+    track.address = 42;
+    track.occupied = true;
+  }
+  const copy = sequenceMapCopy(layout);
+  for (const track of [rails.a, turnout]) {
+    const preview = copy.track.elements.find(t => t.id === track.id);
+    assert.equal(preview.address, 42);
+    preview.occupied = true;
+    assert.equal(preview.stateColor, free);
+    assert.equal(preview.getConnectionColor(0), free);
+    assert.notEqual(track.stateColor, free);
+    assert.equal(track.isTrackOccupied(), true);
+  }
 });

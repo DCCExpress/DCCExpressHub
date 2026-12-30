@@ -29,6 +29,18 @@ public static class PrecisionBrakingProfile
         DateTimeOffset MeasuredAt,
         double? CommandedRampSeconds = null)
     {
+        // Distance already included in the measured front position due to
+        // undetected wagons ahead of the locomotive. New solo trials use 0.
+        // Null preserves legacy measurements with their original consist.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? MeasuredLeadingWagonsMm { get; init; }
+
+        // Older profiles only recorded the delay. A refinement can legitimately
+        // use zero seconds when the reference stop already reaches the target.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsBaseline { get; init; }
+        [JsonIgnore] public bool ReferenceStop => CommandedRampSeconds == 0 && IsBaseline != false;
+
         // The approach is measured between sensors. A local coasting speed
         // needs two agreeing delayed stops and a measured zero-delay stop.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -82,7 +94,7 @@ public static class PrecisionBrakingProfile
         // the independent check on the next pass.
         var checking = prior is { VerificationPending: true } or { VerifiedCoastMmS: not null };
         if (!checking && ImmediateFront(sample) is not null) return sample;
-        var baseline = same.LastOrDefault(t => t.CommandedRampSeconds == 0);
+        var baseline = same.LastOrDefault(t => t.ReferenceStop);
         if (baseline == null || baseline.ActualDistanceMm <= 0 ||
             !SimilarSpeed(sample.ApproachMillimetersPerSecond, baseline.ApproachMillimetersPerSecond) ||
             sample.CommandedRampSeconds is not > 0) return null;
@@ -130,15 +142,22 @@ public static class PrecisionBrakingProfile
             (!double.IsFinite(length) || !double.IsFinite(frontClearanceMm) ||
              frontClearanceMm < 0 || targetMm > length - frontClearanceMm))
             return new(0, "invalid_geometry");
-        var last = trials.Where(t => t.DccStep == dccStep &&
+        var same = trials.Where(t => t.DccStep == dccStep &&
             t.Direction == direction && ValidDuration(t.CommandedRampSeconds) &&
-            ValidTrial(t)).MaxBy(t => t.MeasuredAt);
+            ValidTrial(t));
+        var last = same.MaxBy(t => t.MeasuredAt);
         if (last is null) return new(0, "baseline");
 
-        // A different approach velocity changes the braking distance itself.
-        // Avoid extrapolating a single stop across a large speed change.
+        // Compare supervised runs with a fixed reference, never a moving
+        // threshold that can drift or oscillate between two good approaches.
+        // Preserve the stricter consecutive check for local coast verification.
+        var reference = supervised
+            ? same.FirstOrDefault(t => t.IsBaseline == true && t.ReferenceStop && t.TargetDistanceMm == targetMm)
+            : null;
         var previousSpeed = last.ApproachMillimetersPerSecond;
-        if (!SimilarSpeed(speedMmS, previousSpeed))
+        var changed = !SimilarSpeed(speedMmS, previousSpeed);
+        if (!SimilarSpeed(speedMmS, reference?.ApproachMillimetersPerSecond ?? previousSpeed) ||
+            (changed && (last.VerificationPending || last.VerifiedCoastMmS != null)))
             return new(0, "speed_changed");
         if (last.VerificationPending)
         {
@@ -157,6 +176,13 @@ public static class PrecisionBrakingProfile
         // The target already reserves the front clearance. Only coast over
         // the distance left after reserving the measured immediate stop.
         var coast = last.VerifiedCoastMmS ?? speedMmS;
+        // If two measurements fall on opposite sides of the reference band,
+        // never lengthen the delay beyond the baseline prediction on that pass.
+        if (changed && reference != null)
+        {
+            baseMm = Math.Max(baseMm, reference.ActualDistanceMm);
+            coast = Math.Max(speedMmS, previousSpeed);
+        }
         var required = (targetMm - baseMm) / coast;
         if (required < 0) return new(0, "too_fast");
         if (!ValidDuration(required)) return new(0, "invalid_duration");
@@ -213,6 +239,7 @@ public static class PrecisionBrakingProfile
     public static bool ValidTrial(Trial trial) =>
         trial.DccStep is >= 1 and <= 126 &&
         trial.Direction is "forward" or "reverse" &&
+        (trial.MeasuredLeadingWagonsMm is null or (>= 0 and <= 100000)) &&
         double.IsFinite(trial.ApproachMillimetersPerSecond) &&
         trial.ApproachMillimetersPerSecond > 0 &&
         (trial.VerifiedCoastMmS is not double verified ||
@@ -234,7 +261,7 @@ public static class PrecisionBrakingProfile
             {
                 var ordered = group.OrderBy(t => t.MeasuredAt).ToArray();
                 var last = ordered[^1];
-                var baseline = ordered.LastOrDefault(t => t.CommandedRampSeconds == 0);
+                var baseline = ordered.LastOrDefault(t => t.ReferenceStop);
                 // Display only. The leading end may already be inside the block
                 // at sensor ON, so its final position only approximates travel.
                 double? deceleration = null;
@@ -245,7 +272,7 @@ public static class PrecisionBrakingProfile
                     if (double.IsFinite(estimate)) deceleration = estimate;
                 }
                 var preview = ValidDuration(last.CommandedRampSeconds)
-                    ? PlanHold([last], last.DccStep, last.Direction,
+                    ? PlanHold(ordered, last.DccStep, last.Direction,
                         last.ApproachMillimetersPerSecond, last.TargetDistanceMm, supervised: true)
                     : null;
                 return new LearnedPoint(last.DccStep, last.Direction,

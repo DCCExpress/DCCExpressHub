@@ -234,6 +234,7 @@
   "sequenceSelectRoute": "Útvonal kiválasztása",
   "sequenceAdd": "Útvonal hozzáadása",
   "sequenceRemove": "Utolsó útvonal törlése",
+  "sequenceDirectionHelp": "Az „Előre” és a „Hátra” azt jelzi, melyik irányban hagyja el a vonat az induló blokkot a pályarajzon. A Hub a mozdony tájolása alapján választ előre- vagy hátramenetet. Egy hurokvágány után például a mozdony a „Hátra” jelzésű útvonalon is haladhat tovább előremenetben.",
   "sequenceFirst": "Válaszd ki az első útvonalat az Útvonal hozzáadása gombbal.",
   "sequencePathHelp": "Minden új útvonal az előző célblokkjából indul. Csak az utolsó útvonalat cserélheted vagy törölheted. A köztes blokkokon a vonat tervezett várakozás nélkül halad át, de a váltók átállításához rövid időre megállhat.",
   "sequenceDeparture": "Indulás előtt",

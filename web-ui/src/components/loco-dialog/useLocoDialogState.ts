@@ -1,3 +1,5 @@
+import { getWagons } from "@/api/wagonApi";
+import type { Wagon } from "@domain/wagons";
 import { moveLoco } from "./locoOrder";
 import { duplicateBindingIds, migrateBindingNames } from "@/domain/functionBindingNames";
 import i18next from "i18next";
@@ -31,8 +33,10 @@ export function useLocoDialogState(
   onSaved: (() => void) | undefined,
   t: (key: string) => string,
   loadLocos: () => Promise<Loco[]> = getLocos,
-  persistLocos: (locos: Loco[]) => Promise<void> = saveLocos
+  persistLocos: (locos: Loco[]) => Promise<void> = saveLocos,
+  consistId?: string
 ) {
+  const [wagons, setWagons] = useState<Wagon[] | null>(null);
   const [locos, setLocos] = useState<Loco[]>([]);
   const [savedLocos, setSavedLocos] = useState<Loco[]>([]);
   const [
@@ -62,18 +66,21 @@ export function useLocoDialogState(
         const [
           data,
           bindings,
+          catalog,
         ] = await Promise.all([
           loadLocos(),
           getFunctionBindings(),
+          getWagons().catch(() => null),
         ]);
 
         const loaded = data.map(ensureLocoFunctions);
+        setWagons(catalog?.items ?? null);
         setLocos(loaded);
         setSavedLocos(loaded);
         const unique = migrateBindingNames(bindings);
         setFunctionBindings(unique);
         if (unique.some((b, i) => b !== bindings[i])) setMessage(t("ui.functionBindingMigrated"));
-        setSelectedId(data[0]?.id ?? "");
+        setSelectedId(data.find(loco => loco.id === consistId)?.id ?? data[0]?.id ?? "");
       } catch (error) {
         console.error(error);
         setMessage(t("locodialog.couldnotloadlocos"));
@@ -81,7 +88,7 @@ export function useLocoDialogState(
         setLoading(false);
       }
     })();
-  }, [opened, t, loadLocos]);
+  }, [opened, t, loadLocos, consistId]);
 
   const selectedLoco = useMemo(
     () => locos.find(loco => loco.id === selectedId) ?? null,
@@ -285,13 +292,14 @@ export function useLocoDialogState(
       onSaved?.();
     } catch (error) {
       console.error(error);
-      setMessage(t("locodialog.couldnotsave"));
+      setMessage(t(error instanceof Error && error.message === "wagonConflict" ? "wagon.conflict" : "locodialog.couldnotsave"));
     } finally {
       setSaving(false);
     }
   };
 
   return {
+    wagons,
     locos,
     functionBindings,
     setFunctionBindings,

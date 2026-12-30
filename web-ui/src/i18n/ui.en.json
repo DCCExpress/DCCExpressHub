@@ -234,6 +234,7 @@
   "sequenceSelectRoute": "Select a route",
   "sequenceAdd": "Add route",
   "sequenceRemove": "Remove last route",
+  "sequenceDirectionHelp": "“Forward” and “Reverse” indicate which way the train leaves the starting block on the track plan. The Hub uses the locomotive’s orientation to choose the driving direction. After a reversing loop, the locomotive can keep moving forward on a route marked “Reverse”.",
   "sequenceFirst": "Choose Add route to select the first leg.",
   "sequencePathHelp": "Each route starts at the previous destination. Only the last route can be replaced or removed. The train has no scheduled wait in intermediate blocks, but may stop briefly while turnouts are being set.",
   "sequenceDeparture": "Before departure",

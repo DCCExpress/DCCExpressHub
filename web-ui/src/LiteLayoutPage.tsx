@@ -1,5 +1,6 @@
 import {readSelectedGame,persistSelectedGame,type SelectedGame} from "@domain/gameSelection";
 import { TrackTurnoutDoubleSingleElement } from "./models/editor/elements/TrackTurnoutDoubleSingleElement";
+import WagonDialog from "./components/WagonDialog";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { openAuxiliaryWindow } from "@/services/auxiliaryWindows";
@@ -200,7 +201,7 @@ type LiteLayoutPageProps = {
       AutomationFlowDocument
   ) => void;
   onBack: () => void;
-  onOpenLocoEditor: () => void;
+  onOpenLocoEditor: (id?: string) => void;
   tabletMode?: boolean;
 };
 
@@ -219,6 +220,18 @@ type LayoutWithLegacyAutomation = {
   }>;
   [key: string]: unknown;
 };
+
+function WagonIcon() {
+  return (
+    <svg aria-hidden="true" width="20" height="16" viewBox="0 0 20 16" fill="none"
+      stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 10.5V4.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6M.8 10.5h18.4" />
+      <path d="M5 6.5h1.5m2.75 0h1.5m2.75 0H15" strokeWidth="2.4" />
+      <circle cx="5" cy="12.5" r="1.7" />
+      <circle cx="15" cy="12.5" r="1.7" />
+    </svg>
+  );
+}
 
 function prepareLayoutForLoad(raw: unknown): {
   layoutData: unknown;
@@ -1300,6 +1313,7 @@ export default function LiteLayoutPage({
   const [pickerOpened, setPickerOpened] = useState(false);
   const [layoutElementPickerTab, setLayoutElementPickerTab] =
     useState<LayoutElementPickerTab>(readStoredLayoutElementPickerTab);
+  const [wagonEditorOpened, setWagonEditorOpened] = useState(false);
   const [signalLogicOpened, setSignalLogicOpened] = useState(false);
   const [integrityCheckOpened, setIntegrityCheckOpened] = useState(false);
   const [temperatureAlertOpened, setTemperatureAlertOpened] = useState(false);
@@ -2447,7 +2461,9 @@ export default function LiteLayoutPage({
             </Button>
 
             <Divider orientation="vertical" className="lite-toolbar-divider" />
-            <Button size="xs" variant="light" color="violet" leftSection={<IconTrain size={16} />} onClick={onOpenLocoEditor} title={i18next.t("ui.editLocomotives")}> {i18next.t("ui.locos")} </Button>
+            <Button size="xs" variant="light" color="violet" leftSection={<IconTrain size={16} />} onClick={() => onOpenLocoEditor()} title={i18next.t("ui.editLocomotives")}> {i18next.t("ui.locos")} </Button>
+            <Button size="xs" variant="light" color="violet" leftSection={<WagonIcon />}
+              onClick={() => setWagonEditorOpened(true)}>{i18next.t("wagon.title")}</Button>
             <Button
               data-signal-automation-button="true"
               size="xs"
@@ -2946,6 +2962,7 @@ export default function LiteLayoutPage({
 
       <SafetyEmergencyStopDialog />
 
+      {wagonEditorOpened && <WagonDialog onOpenConsist={id => { setWagonEditorOpened(false); onOpenLocoEditor(id); }} onClose={() => setWagonEditorOpened(false)} />}
       <SignalLogicDialog
         opened={signalLogicOpened}
         onClose={() => setSignalLogicOpened(false)}

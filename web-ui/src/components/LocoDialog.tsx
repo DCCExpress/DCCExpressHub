@@ -9,15 +9,16 @@ import { useLocoDialogState } from "./loco-dialog/useLocoDialogState";
 
 type LocoDialogProps = {
   opened: boolean;
+  consistId?: string | undefined;
   onClose: () => void;
   onSaved?: () => void;
   loadLocos?: () => Promise<Loco[]>;
   saveLocos?: (locos: Loco[]) => Promise<void>;
 };
 
-export default function LocoDialog({ opened, onClose, onSaved, loadLocos, saveLocos }: LocoDialogProps) {
+export default function LocoDialog({ opened, consistId, onClose, onSaved, loadLocos, saveLocos }: LocoDialogProps) {
   const { t } = useTranslation();
-  const state = useLocoDialogState(opened, onSaved, t, loadLocos, saveLocos);
+  const state = useLocoDialogState(opened, onSaved, t, loadLocos, saveLocos, consistId);
   const ok = state.message.includes("siker");
 
   return (
@@ -39,7 +40,7 @@ export default function LocoDialog({ opened, onClose, onSaved, loadLocos, saveLo
             <Text size="sm" c="dimmed">{t("locodialog.loading")}</Text>
           </Stack>
         ) : (
-          <LocoDialogContent state={state} t={t} />
+          <LocoDialogContent openConsist={!!consistId} state={state} t={t} />
         )}
 
         <Divider />

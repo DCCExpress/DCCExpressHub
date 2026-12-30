@@ -36,6 +36,7 @@ await DecoderTests.Run();
 await LocoNetPomTests.Run();
 await FlowTests.Run();
 PrecisionBrakingTests.Run();
+await WagonTests.Run();
 await ThrottlePriorityTests.Run();
 
 using (var yard = new TempLayout())

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import i18next from "i18next";
 import AppConfirmDialog from "@/components/common/AppConfirmDialog";
 import {
@@ -6,6 +6,7 @@ import {
   Card,
   Checkbox,
   Group,
+  Paper,
   NumberInput,
   Select,
   Stack,
@@ -13,9 +14,9 @@ import {
   Text,
   TextInput,
   ScrollArea,
-  SimpleGrid,
 } from "@mantine/core";
 
+import { assignWagons, wagonAssignments } from "@domain/wagons";
 import type { LocoTrainType } from "@domain/types";
 import LocoActionsTab from "./LocoActionsTab";
 import LocoFunctionsTab from "./LocoFunctionsTab";
@@ -26,13 +27,16 @@ import LocoStatisticsTable from "./LocoStatisticsTable";
 import LocoCalibrationTab from "./LocoCalibrationTab";
 import LocoDecoderProfileEditor from "./LocoDecoderProfileEditor";
 import LocoListPanel from "./LocoListPanel";
+import CoupledWagons from "./CoupledWagons";
 import TrainGeometryPreview from "./TrainGeometryPreview";
 import type { useLocoDialogState } from "./useLocoDialogState";
+import "./LocoDialogContent.css";
 
 type TFunction = (key: string) => string;
 type LocoDialogState = ReturnType<typeof useLocoDialogState>;
 
 type LocoDialogContentProps = {
+  openConsist: boolean;
   state: LocoDialogState;
   t: TFunction;
 };
@@ -55,6 +59,7 @@ const formatDateTime = (value: string | undefined): string => {
 };
 
 export default function LocoDialogContent({
+  openConsist,
   state,
   t,
 }: LocoDialogContentProps) {
@@ -98,6 +103,12 @@ export default function LocoDialogContent({
     setPendingDeleteId(null);
   };
 
+  const wagonIds = selectedLoco?.wagonIds ?? [];
+  const owners = wagonAssignments(locos);
+  const coupled = useMemo(() => {
+    const byId = new Map(state.wagons?.map(w => [w.id, w]));
+    return (selectedLoco?.wagonIds ?? []).flatMap(id => byId.get(id) ?? []);
+  }, [selectedLoco?.wagonIds, state.wagons]);
   const trainTypeOptions = TRAIN_TYPE_OPTIONS.map(value => ({
     value,
     label: t(`locodialog.trainTypes.${value}`),
@@ -127,7 +138,7 @@ export default function LocoDialogContent({
             <Text fw={600}>{t("locodialog.noselectedloco")}.</Text>
           </Stack>
         ) : (
-          <Tabs defaultValue="general" style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+          <Tabs defaultValue={openConsist ? "extended" : "general"} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
             <Tabs.List>
               <Tabs.Tab value="general">{t("locodialog.tabs.general")}</Tabs.Tab>
               <Tabs.Tab value="functions">{t("locodialog.tabs.functions")}</Tabs.Tab>
@@ -191,69 +202,84 @@ export default function LocoDialogContent({
                 minHeight: 0,
               }}
             >
-              <ScrollArea h="100%" type="auto">
-                <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md" style={{ alignItems: "start", gridTemplateColumns: "minmax(220px, 3fr) minmax(0, 7fr)" }}>
-                  <Stack gap="md">
-
-                <Select
-                  label={t("locodialog.train_type")}
-                  data={trainTypeOptions}
-                  value={selectedLoco.trainType ?? "passenger"}
-                  allowDeselect={false}
-                  onChange={value => updateSelectedLoco({ trainType: (value ?? "passenger") as LocoTrainType })}
-                />
-
-                <NumberInput
-                  label={i18next.t("locoEditor.locomotive_length_mm")}
-                  value={selectedLoco.locomotiveLengthMm ?? selectedLoco.length}
-                  min={1}
-                  onChange={value => {
-                    const locomotiveLengthMm = Math.max(1, Number(value) || 1);
-                    const wagonsLengthMm = selectedLoco.wagonsLengthMm ?? 0;
-                    updateSelectedLoco({ locomotiveLengthMm, wagonsLengthMm, length: locomotiveLengthMm + wagonsLengthMm });
-                  }}
-                />
-                <NumberInput
-                  label={i18next.t("locoEditor.total_wagon_length_mm")}
-                  value={selectedLoco.wagonsLengthMm ?? 0}
-                  min={0}
-                  onChange={value => {
-                    const wagonsLengthMm = Math.max(0, Number(value) || 0);
-                    const locomotiveLengthMm = selectedLoco.locomotiveLengthMm ?? selectedLoco.length;
-                    updateSelectedLoco({ locomotiveLengthMm, wagonsLengthMm, length: locomotiveLengthMm + wagonsLengthMm });
-                  }}
-                />
-                <Text size="xs" c="dimmed">{i18next.t("locoEditor.total_train_length")} {selectedLoco.length} mm</Text>
-
-                <Checkbox
-                  label={i18next.t("locoEditor.entire_train_electrically_detectable")}
-                  description={i18next.t("locoEditor.enable_only_when_the_last_vehicle_also")}
-                  checked={selectedLoco.entireTrainDetectable ?? false}
-                  onChange={event => updateSelectedLoco({ entireTrainDetectable: event.currentTarget.checked })}
-                />
-                <NumberInput
-                  label={i18next.t("locoEditor.train_clearance_margin_mm")}
-                  description={i18next.t("locoEditor.additional_distance_reserved_around_the_train_envelope")}
-                  value={selectedLoco.trainClearanceMarginMm ?? 30}
-                  min={0}
-                  max={2000}
-                  onChange={value => updateSelectedLoco({ trainClearanceMarginMm: Math.max(0, Number(value) || 0) })}
-                />
-                <Text size="xs" c="dimmed">
-                  {i18next.t("locoEditor.a_block_detects_electrical_occupancy_along_its")} </Text>
-
-
-                  </Stack>
-                  <TrainGeometryPreview
-                    trainLengthMm={selectedLoco.length}
-                    locomotiveLengthMm={selectedLoco.locomotiveLengthMm ?? selectedLoco.length}
-                    wagonsLengthMm={selectedLoco.wagonsLengthMm ?? 0}
-                    entireTrainDetectable={selectedLoco.entireTrainDetectable ?? false}
-                    clearanceMarginMm={selectedLoco.trainClearanceMarginMm ?? 30}
-                    mode={selectedLoco.trainConsistMode ?? "pull"}
-                    onModeChange={trainConsistMode => updateSelectedLoco({ trainConsistMode })}
-                  />
-                </SimpleGrid>
+              <ScrollArea h="100%" type="auto" offsetScrollbars="present">
+                <Stack gap="sm" className="consist-panel" key={selectedId}>
+                  <TrainGeometryPreview loco={selectedLoco} cars={coupled} update={updateSelectedLoco} />
+                  <div className="consist-columns">
+                    <Paper withBorder p="sm">
+                      <Stack gap={7}>
+                        {state.wagons && coupled.length === wagonIds.length ? (
+                          <CoupledWagons cars={coupled} stock={state.wagons} owners={owners}
+                            disabled={state.saving || state.uploading} onDrag={state.setReordering}
+                            change={ids => {
+                              const patch = assignWagons(selectedLoco, ids, state.wagons ?? []);
+                              if (patch) updateSelectedLoco(patch);
+                            }} />
+                        ) : <Text c="orange" size="xs">{t("wagon.loadFailed")}</Text>}
+                        {!wagonIds.length && (
+                          <NumberInput
+                            label={i18next.t("locoEditor.total_wagon_length_mm")}
+                            value={selectedLoco.wagonsLengthMm ?? 0}
+                            min={0}
+                            onChange={value => {
+                              const wagonsLengthMm = Math.max(0, Number(value) || 0);
+                              const locomotiveLengthMm = selectedLoco.locomotiveLengthMm ?? selectedLoco.length;
+                              updateSelectedLoco({ locomotiveLengthMm, wagonsLengthMm, length: locomotiveLengthMm + wagonsLengthMm });
+                            }}
+                          />
+                        )}
+                      </Stack>
+                    </Paper>
+                    <Paper withBorder p="sm">
+                      <Stack gap="xs">
+                        <Text size="sm" fw={600}>{t("wagon.geometry")}</Text>
+                        <Select
+                          label={t("locodialog.train_type")}
+                          data={trainTypeOptions}
+                          value={selectedLoco.trainType ?? "passenger"}
+                          allowDeselect={false}
+                          onChange={value => updateSelectedLoco({ trainType: (value ?? "passenger") as LocoTrainType })}
+                        />
+                        <Group grow align="start">
+                          <NumberInput
+                            label={i18next.t("locoEditor.locomotive_length_mm")}
+                            value={selectedLoco.locomotiveLengthMm ?? selectedLoco.length}
+                            min={1}
+                            onChange={value => {
+                              const locomotiveLengthMm = Math.max(1, Number(value) || 1);
+                              const wagonsLengthMm = selectedLoco.wagonsLengthMm ?? 0;
+                              updateSelectedLoco({ locomotiveLengthMm, wagonsLengthMm, length: locomotiveLengthMm + wagonsLengthMm });
+                            }}
+                          />
+                          <NumberInput
+                            label={i18next.t("locoEditor.train_clearance_margin_mm")}
+                            value={selectedLoco.trainClearanceMarginMm ?? 30}
+                            min={0}
+                            max={2000}
+                            onChange={value => updateSelectedLoco({ trainClearanceMarginMm: Math.max(0, Number(value) || 0) })}
+                          />
+                        </Group>
+                        <Checkbox
+                          label={i18next.t("locoEditor.entire_train_electrically_detectable")}
+                          checked={selectedLoco.entireTrainDetectable ?? false}
+                          onChange={event => updateSelectedLoco({ entireTrainDetectable: event.currentTarget.checked })}
+                        />
+                        <Text size="xs" c="dimmed">{selectedLoco.entireTrainDetectable
+                          ? t("locoEditor.enable_only_when_the_last_vehicle_also")
+                          : t("locoEditor.locomotive_only_detection_an_off_sensor_does")}</Text>
+                        <details className="consist-help">
+                          <summary>{t("wagon.how")}</summary>
+                          <Stack gap={6} mt={6}>
+                            {["wagon.minimumHint", "locoEditor.consist_direction_braking",
+                              "locoEditor.a_block_detects_electrical_occupancy_along_its",
+                              "locoEditor.entire_train_electrically_detectable_occupancy_can_remain"].map(key =>
+                              <Text key={key} size="xs">{t(key)}</Text>)}
+                          </Stack>
+                        </details>
+                      </Stack>
+                    </Paper>
+                  </div>
+                </Stack>
               </ScrollArea>
             </Tabs.Panel>
 

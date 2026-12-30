@@ -1420,6 +1420,7 @@ public sealed class MovementPlanBuilder
 
         return new MovementPlanModel
         {
+            RouteNodes = routeNodeNames,
             Direction =
                 routeDirection,
             Resources =

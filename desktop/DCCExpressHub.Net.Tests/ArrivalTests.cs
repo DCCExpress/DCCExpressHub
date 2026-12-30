@@ -171,10 +171,13 @@ internal static class ArrivalTests
         else if (via) edges.Add(new { from = "B", to = "C", locoDirection = arrival });
         var route = new { fromBlockId = 1, toBlockId = count, locoDirection = direction,
             arrivalDirection = doubleFlip ? direction : arrival, nodes, blockPath = blocks, edgePath = edges };
+        var returnTrial = reversed && !via && stop == "precision";
+        var reverse = new { fromBlockId = 2, toBlockId = 1, locoDirection = "reverse",
+            nodes = nodes.Reverse(), blockPath = blocks.Reverse() };
         File.WriteAllText(Path.Combine(env.ConfigRootPath, "layout.json"), JsonSerializer.Serialize(new {
             layers = new[] { new { elements } },
             routeTopology = new { graph = new { ready = true, nodes = nodes.Select(name => new { name }) },
-                routeTable = new[] { route } }
+                routeTable = returnTrial ? new object[] { route, reverse } : new object[] { route } }
         }));
 
         var state = new HubState { TrackPower = true };
@@ -258,7 +261,9 @@ internal static class ArrivalTests
                 File.WriteAllText(Path.Combine(env.ConfigRootPath,"locos.json"),
                     JsonSerializer.Serialize(new[]{ new { address=7, name="Test", cruisingSpeed, locomotiveLengthMm=length,
                         wagonsLengthMm=160, trainClearanceMarginMm=40,
-                        precisionBraking = new { validated, trials=new[]{sample} } } },
+                        precisionBraking = new { validated, trials=new[]{sample}, sensorDistanceMm=50,
+                            routeRef = new { fromBlockId = returnTrial ? 2 : 1, toBlockId = returnTrial ? 1 : count,
+                                direction = returnTrial ? "reverse" : direction } } } },
                         new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             }
             bool Reject(int speed) => !movement.StartTransient(new() { Id="bad", Name="bad", Speed=speed,
@@ -336,6 +341,16 @@ internal static class ArrivalTests
             if (precision)
             {
                 if (entered != 0) return;
+                if (stop == "precision")
+                {
+                    // Raw OFF starts the clock. A short contact loss and repeated
+                    // snapshots must not move either endpoint of the measurement.
+                    layout.SetSensor(11, false);
+                    layout.SetSensor(11, true);
+                    layout.SetSensor(11, false);
+                    Thread.Sleep(100);
+                    layout.SetSensor(11, false);
+                }
                 entered = Environment.TickCount64;
                 layout.SetSensor(12,true);
                 layout.SetSensor(11,false);
@@ -443,6 +458,10 @@ internal static class ArrivalTests
         if (precision && stop != "lostSensor")
         {
             var trace = history.Last();
+            Check(trace.Plan.TrialApproachMmS == 500 && (via
+                ? history.All(h => h.Plan.MeasurementMm == null && h.MeasuredMmS == null)
+                : trace.Plan.MeasurementMm == 50 && trace.MeasuredMmS is > 0 and < 600),
+                $"OFF → ON measurement did not match the trial route: {trace}");
             Check(history.Length == count - 1 && trace.Outcome == "sent" && trace.Address == 7 &&
                 trace.Sensor == 12 && trace.Plan.Block == "B" && trace.Plan.TargetMm == 580 &&
                 trace.Plan.Step == 20 && trace.Plan.SpeedMmS == 500 && trace.Plan.BaseStopMm == 380 &&
