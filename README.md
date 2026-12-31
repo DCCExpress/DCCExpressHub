@@ -20,11 +20,11 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Alpha 17 development build · 0.1.0-alpha.17** · [Linux & Raspberry Pi – Hub Manager](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
+**[Alpha 17 · 0.1.0-alpha.17](https://github.com/DCCExpress/DCCExpressHub/releases/tag/alpha17)** · [Linux & Raspberry Pi – Hub Manager](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
 
 **Alpha 17 user guide** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
 
-The guide covers work in progress. Some features may be missing from the published builds, including the Alpha 15 package used in the Raspberry Pi example.
+Upgrading from Alpha 15? Back up the workspace and check your command station and layout scale. Alpha 17 includes the Alpha 16 changes.
 
 🌐 <a href="https://dccexpress.github.io/DCCExpressHubWeb/?lang=en" target="_blank" rel="noopener noreferrer"><strong>Visit the DCCExpressHub website ↗</strong></a> and select **Try WebHub** to explore a simplified demo in your browser. Draw a track layout and try the train controls without installing anything or connecting hardware.
 
@@ -83,7 +83,7 @@ If a train stops between blocks, check the whole train’s position, the block a
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
 
-## Alpha 17 · In development
+## Alpha 17
 
 - Choose the **command station** and connection in the launcher. Set **Model scale** once for the layout. H0 (1:87) is the default. Select TT (1:120) or N (1:160) as appropriate. All browsers use this setting for the braking trial. Distances remain in model millimetres.
 - Open the **LocoPanel** gear and enable **RailCom data** to see decoder speed, DCC error rate and detector orientation below the counters. The Hub’s km/h estimate can differ from decoder speed. In **Tracking → Tracked locomotives**, the latest decoder speed appears below the RailCom position even when the LocoPanel display is off. A reported stop shows **0 km/h**. Readings dim after ten seconds. Check **Debug → RailCom** if the detector reports only an address.
@@ -382,7 +382,7 @@ The application can also be made available to other devices on your trusted loca
 
 DCCExpressHub runs on Linux as a server. Open its interface from a browser on the computer or another device on your local network.
 
-**Prebuilt server (Alpha 15 example)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
+**Prebuilt server (Alpha 17)** — Download the Linux x64 or ARM64 archive from [Alpha 17](https://github.com/DCCExpress/DCCExpressHub/releases/tag/alpha17). Extract it to a writable directory and run `bash start-hub.sh --config` as your regular user. The archive includes the .NET runtime and web UI. Keep the workspace outside the installation directory.
 
 #### Hub Manager on Linux and Raspberry Pi
 
@@ -391,7 +391,7 @@ DCCExpressHub runs on Linux as a server. Open its interface from a browser on th
 On 64-bit Debian 13 or Raspberry Pi OS with systemd, sign in as the account that will run the Hub. Use a trusted local network. The Manager uses HTTP on port 8080, so keep it off the public internet.
 
 ```bash
-wget -O install-manager.sh https://raw.githubusercontent.com/DCCExpress/DCCExpressHub/alpha16/install-manager.sh
+wget -O install-manager.sh https://raw.githubusercontent.com/DCCExpress/DCCExpressHub/manager-v1.0.9/install-manager.sh
 sudo bash install-manager.sh
 ```
 
@@ -413,7 +413,7 @@ The Manager shows the server's IP address. When the Hub is running with network 
 
 The **Linux system** card controls the entire host. Stop the Hub first, then confirm **Restart Linux** or **Shut down Linux**. The installer grants the installing account passwordless sudo for these two specific systemctl commands. Keep the Manager access key private.
 
-With **Hub Alpha 16 and Manager 1.0.6**, a Raspberry Pi can also show **Shut down Pi** on the Hub home page. Save your changes and stop all trains first. **Power OFF + shut down** requests track power off before shutdown. **Shut down Pi only** leaves track power unchanged. Keep access to the Hub on a trusted network.
+With **Hub Alpha 17 and Manager 1.0.9**, a Raspberry Pi can also show **Shut down Pi** on the Hub home page. Save your changes and stop all trains first. **Power OFF + shut down** requests track power off before shutdown. **Shut down Pi only** leaves track power unchanged. Keep access to the Hub on a trusted network.
 
 For a manually extracted **Alpha 17** package, run `bash start-hub.sh --config` as your regular user. Select the command station, model scale and workspace. Choose manual startup (`bash start-hub.sh`) or the user service (`hub status`, `hub start`, `hub stop`, `hub restart`, `hub config`). The Alpha 15 example below uses the older menu.
 
@@ -438,21 +438,20 @@ For a manual launch, log out completely and sign back in. Manager user services 
 
 #### Manual Raspberry Pi installation (64-bit)
 
-For manual installation without Manager, this example uses the published Alpha 15 package. On Debian or Raspberry Pi OS, check that `dpkg --print-architecture` prints `arm64`. Stop any previous Hub instance. The prebuilt server runs without a separate .NET SDK, Node.js, npm or Git installation.
+For manual installation without Manager, this example uses the Alpha 17 package. On Debian or Raspberry Pi OS, check that `dpkg --print-architecture` prints `arm64`. Stop any previous Hub instance. The prebuilt server runs without a separate .NET SDK, Node.js, npm or Git installation.
 
 ```bash
 cd "$HOME"
-wget https://github.com/DCCExpress/DCCExpressHub/releases/download/alpha15/DCCExpressHub-0.1.0-alpha.15-linux-arm64.tar.gz
-tar -xzf DCCExpressHub-0.1.0-alpha.15-linux-arm64.tar.gz
-cd DCCExpressHub-0.1.0-alpha.15-linux-arm64
-mkdir -p "$HOME/dccexpress-workspace"
-DCCEXPRESS_CONTENT_ROOT="$HOME/dccexpress-workspace" bash start-hub.sh
+wget https://github.com/DCCExpress/DCCExpressHub/releases/download/alpha17/DCCExpressHub-0.1.0-alpha.17-linux-arm64.tar.gz
+tar -xzf DCCExpressHub-0.1.0-alpha.17-linux-arm64.tar.gz
+cd DCCExpressHub-0.1.0-alpha.17-linux-arm64
+bash start-hub.sh --config
 ```
 
-1. Install `dialog` if prompted. Select your command station and connection. For a first check without hardware, leave DCC-EX TCP at `127.0.0.1:2560`. A disconnected station is expected in this case.
-2. Choose **Web server → Mode → Server** for access on your trusted LAN. Keep port **5174**. Check **Workspace** and select **Save settings**, then **Exit**.
-3. Keep the terminal open. Run `hostname -I` in another terminal to find the Pi's address. Open `http://<Pi-IP>:5174` on the same network, replacing `<Pi-IP>` with that address.
-4. Stop the Hub with Ctrl+C. For later starts, run `bash start-hub.sh` in the extracted folder. Use `bash start-hub.sh --configure` to change settings.
+1. Select the command station, connection and model scale. For a first check without hardware, leave DCC-EX TCP at `127.0.0.1:2560`. A disconnected station is expected in this case.
+2. Allow local network access on a trusted LAN, keep port **5174** and choose a workspace in your home directory.
+3. To run at boot, accept the service option and save. Use `hub status` to check the service. For a manual start, decline the service, save and run `bash start-hub.sh`. Keep that terminal open and use Ctrl+C to stop the server.
+4. Run `hostname -I` on the Pi and open `http://<Pi-IP>:5174` on the same network. Use `hub config` for service settings or `bash start-hub.sh --config` for a manual installation.
 
 On a Linux x64 PC, replace `linux-arm64` with `linux-x64` in the download, extraction and directory names. A 32-bit OS cannot run these packages.
 
@@ -475,7 +474,7 @@ On first launch, choose your command station, enter its connection details and s
 To change the saved Linux configuration later (command station, model scale, connection settings, HTTP port, or workspace), run:
 
 ```bash
-./run-linux.sh --configure
+./run-linux.sh --config
 ```
 
 This opens the interactive configuration menu and starts the backend after saving. To open **only the configuration menu**, without launching the backend, use:
@@ -490,7 +489,7 @@ The configuration is saved locally in `desktop/DCCExpressHub.Net/.env.linux`. To
 ./run-linux.sh --show
 ```
 
-The interactive menu uses the `dialog` utility and requires a terminal.
+Answer the setup questions in a terminal.
 
 To update:
 
