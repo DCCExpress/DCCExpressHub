@@ -535,7 +535,12 @@ internal static class ArrivalTests
                 final.CurrentBlockId == 1 && !File.Exists(Path.Combine(env.ConfigRootPath,"survey-map.json")), "map failed " + final);
             try { movement.SaveMap(7, "stale"); throw new Exception("stale map saved"); }
             catch (InvalidOperationException ex) when (ex.Message == "map_incomplete") { }
+            Check(movement.SavedMaps().Length == 0, "unsaved tour in archive");
             movement.SaveMap(7, final.Map!.Token);
+            var reloaded = new MovementRuntime(layout, dispatcher, switches, new(env), events, cc, state,
+                env, new(), new(), NullLogger<MovementRuntime>.Instance).SavedMaps().Single();
+            Check(reloaded.Token == final.Map.Token && reloaded.Paths.Length == 2 &&
+                reloaded.Paths.All(p => p.Spans.Single().Mm > 0), "saved survey unavailable after restart");
             Check(SpinWait.SpinUntil(() => layout.TryGetSensorState(31, out var on) && !on &&
                 layout.TryGetSensorState(12, out var fromOn) && !fromOn, 2000), "map feedback never cleared");
             var again = movement.PreviewMap(7,1,tracking);

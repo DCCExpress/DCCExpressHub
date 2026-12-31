@@ -1,4 +1,5 @@
 import type { ServerWsPayloadMap } from "@domain/wsTypes";
+import { railComDynamic } from "../domain/railComDynamic";
 import { wsClient } from "./wsClient";
 
 type RailComEntry = ServerWsPayloadMap["railComStateChanged"]["entries"][number];
@@ -44,15 +45,58 @@ function acceptPresence(entries: RailComEntry[]): void {
   listeners.forEach(listener => listener());
 }
 
+// Display-only telemetry is keyed by decoder address, independent of presence.
+export const railComFreshMs = 10_000;
+type Reading = { value: number; unit: string; time: number };
+type Readings = Readonly<Record<string, Reading>>;
+const empty: Readings = {};
+const readings = new Map<number, Readings>();
+const readingListeners = new Set<() => void>();
+let locoMode = false;
+
+export function getRailComReadings(address: number): Readings {
+  return readings.get(address) ?? empty;
+}
+
+export function subscribeRailComReadings(listener: () => void) {
+  readingListeners.add(listener);
+  return () => { readingListeners.delete(listener); };
+}
+
+function clearReadings() {
+  if (!readings.size) return;
+  readings.clear();
+  readingListeners.forEach(listener => listener());
+}
+
+function setLocoMode(next: boolean) {
+  if (next !== locoMode) clearReadings();
+  locoMode = next;
+}
+
+wsClient.on("railComSenseModeChanged", data => setLocoMode(data.mode === "loco"));
+wsClient.on("rawInfo", ({ raw }) => {
+  const reading = railComDynamic(raw, locoMode);
+  if (!reading) return;
+  const { address, key, value, unit } = reading;
+  readings.set(address, { ...getRailComReadings(address), [key]: { value, unit, time: Date.now() } });
+  readingListeners.forEach(listener => listener());
+});
+
 // Register once at the transport boundary, not once per canvas or detector.
 wsClient.on("railComStateChanged", data => acceptPresence(data.entries));
-wsClient.on("railComStateSnapshot", data => acceptPresence(data.entries));
+wsClient.on("railComStateSnapshot", data => {
+  setLocoMode(data.senseMode === "loco");
+  acceptPresence(data.entries);
+});
 wsClient.subscribeStatus(status => {
   if (status === "connected") {
     // Read the existing Hub snapshot so the overlay also works when the Log
     // tab has never been opened. This does not interrogate the hardware.
     wsClient.send({ type: "getRailComDebug", data: {} });
   } else {
+    clearReadings();
+    locoMode = false;
     acceptPresence([]);
   }
 });

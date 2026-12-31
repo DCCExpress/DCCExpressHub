@@ -526,6 +526,14 @@ export function surveyError(message?: string | null): string {
   }
 }
 
+export async function savedSurveyMaps(): Promise<SurveyMapReport[]> {
+  const id = requestId("savedMaps");
+  const response = await wsApi.request("movementCommand", { requestId: id, action: "savedMaps" },
+    "movementResponse", data => data.requestId === id, 15000);
+  if (!response.ok || !response.extra?.maps) throw new Error(surveyError("map_failed"));
+  return response.extra.maps;
+}
+
 export async function surveyMapCommand(action: "previewMap" | "startMap" | "saveMap",
   locoAddress: number, sourceBlockId: number, mapToken = "") {
   installTracking();

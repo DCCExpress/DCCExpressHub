@@ -348,6 +348,7 @@ export type MovementCommandAction =
   | "previewMap"
   | "startMap"
   | "saveMap"
+  | "savedMaps"
   | "surveyProfiles"
   | "startSurvey"
   | "sequenceSnapshot"

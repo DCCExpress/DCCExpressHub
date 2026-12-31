@@ -206,6 +206,7 @@ const messages = {
     "Még nincs telepített Hub",
   ],
   config: ["Hub settings", "Hub-Einstellungen", "Hub beállításai"],
+  modelScale: ["Model scale", "Maßstab", "Méretarány"],
   station: ["Command station", "Zentrale", "Parancsközpont"],
   host: [
     "Host or IP address",
@@ -373,6 +374,7 @@ languages.forEach((lang, i) =>
 );
 type Config = {
   protocol: string;
+  modelScale?: string;
   host: string;
   port: string;
   http: string;
@@ -394,7 +396,10 @@ type HubRelease = { tag: string; version: string; directory: string };
 const protocols = [
   ["tcp", "DCC-EX TCP", "2560"],
   ["serial", "DCC-EX Serial", ""],
-  ["z21", "Z21", "21105"],
+  ["yd7010", "LAN · YaMoRC YD7010 · LocoNet TCP + Z21 ⚡", "1234"],
+  ["yd7010-serial", "USB · YaMoRC YD7010 · LocoNet", ""],
+  ["z21", "LAN · Roco Z21", "21105"],
+  ["z21-white", "LAN · Roco z21 White", "21105"],
   ["loconet", "LocoNet TCP", "1234"],
   ["loconet-serial", "LocoNet Serial", ""],
 ] as const;
@@ -909,9 +914,20 @@ function Manager() {
                               edit({
                                 protocol: p[0],
                                 port: p[2],
-                                host: p[2] ? "127.0.0.1" : "/dev/ttyACM0",
+                                host: Boolean(p[2]) === !serial ? c.host : p[2] ? "127.0.0.1" : "/dev/ttyACM0",
                               });
                           }}
+                        />
+                        <Select
+                          label={t("modelScale")}
+                          data={[
+                            { value: "H0", label: "H0 (1:87)" },
+                            { value: "TT", label: "TT (1:120)" },
+                            { value: "N", label: "N (1:160)" },
+                          ]}
+                          value={c.modelScale ?? "H0"}
+                          allowDeselect={false}
+                          onChange={value => { if (value) edit({ modelScale: value }); }}
                         />
                         <TextInput
                           label={t(serial ? "serial" : "host")}

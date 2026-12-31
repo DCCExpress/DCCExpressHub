@@ -175,7 +175,7 @@ public class RocoZ21CommandCenter : BackgroundService, ICommandCenter
 
         return true;
     }
-    protected virtual string Z21Profile => "z21";
+    protected virtual string Z21Profile => StationProfile.Resolve(Configuration["CommandCenter:Profile"], "z21");
     protected virtual uint BroadcastFlags => RocoBroadcastFlags;
     protected virtual string Z21ProcessorName => "Z21 LAN";
     protected virtual string Z21HardwareName(uint hardwareType) =>
@@ -197,7 +197,7 @@ public class RocoZ21CommandCenter : BackgroundService, ICommandCenter
     }
 
     public string Type => "z21";
-    public virtual string Name => "Z21";
+    public virtual string Name => Z21Profile == "z21-white" ? "Roco z21 White" : "Roco Z21";
     public string Endpoint => $"{_host}:{_port}/udp";
     public bool EmergencyPauseStateKnown => _emergencyKnown;
     public bool EmergencyPaused => _emergencyPaused;

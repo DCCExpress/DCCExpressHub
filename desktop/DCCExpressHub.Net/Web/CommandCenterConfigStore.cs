@@ -66,6 +66,12 @@ public sealed class CommandCenterConfigStore
 {
     private readonly string _path;
     private readonly IConfiguration _configuration;
+    public string ModelScale => _configuration["Layout:ModelScale"]?.Trim().ToUpperInvariant() switch
+    {
+        "TT" => "TT",
+        "N" => "N",
+        _ => "H0"
+    };
     private readonly object _gate = new();
     private CommandCenterSettings _current;
 

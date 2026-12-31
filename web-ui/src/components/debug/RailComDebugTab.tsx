@@ -1,4 +1,6 @@
 import { Alert, Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+import { railComDynamic } from "@/domain/railComDynamic";
+import { useTranslation } from "react-i18next";
 import { useEffect, useMemo, useState } from "react";
 import { getCommandCenterInfo, type CommandCenterInfo } from "@/api/commandCenterInfo";
 import { wsClient, type WsConnectionStatus } from "@/services/wsClient";
@@ -31,10 +33,23 @@ function orientationSourceLabel(source: RailComPresence["orientationSource"]): s
 }
 
 export default function RailComDebugTab({ opened }: Props) {
+  const { t } = useTranslation();
   const [entries, setEntries] = useState<RailComPresence[]>([]);
   const [knownSensors, setKnownSensors] = useState<number[]>([]);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>("disconnected");
   const [senseMode, setSenseMode] = useState<RailComSenseMode>("block");
+  const [unknown, setUnknown] = useState<{ id: string; value: number; time: string }[]>([]);
+  useEffect(() => {
+    setUnknown([]);
+    if (!opened || wsStatus !== "connected") return;
+    return wsClient.on("rawInfo", ({ raw }) => {
+      const reading = railComDynamic(raw, senseMode === "loco", true);
+      if (!reading?.key.startsWith("DYN ")) return;
+      const id = "#" + reading.address + " · " + reading.key;
+      const entry = { id, value: reading.value, time: new Date().toLocaleTimeString() };
+      setUnknown(prev => [entry, ...prev.filter(item => item.id !== id)].slice(0, 20));
+    });
+  }, [opened, wsStatus, senseMode]);
   const [savingSense, setSavingSense] = useState(false);
   const [senseMessage, setSenseMessage] = useState("");
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
@@ -237,6 +252,18 @@ export default function RailComDebugTab({ opened }: Props) {
           ))}
         </Table.Tbody>
       </Table>
+      {unknown.length > 0 && (
+        <Paper withBorder p="xs">
+          <Text size="sm" fw={600}>{t("locopanel.rcUnknownData")}</Text>
+          <Group gap="xs">
+            {unknown.map(item => (
+              <Badge key={item.id} variant="light" color="gray">
+                {item.id} = {item.value} · {item.time}
+              </Badge>
+            ))}
+          </Group>
+        </Paper>
+      )}
       {refreshNote && <Text size="xs" c="dimmed">{refreshNote}</Text>}
       {infoError && <Text size="xs" c="red">Connection status: {infoError}</Text>}
       <Alert color="blue" variant="light" title="How current presence works">

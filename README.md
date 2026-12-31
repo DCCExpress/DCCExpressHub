@@ -20,11 +20,9 @@
 ![Z21](https://img.shields.io/badge/Z21-Supported-0077B6)
 ![LocoNet](https://img.shields.io/badge/LocoNet-Supported-7952B3)
 
-**Survey train (experimental)** — In **Movements → Survey train**, choose a locomotive with a confirmed starting block and select a route to a different stop block. Select two sensors in travel order. The second may be the stop block sensor. Enter the distance between their activation points in millimetres. With occupancy detection, the adjacent section reports the same boundary on the return trip. Check both pairs before starting. Leave room for acceleration and braking. Supervise the locomotive alone on an isolated route. Choose one way, one round trip or three round trips. After a stop the Hub waits three seconds before attempting the return. A missing or invalid measurement ends the series at the stop block. In three-round mode, speeds are compared with the median of the first three readings in each direction. Green means up to 3% deviation, yellow up to 5%. Red readings are excluded. The Hub can run up to two additional round trips to replace outliers. Stop or Abort cancels the series. **Saved measurements** shows the latest successful results for each locomotive, travel direction and DCC step. Interrupted or unstable runs leave previous results intact. Survey results do not change braking profiles or layout lengths.
-
 **Alpha 17 development build · 0.1.0-alpha.17** · [Linux & Raspberry Pi – Hub Manager](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en#raspberry-pi)
 
-**Alpha 16 user guide** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
+**Alpha 17 user guide** — [English](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=en) · [Deutsch](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=de) · [Magyar](https://dccexpress.github.io/DCCExpressHubWeb/guide.html?lang=hu)
 
 The guide covers work in progress. Some features may be missing from the published builds, including the Alpha 15 package used in the Raspberry Pi example.
 
@@ -84,6 +82,12 @@ If a train stops between blocks, check the whole train’s position, the block a
 - **External devices** — DCCExpress S88 Adapter and ROCO Z21 WLANMAUS newGen handheld integration.
 - **Gamepad control** — use compatible Bluetooth or USB controllers.
 - **Multiple devices** — access the same railway from PCs, tablets, and phones.
+
+## Alpha 17 · In development
+
+- Choose the **command station** and connection in the launcher. Set **Model scale** once for the layout. H0 (1:87) is the default. Select TT (1:120) or N (1:160) as appropriate. All browsers use this setting for the braking trial. Distances remain in model millimetres.
+- Open the **LocoPanel** gear and enable **RailCom data** to see decoder speed, DCC error rate and detector orientation below the counters. The Hub’s km/h estimate can differ from decoder speed. In **Tracking → Tracked locomotives**, the latest decoder speed appears below the RailCom position even when the LocoPanel display is off. A reported stop shows **0 km/h**. Readings dim after ten seconds. Check **Debug → RailCom** if the detector reports only an address.
+- With **YaMoRC YD7010** over LAN, the status bar and layout settings show station readings. The current reading covers the whole main output. In testing, the station sometimes reported 0 mA while a train was running. A zero reading does not establish that track power is off.
 
 ## Alpha 16
 
@@ -347,7 +351,7 @@ The locomotive CV editors protect CV7 and CV8 against writes, including special 
 
 In the locomotive editor, **Read multiple CVs** waits 750 ms between LocoNet PoM reads. A single missing CV is listed and the scan continues. Two consecutive timeouts, a final rejection, or a connection loss stop the scan. History keeps the values actually received. If a write times out, check the decoder before repeating it. A change to CV1 may already have taken effect.
 
-**YaMoRC YD7010:** Choose **Z21 + R-BUS**, **native LocoNet TCP**, or **LocoNet Serial** according to the available interface and feedback bus. The LocoNet Serial implementation still requires end-to-end hardware verification. Their connection settings and sensor offsets are independent; do not enable both profiles for one connection unless you intentionally configured a supported arrangement.
+**YaMoRC YD7010** — For LAN, choose **YaMoRC YD7010 · LocoNet TCP + Z21**. Enter the station IP and LocoNet port (usually 1234). The Hub controls trains and reads feedback over LocoNet and requests station measurements from the same IP over Z21 UDP 21105. Generic LocoNet and USB profiles skip that request. Existing Z21 + R-BUS setups can keep their settings. LocoNet Serial still needs end-to-end hardware verification.
 
 
 ## Installation
@@ -378,7 +382,7 @@ The application can also be made available to other devices on your trusted loca
 
 DCCExpressHub runs on Linux as a server. Open its interface from a browser on the computer or another device on your local network.
 
-**Prebuilt server (experimental)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
+**Prebuilt server (Alpha 15 example)** — Download the Linux x64 or ARM64 `.tar.gz` from [Releases](https://github.com/DCCExpress/DCCExpressHub/releases), extract it to a writable directory and run `bash start-hub.sh` there. The archive includes the .NET runtime and web UI. The setup menu uses `dialog`. Choose a workspace outside the installation directory, save the settings and exit the menu. Run `bash start-hub.sh --configure` to change them later. Keep access restricted to trusted devices.
 
 #### Hub Manager on Linux and Raspberry Pi
 
@@ -411,7 +415,7 @@ The **Linux system** card controls the entire host. Stop the Hub first, then con
 
 With **Hub Alpha 16 and Manager 1.0.6**, a Raspberry Pi can also show **Shut down Pi** on the Hub home page. Save your changes and stop all trains first. **Power OFF + shut down** requests track power off before shutdown. **Shut down Pi only** leaves track power unchanged. Keep access to the Hub on a trusted network.
 
-For a manually extracted **Alpha 16** package, run `bash start-hub.sh --config` as your regular user. Follow the prompts and choose manual startup (`bash start-hub.sh`) or the user service (`hub status`, `hub start`, `hub stop`, `hub restart`, `hub config`). The Alpha 15 example below uses the older menu.
+For a manually extracted **Alpha 17** package, run `bash start-hub.sh --config` as your regular user. Select the command station, model scale and workspace. Choose manual startup (`bash start-hub.sh`) or the user service (`hub status`, `hub start`, `hub stop`, `hub restart`, `hub config`). The Alpha 15 example below uses the older menu.
 
 Choose the command station settings, install and press **Start**. Stop trains and turn off track power before restarting or stopping the Hub. Stop the Hub before changing versions. Back up your workspace first. Restoring a previous installation switches the program and configuration back, leaving shared workspace data unchanged.
 
@@ -466,9 +470,9 @@ git switch main
 ./run-linux.sh
 ```
 
-On first launch, choose your command station and enter its connection details when prompted.
+On first launch, choose your command station, enter its connection details and set the layout scale.
 
-To change the saved Linux configuration later (command station, connection settings, HTTP port, or workspace), run:
+To change the saved Linux configuration later (command station, model scale, connection settings, HTTP port, or workspace), run:
 
 ```bash
 ./run-linux.sh --configure

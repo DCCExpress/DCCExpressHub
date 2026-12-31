@@ -1,4 +1,5 @@
 using DCCExpressHub.Net;
+using DCCExpressHub.Net.CommandCenter;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Ports;
@@ -228,8 +229,8 @@ namespace DCCExpressHub.Desktop
             SelectLanguage(
                 _settings.Language);
 
-            SelectProtocol(
-                _settings.Protocol);
+            ScaleCombo.SelectedValue = _settings.ModelScale is "TT" or "N" ? _settings.ModelScale : "H0";
+            SelectProtocol(StationProfile.Resolve(_settings.StationModel, _settings.Protocol));
 
             _initializingSetup = false;
 
@@ -239,7 +240,9 @@ namespace DCCExpressHub.Desktop
             HideTestResult();
         }
 
-        private string SelectedProtocol =>
+        private string SelectedProtocol => StationProfile.Protocol(SelectedModel);
+
+        private string SelectedModel =>
             (ProtocolCombo.SelectedItem as ComboBoxItem)?
                 .Tag?
                 .ToString() ?? "";
@@ -304,6 +307,7 @@ namespace DCCExpressHub.Desktop
             ConnectionDescriptionText.Text =
                 L("connectionDescription");
 
+            ScaleLabelText.Text = L("modelScale");
             ProtocolLabelText.Text =
                 L("protocol");
 
@@ -393,7 +397,7 @@ namespace DCCExpressHub.Desktop
             string protocol)
         {
             // Preserve previously saved combined Z21/LocoNet profiles,
-            // without offering a vendor-specific profile for new setups.
+            // but keep the old Z21 controller separate from native LocoNet.
             LegacyCombinedProtocolItem.Visibility =
                 protocol == "yamorc7010"
                     ? Visibility.Visible
@@ -426,7 +430,7 @@ namespace DCCExpressHub.Desktop
                     TcpPortText.Text.Trim();
 
                 if (SelectedProtocol is "z21" or "yamorc7010" &&
-                    portText == "2560")
+                    portText is "2560" or "1234")
                 {
                     TcpPortText.Text = "21105";
                 }
@@ -1287,6 +1291,8 @@ namespace DCCExpressHub.Desktop
                 return false;
             }
 
+            settings.ModelScale = ScaleCombo.SelectedValue as string ?? "H0";
+            settings.StationModel = SelectedModel;
             settings.Protocol = protocol;
             settings.HttpPort = httpPort;
             settings.RunMode =
@@ -1551,6 +1557,7 @@ namespace DCCExpressHub.Desktop
         {
             _setupBusy = busy;
 
+            ScaleCombo.IsEnabled = !busy;
             ProtocolCombo.IsEnabled = !busy;
             LanguageCombo.IsEnabled = !busy;
             TcpHostText.IsEnabled = !busy;
@@ -2223,6 +2230,8 @@ namespace DCCExpressHub.Desktop
 
 
 
+            env["Layout__ModelScale"] = _settings.ModelScale;
+            env["CommandCenter__Profile"] = StationProfile.Resolve(_settings.StationModel, _settings.Protocol);
             env["CommandCenter__Protocol"] =
                 _settings.Protocol;
 

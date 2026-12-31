@@ -1,4 +1,4 @@
-import SurveyMapPanel from "./SurveyMapPanel";
+import SurveyMapPanel, { SavedSurveyMaps } from "./SurveyMapPanel";
 import { Tabs, Accordion, Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconRulerMeasure } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
@@ -77,9 +77,11 @@ export default function TrackSurveyTab(props: { locos: Loco[]; tasks: LiveMoveme
     <Tabs.List>
       <Tabs.Tab value="reference" leftSection={<IconRulerMeasure size={17} />}>{t("surveyReference")}</Tabs.Tab>
       <Tabs.Tab value="map">{t("mapTab")}</Tabs.Tab>
+      <Tabs.Tab value="saved">{t("mapArchive")}</Tabs.Tab>
     </Tabs.List>
     <Tabs.Panel value="reference" pt="sm"><ReferenceSurvey {...props} /></Tabs.Panel>
     <Tabs.Panel value="map" pt="sm"><SurveyMapPanel {...props} /></Tabs.Panel>
+    <Tabs.Panel value="saved" pt="sm"><SavedSurveyMaps locos={props.locos} /></Tabs.Panel>
   </Tabs>;
 }
 

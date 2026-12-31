@@ -1,7 +1,8 @@
+import { useCommandCenter } from "@/context/CommandCenterContext";
 import { BrakingInfo } from "../movement/BrakeDiagnostics";
 import locoI18n from "i18next";
 import { IconAlertTriangle } from "@tabler/icons-react";
-import { Alert, Badge, Button, Card, Checkbox, Group, NumberInput, Select, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Button, Card, Checkbox, Group, NumberInput, Stack, Table, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
@@ -179,7 +180,7 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
   const [busy, setBusy] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState<BrakingRouteSelection | null>(null);
   const speedStep = loco.cruisingSpeed ?? Math.min(20, loco.maxSpeed || 126);
-  const [scale, setScale] = useState<"H0" | "TT" | "N">("H0");
+  const { modelScale: scale = "H0" } = useCommandCenter();
   const scaleRatio = { H0: 87, TT: 120, N: 160 }[scale];
   const realSpeedKmh = (mmPerSecond: number) => mmPerSecond * scaleRatio * 0.0036;
   const [distance, setDistance] = useState<number | string>(200);
@@ -190,22 +191,17 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
     setConfirmPosition(false);
   }, [loco.id, state?.status, state?.direction, state?.targetBlockId]);
   const [confirmed, setConfirmed] = useState(false);
-  // Braking trial UI preferences are local to this browser and locomotive.
-  // They do not change decoder CVs, speed calibration or saved trial data.
+  // Only front clearance is local to this locomotive. Scale belongs to the layout.
   const prefsKey = `dcc-express-hub:precision-braking:${loco.id}`;
-  const savePreference = (key: "distance" | "scale", value: number | string) => {
+  const saveDistance = (distance: number | string) => {
     try {
-      const previous = JSON.parse(window.localStorage.getItem(prefsKey) ?? "{}") as Record<string, unknown>;
-      window.localStorage.setItem(prefsKey, JSON.stringify({ ...previous, [key]: value }));
+      window.localStorage.setItem(prefsKey, JSON.stringify({ distance }));
     } catch { /* Storage can be blocked; keep the live setting. */ }
   };
   useEffect(() => {
     try {
-      const prefs = JSON.parse(window.localStorage.getItem(prefsKey) ?? "{}") as Record<string, unknown>;
-      setScale(prefs.scale === "TT" || prefs.scale === "N" ? prefs.scale : "H0");
-      if (typeof prefs.distance === "number" && prefs.distance >= 10 && prefs.distance <= 10000)
-        setDistance(prefs.distance);
-      else setDistance(200);
+      const { distance } = JSON.parse(window.localStorage.getItem(prefsKey) ?? "{}") as { distance?: unknown };
+      setDistance(typeof distance === "number" && distance >= 10 && distance <= 10000 ? distance : 200);
     } catch {
       setDistance(200);
     }
@@ -329,16 +325,6 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
           <Badge color={active ? "orange" : "gray"}>{t("locoEditor." + (state?.status ?? "offline"), { defaultValue: state?.status ?? "—" })}</Badge>
         </Group>
         {other && <Alert color="orange">{locoI18n.t("locoEditor.another_locomotive_is_being_calibrated")}</Alert>}
-        <Group justify="flex-end">
-          <Select label={locoI18n.t("locoEditor.scale")} w={160} value={scale}
-            data={[{ value: "H0", label: "H0 (1:87)" }, { value: "TT", label: "TT (1:120)" }, { value: "N", label: "N (1:160)" }]}
-            onChange={value => {
-              if (value === "H0" || value === "TT" || value === "N") {
-                setScale(value);
-                savePreference("scale", value);
-              }
-            }} />
-        </Group>
         <PrecisionBrakingDiagram
           sensorDistanceMm={sensorDistanceMm}
           locomotiveLengthMm={locomotiveLength}
@@ -386,7 +372,7 @@ function LocomotiveTrial({ loco, savedLoco, saving, onPatch }: PanelProps) {
         <Text size="sm">{t("locodialog.loco_cruising_speed")} · DCC {speedStep}</Text>
         <Text size="xs">{locoI18n.t("locoEditor.a_block")} {sourceBlockLength || "—"} {locoI18n.t("locoEditor.mm_c_block")} {blockLength || "—"} {locoI18n.t("locoEditor.mm_train")} {locomotiveLength} mm</Text>
         <NumberInput label={locoI18n.t("locoEditor.desired_front_clearance_to_block_end_mm")} value={distance}
-          onChange={v => { setDistance(v); savePreference("distance", v); }}
+          onChange={v => { setDistance(v); saveDistance(v); }}
           min={0} max={10000} disabled={!!active} />
         {selectedRoute && fitsDestination(sourceBlockLength) && fitsDestination(blockLength) && <Text size="xs" c="dimmed">{locoI18n.t("locoEditor.the_backend_detects_whether_the_locomotive_is")}</Text>}
         <Checkbox checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)}

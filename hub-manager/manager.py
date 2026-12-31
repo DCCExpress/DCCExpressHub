@@ -50,6 +50,11 @@ PROFILES = {
 }
 
 
+STATION_TRANSPORT = {"yd7010": "loconet", "yd7010-serial": "loconet-serial", "z21-white": "z21"}
+for model, transport in STATION_TRANSPORT.items():
+    PROFILES[model] = PROFILES[transport]
+
+
 class Problem(Exception):
     pass
 
@@ -247,13 +252,18 @@ def public(values):
     protocol = values.get("CommandCenter__Protocol", "dccex").lower()
     if protocol in ("dccex", "dcc-ex"):
         protocol = "serial" if values.get("DccEx__Transport") == "Serial" else "tcp"
+    model = values.get("CommandCenter__Profile")
+    if STATION_TRANSPORT.get(model) == protocol:
+        protocol = model
     if protocol not in PROFILES:
         raise Problem("unsupported")
     host, port, default = PROFILES[protocol]
     url = values.get("DCCEXPRESS_HTTP_URL", "http://0.0.0.0:5174")
     if not re.fullmatch(r"http://(127\.0\.0\.1|0\.0\.0\.0):\d+", url):
         raise Problem("unsupported")
-    return dict(protocol=protocol, host=values.get(host, "127.0.0.1" if port else "/dev/ttyACM0"),
+    scale = values.get("Layout__ModelScale", "H0")
+    return dict(protocol=protocol, modelScale=scale if scale in ("H0", "TT", "N") else "H0",
+                host=values.get(host, "127.0.0.1" if port else "/dev/ttyACM0"),
                 port=values.get(port, default), http=url.split(":")[-1], local="127.0.0.1" in url,
                 workspace=values.get("DCCEXPRESS_CONTENT_ROOT", str(Path.home() / "dccexpress-workspace")))
 
@@ -271,7 +281,13 @@ def configure(values, fields):
         values[port] = str(int(fields["port"]))
     elif not re.fullmatch(r"/dev/(tty[A-Za-z0-9_-]+|serial/by-id/[A-Za-z0-9_.:-]+)", address):
         raise Problem("invalid")
+    scale = fields.get("modelScale", values.get("Layout__ModelScale", "H0"))
+    if scale not in ("H0", "TT", "N"):
+        raise Problem("invalid")
+    values["Layout__ModelScale"] = scale
     values[host] = address
+    values["CommandCenter__Profile"] = protocol
+    protocol = STATION_TRANSPORT.get(protocol, protocol)
     values["CommandCenter__Protocol"] = "dccex" if protocol in ("tcp", "serial") else protocol
     if protocol in ("tcp", "serial"):
         values["DccEx__Transport"] = "Serial" if protocol == "serial" else "Tcp"

@@ -498,6 +498,7 @@ type MovementCollectionTab = "movement" | "stationRoutes" | "sequential" | "surv
 
 const MOVEMENT_COLLECTION_TAB_KEY = "dcc-express-hub.automation.movements.activeTab";
 const SHOW_NORMAL_MOVEMENT_TAB = false;
+const SHOW_TRACK_SURVEY_TAB = false;
 
 function loadMovementCollectionTab(): MovementCollectionTab {
   if (typeof window === "undefined") return "movement";
@@ -534,7 +535,9 @@ export default function MovementPagesTable({
   allowCreate = true,
 }: Props) {
   const [selectedTab, setSelectedTab] = useState<MovementCollectionTab>(loadMovementCollectionTab);
-  const collectionTab = !SHOW_NORMAL_MOVEMENT_TAB && selectedTab === "movement" ? "sequential" : selectedTab;
+  const hiddenTab = (!SHOW_NORMAL_MOVEMENT_TAB && selectedTab === "movement")
+    || (!SHOW_TRACK_SURVEY_TAB && selectedTab === "survey");
+  const collectionTab = hiddenTab ? "sequential" : selectedTab;
   const routes = useRouteTable(layout, document.pages.length > 0 || stationRoutes.length > 0);
   const blockName = routeBlockNames(layout);
   const checkStart = useRouteStartCheck(layout);
@@ -1053,11 +1056,13 @@ export default function MovementPagesTable({
           )}
           <Tabs.Tab value="stationRoutes">{mt("automationMovementTypeStation")} ({stationRoutes.length})</Tabs.Tab>
           <Tabs.Tab value="sequential">{mt("automationMovementTypeSequential")} ({document.sequences.length})</Tabs.Tab>
-          <Tabs.Tab value="survey">{mt("surveyTitle")}</Tabs.Tab>
+          {SHOW_TRACK_SURVEY_TAB && <Tabs.Tab value="survey">{mt("surveyTitle")}</Tabs.Tab>}
         </Tabs.List>
-        <Tabs.Panel value="survey" pt="sm" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-          <TrackSurveyTab locos={locos} tasks={liveTasks} />
-        </Tabs.Panel>
+        {SHOW_TRACK_SURVEY_TAB && (
+          <Tabs.Panel value="survey" pt="sm" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+            <TrackSurveyTab locos={locos} tasks={liveTasks} />
+          </Tabs.Panel>
+        )}
 
         <Tabs.Panel value="movement" pt="sm" style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>

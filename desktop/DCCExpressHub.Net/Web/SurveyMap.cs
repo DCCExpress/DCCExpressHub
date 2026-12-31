@@ -64,6 +64,13 @@ internal static class SurveyMapStore
             : [];
     }
 
+    public static SurveyMap[] ListSaved(AppPaths paths)
+    {
+        lock (Gate)
+            return All(paths).Where(m => m.Finished && m.Done > 0 && m.Done == m.Paths.Length)
+                .Reverse().ToArray();
+    }
+
     public static SurveyMap? Read(AppPaths paths, string layout, string id, int step)
     {
         lock (Gate)

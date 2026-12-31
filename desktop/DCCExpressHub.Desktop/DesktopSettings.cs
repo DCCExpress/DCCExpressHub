@@ -10,6 +10,8 @@ public sealed class DesktopSettings
 
     public int SettingsVersion { get; set; } = 0;
     public string Language { get; set; } = "en";
+    public string ModelScale { get; set; } = "H0";
+    public string StationModel { get; set; } = "";
     public string Protocol { get; set; } = "";
     public string TcpHost { get; set; } = "127.0.0.1";
     public int TcpPort { get; set; } = 2560;
@@ -33,6 +35,8 @@ public sealed class DesktopSettings
     {
         SettingsVersion = SettingsVersion,
         Language = Language,
+        ModelScale = ModelScale,
+        StationModel = StationModel,
         Protocol = Protocol,
         TcpHost = TcpHost,
         TcpPort = TcpPort,

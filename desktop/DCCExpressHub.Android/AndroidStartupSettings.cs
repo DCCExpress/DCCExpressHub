@@ -5,6 +5,8 @@ namespace DCCExpressHub.Android;
 /// <summary>Android launcher preferences. Kept separate from runtime-owned command-center configuration.</summary>
 public sealed class AndroidStartupSettings
 {
+    public string ModelScale { get; set; } = "H0";
+    public string StationModel { get; set; } = "";
     public string Protocol { get; set; } = "tcp";
     public string TcpHost { get; set; } = "192.168.1.100";
     public int TcpPort { get; set; } = 2560;

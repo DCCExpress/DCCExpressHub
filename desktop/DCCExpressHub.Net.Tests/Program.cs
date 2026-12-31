@@ -1,6 +1,12 @@
 using DCCExpressHub.Net.CommandCenter;
 using Hub = DCCExpressHub.Net.Web;
 
+if (Yd7010Reading.Parse(Convert.FromHexString("140084000900000009001B00B446044200080000"))
+        != new Yd7010Reading(16900, 18100, 9, 27) ||
+    Yd7010Reading.Parse(new byte[20]) != null || Yd7010Reading.Parse([4,0,133,0]) != null ||
+    StationProfile.Resolve("yd7010", "loconet") != "yd7010" ||
+    StationProfile.Resolve("yd7010", "z21") != "z21" || StationProfile.Protocol("yamorc7010") != "yamorc7010")
+    throw new Exception("Station profile or YD7010 telemetry regression");
 TrackSurveyTests.Run();
 await ArrivalTests.SurveyRuns();
 if (args is ["--survey"]) return;

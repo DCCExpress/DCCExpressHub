@@ -16,6 +16,7 @@ import {
 import {
   useEffect,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import i18next from "i18next";
@@ -33,6 +34,9 @@ import {
   getRailComLocomotives,
   getRailComOrientation,
   getRailComPositions,
+  getRailComReadings,
+  railComFreshMs,
+  subscribeRailComReadings,
   subscribeRailComSensorChanges,
 } from "../../services/railComSensorRuntime";
 
@@ -74,6 +78,23 @@ function BlockVerification({ address, identities }: { address: number; identitie
   return <Badge size="xs" variant="light" color={match ? "green" : "red"}>
     {match ? "Verified" : "Mismatch"}
   </Badge>;
+}
+
+function RailComSpeed({ address }: { address: number }) {
+  const speed = useSyncExternalStore(subscribeRailComReadings, () => getRailComReadings(address).rcSpeed);
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (!speed) return;
+    const remaining = speed.time + railComFreshMs - Date.now();
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => refresh(v => v + 1), remaining);
+    return () => window.clearTimeout(timer);
+  }, [speed]);
+  if (!speed) return null;
+  return <Text size="xs" fw={700} c={Date.now() - speed.time >= railComFreshMs ? "dimmed" : "teal"}
+    style={{ whiteSpace: "nowrap" }} title={i18next.t("locopanel.rcSpeed")}>
+    {speed.value} {speed.unit}
+  </Text>;
 }
 
 function RailComOrientation({ address }: { address: number }) {
@@ -676,6 +697,7 @@ export default function TrainTrackingPanel({
                             {
                               railComPosition(loco.locoAddress)
                             }
+                            <RailComSpeed address={loco.locoAddress} />
                           </Table.Td>
 
                           <Table.Td>

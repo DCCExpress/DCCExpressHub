@@ -369,19 +369,38 @@
                             TextWrapping="Wrap"
                             FontSize="12"/>
 
-                 <TextBlock x:Name="ProtocolLabelText"
-                            Foreground="#CBD5E1"
-                            Margin="0,0,0,5"/>
-                 <ComboBox x:Name="ProtocolCombo"
-                           SelectionChanged="ProtocolCombo_SelectionChanged">
-                   <ComboBoxItem x:Name="ProtocolChooseItem" Tag=""/>
-                   <ComboBoxItem Content="DCC-EX · TCP" Tag="tcp"/>
-                   <ComboBoxItem Content="DCC-EX · Serial" Tag="serial"/>
-                   <ComboBoxItem Content="Z21 + R-BUS" Tag="z21"/>
-                   <ComboBoxItem x:Name="LegacyCombinedProtocolItem" Content="Z21 + R-BUS + LocoNet feedback (legacy)" Tag="yamorc7010" Visibility="Collapsed"/>
-                   <ComboBoxItem Content="LocoNet TCP" Tag="loconet"/>
-                   <ComboBoxItem Content="LocoNet Serial" Tag="loconet-serial"/>
-                 </ComboBox>
+                 <Grid>
+                   <Grid.ColumnDefinitions>
+                     <ColumnDefinition Width="*"/>
+                     <ColumnDefinition Width="142"/>
+                   </Grid.ColumnDefinitions>
+                   <StackPanel>
+                     <TextBlock x:Name="ProtocolLabelText"
+                                Foreground="#CBD5E1"
+                                Margin="0,0,0,5"/>
+                     <ComboBox x:Name="ProtocolCombo"
+                               SelectionChanged="ProtocolCombo_SelectionChanged">
+                       <ComboBoxItem x:Name="ProtocolChooseItem" Tag=""/>
+                       <ComboBoxItem Content="LAN   DCC-EX · TCP" Tag="tcp"/>
+                       <ComboBoxItem Content="USB   DCC-EX · Serial" Tag="serial"/>
+                       <ComboBoxItem Content="LAN   YaMoRC YD7010 · LocoNet TCP + Z21 ⚡" Tag="yd7010"/>
+                       <ComboBoxItem Content="USB   YaMoRC YD7010 · LocoNet" Tag="yd7010-serial"/>
+                       <ComboBoxItem Content="LAN   Roco Z21 · UDP + R-BUS" Tag="z21"/>
+                       <ComboBoxItem Content="LAN   Roco z21 White · UDP + R-BUS" Tag="z21-white"/>
+                       <ComboBoxItem x:Name="LegacyCombinedProtocolItem" Content="Z21 + R-BUS + LocoNet feedback (legacy)" Tag="yamorc7010" Visibility="Collapsed"/>
+                       <ComboBoxItem Content="LAN   LocoNet TCP" Tag="loconet"/>
+                       <ComboBoxItem Content="USB   LocoNet Serial" Tag="loconet-serial"/>
+                     </ComboBox>
+                   </StackPanel>
+                   <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                     <TextBlock x:Name="ScaleLabelText" Foreground="#CBD5E1" Margin="0,0,0,5"/>
+                     <ComboBox x:Name="ScaleCombo" SelectedValuePath="Tag" SelectedIndex="0">
+                       <ComboBoxItem Content="H0 (1:87)" Tag="H0"/>
+                       <ComboBoxItem Content="TT (1:120)" Tag="TT"/>
+                       <ComboBoxItem Content="N (1:160)" Tag="N"/>
+                     </ComboBox>
+                   </StackPanel>
+                 </Grid>
 
                  <Grid x:Name="TcpPanel" Margin="0,12,0,0" Visibility="Collapsed">
                    <Grid.ColumnDefinitions>

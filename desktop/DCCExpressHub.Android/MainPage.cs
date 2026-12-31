@@ -1,4 +1,5 @@
 using DCCExpressHub.Net;
+using DCCExpressHub.Net.CommandCenter;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -9,6 +10,8 @@ namespace DCCExpressHub.Android;
 public sealed class MainPage : ContentPage
 {
     readonly AndroidStartupSettings _settings = AndroidStartupSettings.Load();
+    readonly Picker _scale = new();
+    static readonly string[] Scales = ["H0", "TT", "N"];
     readonly Picker _protocol = new() { Title = "Command center" };
     readonly Entry _host = new() { Placeholder = "IP address or hostname" };
     readonly Entry _port = new() { Keyboard = Keyboard.Numeric };
@@ -32,7 +35,9 @@ public sealed class MainPage : ContentPage
     [
         ("DCC-EX · TCP", "tcp", 2560),
         ("DCC-EX · Serial (experimental)", "serial", 2560),
-        ("Z21 + R-BUS", "z21", 21105),
+        ("LAN · Roco Z21 + R-BUS", "z21", 21105),
+        ("LAN · Roco z21 White + R-BUS", "z21-white", 21105),
+        ("LAN · YaMoRC YD7010 · LocoNet TCP + Z21", "yd7010", 1234),
         ("LocoNet TCP", "loconet", 1234),
         ("LocoNet Serial (experimental)", "loconet-serial", 1234),
         ("Z21 + R-BUS + LocoNet (legacy)", "yamorc7010", 21105)
@@ -61,6 +66,10 @@ public sealed class MainPage : ContentPage
             entry.PlaceholderColor = Color.FromArgb("#94A3B8");
             entry.BackgroundColor = inputBackground;
         }
+        _scale.TextColor = foreground;
+        _scale.BackgroundColor = inputBackground;
+        foreach (var label in new[] { "H0 (1:87)", "TT (1:120)", "N (1:160)" }) _scale.Items.Add(label);
+        _scale.SelectedIndex = Math.Max(0, Array.IndexOf(Scales, _settings.ModelScale));
         _protocol.TextColor = foreground;
         _protocol.TitleColor = Color.FromArgb("#94A3B8");
         _protocol.BackgroundColor = inputBackground;
@@ -68,7 +77,7 @@ public sealed class MainPage : ContentPage
 
 
         foreach (var option in Protocols) _protocol.Items.Add(option.Name);
-        _protocol.SelectedIndex = Math.Max(0, Array.FindIndex(Protocols, p => p.Id == _settings.Protocol));
+        _protocol.SelectedIndex = Math.Max(0, Array.FindIndex(Protocols, p => p.Id == StationProfile.Resolve(_settings.StationModel, _settings.Protocol)));
         _host.Text = _settings.TcpHost;
         _port.Text = _settings.TcpPort.ToString();
         _serial.Text = _settings.SerialPort;
@@ -87,7 +96,7 @@ public sealed class MainPage : ContentPage
         {
             var option = Protocols[_protocol.SelectedIndex];
             // When switching transports update the default port, but preserve custom values on load.
-            if (_settings.Protocol != option.Id) _port.Text = option.Port.ToString();
+            if (StationProfile.Protocol(option.Id) != _settings.Protocol) _port.Text = option.Port.ToString();
             UpdateConnectionFields();
         };
         UpdateConnectionFields();
@@ -103,7 +112,11 @@ public sealed class MainPage : ContentPage
             Spacing = 16,
             Children =
             {
-                Field("Connection protocol", _protocol),
+                Field("Command center", _protocol),
+                Field(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
+                {
+                    "hu" => "Méretarány", "de" => "Maßstab", _ => "Model scale"
+                }, _scale),
                 _tcpFields,
                 _serialFields,
                 Field("R-BUS sensor offset", _rbus),
@@ -179,7 +192,7 @@ public sealed class MainPage : ContentPage
     void UpdateConnectionFields()
     {
         if (_protocol.SelectedIndex < 0) return;
-        var id = Protocols[_protocol.SelectedIndex].Id;
+        var id = StationProfile.Protocol(Protocols[_protocol.SelectedIndex].Id);
         var serial = id is "serial" or "loconet-serial";
         _tcpFields.IsVisible = !serial;
         _serialFields.IsVisible = serial;
@@ -208,10 +221,13 @@ public sealed class MainPage : ContentPage
         _status.Text = "Preparing HUB…";
         try
         {
-            var protocol = Protocols[_protocol.SelectedIndex].Id;
+            var model = Protocols[_protocol.SelectedIndex].Id;
+            var protocol = StationProfile.Protocol(model);
             if (protocol is "serial" or "loconet-serial")
                 throw new NotSupportedException("Android USB serial transport is not implemented yet. Select a TCP or UDP command center.");
 
+            _settings.ModelScale = Scales[Math.Max(0, _scale.SelectedIndex)];
+            _settings.StationModel = model;
             _settings.Protocol = protocol;
             _settings.TcpHost = _host.Text?.Trim() ?? "";
             _settings.TcpPort = ParsePort(_port.Text, "Command center port");
@@ -236,6 +252,8 @@ public sealed class MainPage : ContentPage
             Environment.SetEnvironmentVariable("DCCEXPRESS_WEB_ROOT", webRoot);
             Environment.SetEnvironmentVariable("DCCEXPRESS_HTTP_URL",
                 $"http://{(_settings.AllowLan ? "0.0.0.0" : "127.0.0.1")}:{_settings.HttpPort}");
+            Environment.SetEnvironmentVariable("Layout__ModelScale", _settings.ModelScale);
+            Environment.SetEnvironmentVariable("CommandCenter__Profile", model);
             Environment.SetEnvironmentVariable("CommandCenter__Protocol", protocol);
             Environment.SetEnvironmentVariable("DccEx__Transport", protocol == "serial" ? "Serial" : "Tcp");
             Environment.SetEnvironmentVariable("DccEx__Host", _settings.TcpHost);

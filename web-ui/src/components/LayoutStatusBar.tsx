@@ -1,8 +1,24 @@
 import { ActionIcon, Badge, Button, Card, Divider, Group, Text } from "@mantine/core";
 import { IconPower, IconTrain, IconUserShield, IconVolume } from "@tabler/icons-react";
 import i18next from "i18next";
+import { stationVolts } from "@/domain/commandCenterTelemetry";
+import type { DccExStatusPayload } from "@/domain/commandCenterTelemetry";
+
+function StationMeters({ reading }: { reading: DccExStatusPayload["yd7010"] }) {
+  if (!reading) return null;
+  const volts = (mv: number) => stationVolts(mv, i18next.language);
+  const label = i18next.t("ui.ydStationMeters", {
+    track: volts(reading.trackMv), supply: volts(reading.supplyMv),
+    current: reading.currentMa, temp: reading.temperatureC,
+  });
+  return <Badge variant="light" color="cyan" radius="sm" title={label} aria-label={label}
+    style={{ flexShrink: 0, textTransform: "none", fontVariantNumeric: "tabular-nums" }}>
+    ⚡ {volts(reading.trackMv)} · {reading.currentMa} mA · {reading.temperatureC} °C
+  </Badge>;
+}
 
 export type LayoutStatusBarProps = {
+  stationReading: DccExStatusPayload["yd7010"];
   wsStatus: string;
   emergencyStop: boolean;
   onEmergencyStop: () => void;
@@ -79,6 +95,7 @@ export default function LayoutStatusBar(p: LayoutStatusBarProps) {
         </>}
       </Group>
       {p.blockSelectionActive && <Button size="compact-xs" color="red" variant="filled" onClick={p.onEmergencyStop}>{i18next.t("ui.estop")}</Button>}
+      {p.wsStatus === "connected" && <StationMeters reading={p.stationReading} />}
       <Text size="xs" c="dimmed" truncate style={{ marginLeft: "auto" }}>
         {p.elementCount} elements · {p.locoCount} locos
       </Text>

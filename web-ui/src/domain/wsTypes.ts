@@ -478,6 +478,7 @@ export type MovementResponsePayload = WsCommandResponseMeta & {
     sensors?: Record<string, number>;
     markers?: Record<string, number>;
     map?: SurveyMapReport;
+    maps?: SurveyMapReport[];
     profiles?: SurveySpeedProfile[];
     state?: MovementRuntimeStatePayload;
     states?: MovementRuntimeStatePayload[];

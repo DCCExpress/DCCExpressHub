@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
+import { load } from "./editor-test-runtime.mjs";
+
+const dynamic = await load("domain/railComDynamic");
+
 function fixture() {
   const handlers = {};
   const wsClient = {
@@ -14,7 +18,7 @@ function fixture() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const api = {};
-  new Function("exports", "require", outputText)(api, () => ({ wsClient }));
+  new Function("exports", "require", outputText)(api, path => path === "./wsClient" ? { wsClient } : dynamic);
   return { ...api, ...handlers };
 }
 const report = (sensorAddress, locomotiveAddress, orientationBit) =>
@@ -58,4 +62,31 @@ test("RailCom refreshes orientation on its own and ignores duplicate updates", (
   rc.railComStateChanged({ entries: [] });
   assert.equal(count, 2);
   assert.equal(rc.getRailComOrientation(3), null);
+});
+
+test("tracked decoder speed is independent of panel selection, presence and error reports", () => {
+  const rc = fixture();
+  let changes = 0;
+  const off = rc.subscribeRailComReadings(() => changes++);
+  const send = hex => rc.rawInfo({ raw: "LocoNet RX: " + hex });
+  send("D0403000045A"); // bad checksum
+  assert.equal(changes, 0);
+  send("D0403000045B");
+  assert.equal(rc.getRailComReadings(4).rcSpeed.value, 48);
+  assert.equal(rc.getRailComReadings(3).rcSpeed, undefined);
+  send("D0403000035C");
+  send("D0400000046B");
+  send("D04E00000465");
+  rc.railComStateChanged({ entries: [] });
+  assert.equal(rc.getRailComReadings(4).rcSpeed.value, 0);
+  assert.equal(rc.getRailComReadings(3).rcSpeed.value, 48);
+  assert.equal(rc.getRailComReadings(4).rcErrors.value, 0);
+  rc.railComSenseModeChanged({ mode: "loco" });
+  assert.equal(rc.getRailComReadings(4).rcSpeed, undefined);
+  send("D0403000045B");
+  off();
+  assert.equal(changes, 6);
+  rc.status("disconnected");
+  assert.equal(rc.getRailComReadings(4).rcSpeed, undefined);
+  assert.equal(changes, 6);
 });

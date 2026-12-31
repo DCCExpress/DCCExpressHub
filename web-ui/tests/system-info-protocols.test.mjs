@@ -140,3 +140,44 @@ test("LocoNet service reads allow one ACK retry by default and keep the normal s
   assert.ok(!cc.includes("_serviceRecoveryMs"), "Adaptive extra delays must stay removed");
   assert.ok(!cc.includes("const int maxAttempts = 3"), "Three hidden reads must stay removed");
 });
+
+test("station card keeps zero current, expires readings and distinguishes selected models", async () => {
+  const { default: ts } = await import("typescript");
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { MantineProvider } = require("@mantine/core");
+  const mocks = {
+    "@/context/CommandCenterContext": { useCommandCenter: () => ({ alive: true }) },
+    "react-i18next": { useTranslation: () => ({}) },
+    i18next: { __esModule: true, default: { t: key => key, language: "hu" } },
+  };
+  function load(file) {
+    const { outputText } = ts.transpileModule(read(file), { fileName: file, compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+    }});
+    const result = {};
+    new Function("require", "exports", outputText)(id => mocks[id] ?? require(id), result);
+    return result;
+  }
+  mocks["@/domain/commandCenterTelemetry"] = load("src/domain/commandCenterTelemetry.ts");
+  const Panel = load("src/components/SystemInfoPanel.tsx").default;
+  const render = (profile, type, transport, yd7010 = null) =>
+    renderToStaticMarkup(createElement(MantineProvider, null, createElement(Panel, {
+      showHubInfo: false, wsStatus: "connected", status: {
+        commandCenterProfile: profile, commandCenterType: type, transport, yd7010,
+      },
+    }))).replace(/<[^>]*>/g, " ");
+  const live = render("yd7010", "loconet", "tcp", {
+    trackMv: 16900, supplyMv: 18100, currentMa: 0, temperatureC: 26,
+  });
+  for (const text of ["YaMoRC YD7010", "Z21 · UDP 21105", "16,9 V", "18,1 V", "0 mA", "26 °C"])
+    assert.ok(live.includes(text), text);
+  assert.doesNotMatch(live, /locoNetTrackCurrent|stationTelemetryMissing/);
+  assert.match(render("yd7010", "loconet", "tcp"), /stationTelemetryMissing/);
+  assert.match(render("yd7010-serial", "loconet", "serial"), /stationTelemetryUsb/);
+  assert.match(render("z21-white", "z21", "udp"), /Roco z21 White/);
+  assert.match(render("z21", "z21", "udp"), /Roco Z21/);
+  assert.doesNotMatch(render("loconet", "loconet", "tcp"), /YaMoRC|stationTelemetry/);
+});

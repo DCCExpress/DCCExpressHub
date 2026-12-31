@@ -2688,6 +2688,13 @@ public sealed class WsHub
                     return;
                 }
 
+            case "savedMaps":
+                try { await Reply(true, extra: new { maps = Movement.SavedMaps() }); }
+                catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    await Reply(false, "map_failed");
+                }
+                return;
             case "previewMap":
             case "startMap":
             case "saveMap":
@@ -3875,6 +3882,7 @@ public sealed class WsHub
 
         return new
         {
+            modelScale = CommandCenterConfigStore.ModelScale,
             alive = CommandCenter.Connected,
             power = HubState.TrackPower,
             type = CommandCenter.Type,
@@ -3955,7 +3963,7 @@ public sealed class WsHub
             commandCenterName =
                 CommandCenter.Name,
             commandCenterProfile =
-                z21?.Profile,
+                configured?.LocoNetProfile ?? z21?.Profile,
             version = HubState.Station.Version,
             processor = HubState.Station.Processor,
             hardware = HubState.Station.Hardware,
@@ -4011,6 +4019,7 @@ public sealed class WsHub
                         lastSystemStateAgeMs =
                             z21.LastSystemStateAgeMs
                     },
+            yd7010 = configured?.StationReading,
             locoNetStandard =
                 locoNetStandard is null
                     ? null

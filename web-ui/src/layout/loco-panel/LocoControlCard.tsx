@@ -1,3 +1,4 @@
+import RailComReadout from "./RailComReadout";
 import { useShowOrientation } from "../../context/EditorSettingsContext";
 import { Badge, Card, Group, Stack, Text, SegmentedControl } from "@mantine/core";
 import { wsClient } from "../../services/wsClient";
@@ -288,6 +289,8 @@ export default function LocoControlCard({
             )}
           </Group>
         )}
+
+        {counterDisplaySettings.showRailCom && <RailComReadout key={loco.address} address={loco.address} />}
 
         {!alive && (
           <Badge color="red" variant="light">

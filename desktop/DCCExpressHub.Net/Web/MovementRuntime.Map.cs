@@ -135,6 +135,8 @@ public sealed partial class MovementRuntime
             routes,tracking);
     }
 
+    public SurveyMap[] SavedMaps() => SurveyMapStore.ListSaved(_env);
+
     public SurveyMap PreviewMap(int address, int start, TrainTrackingRuntime tracking) =>
         PlanSurveyMap(address, start, tracking).Report;
 

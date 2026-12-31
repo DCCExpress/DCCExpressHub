@@ -1824,7 +1824,19 @@ export default function LiteLayoutPage({
   }, [editMode, layout, invalidate]);
 
   useEffect(() => wsClient.subscribeStatus(setWsStatus), []);
-  useEffect(() => wsClient.on("dccExStatus", setDccExStatus), []);
+  useEffect(() => {
+    let expiry: number | undefined;
+    const unsubscribe = wsClient.on("dccExStatus", status => {
+      window.clearTimeout(expiry);
+      setDccExStatus(status);
+      if (status.yd7010) {
+        expiry = window.setTimeout(() => {
+          setDccExStatus(current => current === status ? { ...current, yd7010: null } : current);
+        }, 4500);
+      }
+    });
+    return () => { unsubscribe(); window.clearTimeout(expiry); };
+  }, []);
 
   useEffect(() => {
     const temperature = dccExStatus?.chipTemperatureC;
@@ -2768,6 +2780,7 @@ export default function LiteLayoutPage({
       </div>
 
       <LayoutStatusBar
+          stationReading={dccExStatus?.yd7010}
         wsStatus={wsStatus}
         emergencyStop={commandCenter.powerInfo?.emergencyStop === true}
         onEmergencyStop={emergencyStopAndCancelSelection}

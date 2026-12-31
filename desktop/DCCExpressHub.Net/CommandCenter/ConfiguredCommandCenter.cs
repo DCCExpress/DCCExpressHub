@@ -103,6 +103,9 @@ public sealed class ConfiguredCommandCenter : ICommandCenter
             ? loconet.SerialDiagnostics
             : null;
 
+    public string? LocoNetProfile => (_inner as LocoNetCommandCenter)?.Profile;
+    public Yd7010Reading? StationReading => (_inner as LocoNetCommandCenter)?.StationReading;
+
     public LocoNetStandardTelemetrySnapshot? GetLocoNetStandardTelemetry() =>
         _inner is LocoNetCommandCenter loconet
             ? loconet.StandardTelemetry

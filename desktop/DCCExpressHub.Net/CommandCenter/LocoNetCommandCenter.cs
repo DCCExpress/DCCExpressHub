@@ -14,6 +14,8 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
     private readonly ILocoNetTransport _transport;
     private readonly SemaphoreSlim _accessoryPulseGate = new(1, 1);
     private readonly LocoNetStandardTelemetry _standardTelemetry = new();
+    private readonly Yd7010Monitor? _monitor;
+    public Yd7010Reading? StationReading => _connected ? _monitor?.Latest(Volatile.Read(ref _connectionGeneration)) : null;
     private volatile bool _connected;
     private volatile bool _emergencyPaused;
     private readonly SemaphoreSlim _slotGate = new(1, 1);
@@ -69,6 +71,10 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
         RailComSenseSettings railComSense)
     {
         _transport = transport;
+        Profile = StationProfile.Resolve(config["CommandCenter:Profile"],
+            transport.Kind == "serial" ? "loconet-serial" : "loconet");
+        if (Profile == "yd7010")
+            _monitor = new Yd7010Monitor((config["LocoNet:Host"] ?? config["Z21:Host"] ?? "127.0.0.1").Trim());
         _railComSense = railComSense;
         _log = log;
         _serviceReadAttempts = Math.Clamp(
@@ -83,7 +89,9 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
 
     public bool Connected => _connected;
     public string Type => "loconet";
-    public string Name => _transport.Kind == "serial" ? "LocoNet Serial" : "LocoNet TCP";
+    public string Profile { get; }
+    public string Name => Profile is "yd7010" or "yd7010-serial" ? "YaMoRC YD7010"
+        : _transport.Kind == "serial" ? "LocoNet Serial" : "LocoNet TCP";
     public string Endpoint => _transport.Endpoint;
     public string Transport => _transport.Kind;
     public bool EmergencyPauseStateKnown => true;
@@ -149,7 +157,11 @@ public sealed class LocoNetCommandCenter : BackgroundService, ICommandCenter
         ConnectionChanged?.Invoke(connected);
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        _monitor == null ? RunTransport(stoppingToken) : Task.WhenAll(RunTransport(stoppingToken),
+            _monitor.Run(() => _connected ? Volatile.Read(ref _connectionGeneration) : null, stoppingToken));
+
+    private async Task RunTransport(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {

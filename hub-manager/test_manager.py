@@ -335,6 +335,17 @@ class ManagerTest(unittest.TestCase):
                 m.install("alpha14", m.public(m.read_config(m.folder())), name[:-7])
             self.assertIn("alpha.14", m.folder().name)
 
+    def test_model_scale(self):
+        self.assertEqual(m.public({})["modelScale"], "H0")
+        for scale in ("H0", "TT", "N"):
+            fields = dict(m.public({}), modelScale=scale)
+            config = m.configure({}, fields)
+            self.assertEqual(config["Layout__ModelScale"], scale)
+            del fields["modelScale"]
+            self.assertEqual(m.public(m.configure(config, fields))["modelScale"], scale)
+        with self.assertRaises(m.Problem):
+            m.configure({}, dict(m.public({}), modelScale="invalid"))
+
     def test_protocols(self):
         for protocol, (_, port, default) in m.PROFILES.items():
             settings = dict(m.public({}), protocol=protocol, host="localhost" if port else "/dev/ttyUSB0", port=default)

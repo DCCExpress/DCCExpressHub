@@ -68,6 +68,8 @@ export default function LocoPanelSettingsDialog({
           />
           <Text size="xs" c="dimmed">{t("locopanel.speed_display_hint")}</Text>
         </Stack>
+        <Switch label={t("locopanel.railcom")} checked={settings.showRailCom}
+          onChange={event => onChange({ showRailCom: event.currentTarget.checked })} />
         <Stack gap="xs">
           <Text fw={700}>
             {t(

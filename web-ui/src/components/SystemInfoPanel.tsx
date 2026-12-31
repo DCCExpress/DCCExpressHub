@@ -1,3 +1,4 @@
+import { stationVolts } from "@/domain/commandCenterTelemetry";
 import { useTranslation } from "react-i18next";
 import { useCommandCenter } from "@/context/CommandCenterContext";
 import i18next from "i18next";
@@ -423,8 +424,16 @@ export default function SystemInfoPanel({
     (telemetry?.commandCenterProfile === "yamorc7010" ||
      z21?.profile === "yamorc7010");
 
+  const profile = telemetry?.commandCenterProfile ?? z21?.profile;
+  const ydLan = isLocoNetTcp && (profile === "yd7010" || !!telemetry?.yd7010);
+  const ydUsb = isLocoNetSerial && profile === "yd7010-serial";
+  const meters = dccAlive && ydLan ? telemetry?.yd7010 : null;
+
   const commandCenterTitle =
-    isLocoNetSerial ? "LocoNet Serial"
+    ydLan || ydUsb || isYaMoRc ? "YaMoRC YD7010"
+    : isZ21 && profile === "z21-white" ? "Roco z21 White"
+    : isZ21 && profile === "z21" ? "Roco Z21"
+    : isLocoNetSerial ? "LocoNet Serial"
     : isLocoNetTcp ? "LocoNet TCP"
     : isZ21 ? "Z21"
     : isDccEx ? (transport === "serial" ? "DCC-EX Serial" : "DCC-EX TCP")
@@ -780,27 +789,31 @@ export default function SystemInfoPanel({
 
             {isLocoNet && (
               <>
-                <InfoRow
-                  label={i18next.t("ui.locoNetTrackCurrent")}
-                  value={locoNetStandard?.trackCurrentMa != null
-                    ? `${locoNetStandard.trackCurrentMa} mA`
-                    : "NA"}
-                  color="orange"
-                />
-                <InfoRow
-                  label={i18next.t("ui.locoNetTrackVoltage")}
-                  value={locoNetStandard?.trackVoltageV != null
-                    ? `${locoNetStandard.trackVoltageV.toFixed(2)} V`
-                    : "NA"}
-                  color="cyan"
-                />
-                <InfoRow
-                  label={i18next.t("ui.locoNetTemperature")}
-                  value={locoNetStandard?.temperatureC != null
-                    ? `${locoNetStandard.temperatureC.toFixed(1)} °C`
-                    : "NA"}
-                  color="orange"
-                />
+                {ydLan && (
+                  <InfoRow label={i18next.t("ui.stationTelemetry")} value="Z21 · UDP 21105" color="indigo" />
+                )}
+                {meters ? (
+                  <>
+                    <InfoRow label={i18next.t("ui.totalTrackCurrent")} value={`${meters.currentMa} mA`} color="orange" />
+                    <InfoRow label={i18next.t("ui.trackVoltage")} value={stationVolts(meters.trackMv, i18next.language)} color="cyan" />
+                    <InfoRow label={i18next.t("ui.supplyVoltage")} value={stationVolts(meters.supplyMv, i18next.language)} color="cyan" />
+                    <InfoRow label={i18next.t("ui.commandStationTemperature")} value={`${meters.temperatureC} °C`} color={getTemperatureLevel(meters.temperatureC).color} />
+                  </>
+                ) : ydLan ? (
+                  <Text size="xs" c="dimmed">{i18next.t("ui.stationTelemetryMissing")}</Text>
+                ) : (
+                  <>
+                    {locoNetStandard?.trackCurrentMa != null && (
+                      <InfoRow label={i18next.t("ui.locoNetTrackCurrent")} value={`${locoNetStandard.trackCurrentMa} mA`} color="orange" />
+                    )}
+                    {locoNetStandard?.trackVoltageV != null && (
+                      <InfoRow label={i18next.t("ui.locoNetTrackVoltage")} value={stationVolts(locoNetStandard.trackVoltageV * 1000, i18next.language)} color="cyan" />
+                    )}
+                    {locoNetStandard?.temperatureC != null && (
+                      <InfoRow label={i18next.t("ui.locoNetTemperature")} value={`${locoNetStandard.temperatureC} °C`} color="orange" />
+                    )}
+                  </>
+                )}
                 <InfoRow
                   label={i18next.t("ui.locoNetReportedPower")}
                   value={locoNetStandard?.reportedTrackPowerOn === true
@@ -845,9 +858,7 @@ export default function SystemInfoPanel({
                     : "NA"}
                   color="teal"
                 />
-                <Text size="xs" c="dimmed">
-                  {i18next.t("ui.locoNetDiagnosticHint")}
-                </Text>
+                {ydUsb && <Text size="xs" c="dimmed">{i18next.t("ui.stationTelemetryUsb")}</Text>}
               </>
             )}
 

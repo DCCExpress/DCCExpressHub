@@ -1,11 +1,11 @@
-import { Alert, Badge, Button, Checkbox, Grid, Group, Paper, Progress, Select, Stack, Text } from "@mantine/core";
+import { Loader, Alert, Badge, Button, Checkbox, Grid, Group, Paper, Progress, Select, Stack, Text } from "@mantine/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SurveyMapReport } from "@/domain/wsTypes";
 import type { Loco } from "@domain/types";
 import { LayoutView } from "@/models/editor/core/LayoutView";
 import { currentRouteTable, type PersistedRouteTableEntry as Route } from "@/services/clientRouteGraphCache";
 import type { LiveMovementTask } from "@/services/locoTaskStatus";
-import { abortMovement, stopMovement, surveyError, surveyMapCommand } from "@/services/movementEngine";
+import { abortMovement, stopMovement, savedSurveyMaps, surveyError, surveyMapCommand } from "@/services/movementEngine";
 import { loadMovementLayout } from "@/services/movementRouteCatalog";
 import { getTrainTrackingState, subscribeTrainTrackingState } from "@/services/trainTrackingRuntime";
 import SequenceMap from "../routes/SequenceMap";
@@ -87,6 +87,34 @@ function Tour({ report, running }: { report: SurveyMapReport; running: boolean }
       </Grid.Col>
     </Grid>
     <Text size="sm" c="dimmed">{t("mapEstimate")}</Text>
+  </Stack>;
+}
+
+export function SavedSurveyMaps({ locos }: { locos: Loco[] }) {
+  const t = useMovementTranslation();
+  const [reports, setReports] = useState<SurveyMapReport[]>();
+  const [selected, select] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void savedSurveyMaps().then(rows => {
+      if (current) setReports(rows);
+    }).catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, []);
+  if (failed) return <Alert color="orange">{t("mapFailed")}</Alert>;
+  if (!reports) return <Loader size="sm" />;
+  const report = reports.find(r => r.token === selected) ?? reports[0];
+  if (!report) return <Text c="dimmed">{t("mapArchiveEmpty")}</Text>;
+  return <Stack gap="sm">
+    <Select label={t("mapArchive")} value={report.token} onChange={select} allowDeselect={false}
+      data={reports.map(r => ({
+        value: r.token,
+        label: (locos.find(l => l.id === r.locoId)?.name || t("surveyLoco")) + " #" + r.address +
+          " · DCC " + r.speedStep + " · " + r.paths.reduce((sum, p) => sum + p.spans.length, 0) +
+          " " + t("mapDistances") + (reports.length > 1 ? " · " + r.layout.slice(0, 6) : "")
+      }))} />
+    <Tour key={report.token} report={report} running={false} />
   </Stack>;
 }
 

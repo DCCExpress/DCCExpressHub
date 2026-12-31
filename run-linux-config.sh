@@ -96,10 +96,13 @@ serial_device() {
 }
 
 protocol_label() {
-  case "${1:-$protocol}" in
+  case "${1:-$model}" in
     tcp) printf 'DCC-EX TCP' ;;
     serial) printf 'DCC-EX Serial' ;;
-    z21) printf 'Z21 + R-BUS' ;;
+    yd7010) printf 'LAN - YaMoRC YD7010 (LocoNet TCP + Z21 telemetry)' ;;
+    yd7010-serial) printf 'USB - YaMoRC YD7010 (LocoNet)' ;;
+    z21-white) printf 'LAN - Roco z21 White + R-BUS' ;;
+    z21) printf 'LAN - Roco Z21 + R-BUS' ;;
     loconet) printf 'LocoNet TCP' ;;
     loconet-serial) printf 'LocoNet Serial' ;;
   esac
@@ -133,7 +136,7 @@ connection_test() {
 }
 known_key() {
   case "$1" in
-    DCCEXPRESS_HTTP_URL|DCCEXPRESS_CONTENT_ROOT|DCCEXPRESS_WEB_ROOT|CommandCenter__Protocol|DccEx__Transport|DccEx__Host|DccEx__Port|DccEx__SerialPort|DccEx__BaudRate|Z21__Host|Z21__Port|Z21__RBusOffset|LocoNet__Host|LocoNet__LbServerPort|LocoNet__SensorOffset|LocoNet__LbServerFeedback|LocoNet__BinaryFeedback|LocoNet__BinaryPort|LocoNet__SerialPort|LocoNet__SerialBaudRate|LocoNet__SerialFeedback) return 0 ;;
+    DCCEXPRESS_HTTP_URL|DCCEXPRESS_CONTENT_ROOT|DCCEXPRESS_WEB_ROOT|Layout__ModelScale|CommandCenter__Profile|CommandCenter__Protocol|DccEx__Transport|DccEx__Host|DccEx__Port|DccEx__SerialPort|DccEx__BaudRate|Z21__Host|Z21__Port|Z21__RBusOffset|LocoNet__Host|LocoNet__LbServerPort|LocoNet__SensorOffset|LocoNet__LbServerFeedback|LocoNet__BinaryFeedback|LocoNet__BinaryPort|LocoNet__SerialPort|LocoNet__SerialBaudRate|LocoNet__SerialFeedback) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -156,6 +159,8 @@ save_settings() {
     cp -p -- "$ENV_FILE" "$backup"
   fi
   put DCCEXPRESS_HTTP_URL "http://$([[ "$mode" == local ]] && printf 127.0.0.1 || printf 0.0.0.0):$http_port"
+  put Layout__ModelScale "$model_scale"
+  put CommandCenter__Profile "$model"
   put DCCEXPRESS_CONTENT_ROOT "${s[workspace]}"
   put DCCEXPRESS_WEB_ROOT "$WEB_ROOT"
   if [[ $protocol == loconet* && -n ${LocoNet__BinaryPort:-} ]]; then
@@ -172,14 +177,32 @@ save_settings() {
 }
 
 printf '\nDCCExpressHub Linux setup\nPress Enter to keep a value. Ctrl+C cancels setup.\n\nCommand station\n'
-protocols=(tcp serial z21 loconet loconet-serial)
+protocols=(tcp serial z21 loconet loconet-serial yd7010 yd7010-serial z21-white)
+model=$protocol
+case "${CommandCenter__Profile:-}:$protocol" in
+  yd7010:loconet|yd7010-serial:loconet-serial|z21-white:z21) model=$CommandCenter__Profile ;;
+esac
 default_choice=1
 for i in "${!protocols[@]}"; do
-  if [[ $protocol == "${protocols[i]}" ]]; then default_choice=$((i+1)); fi
+  if [[ $model == "${protocols[i]}" ]]; then default_choice=$((i+1)); fi
   printf '  %d. %s\n' "$((i+1))" "$(protocol_label "${protocols[i]}")"
 done
-number 'Select command station' "$default_choice" 1 5
-protocol=${protocols[answer-1]}
+number 'Select command station' "$default_choice" 1 "${#protocols[@]}"
+model=${protocols[answer-1]}
+case "${Layout__ModelScale:-H0}" in
+  TT) scale_choice=2 ;;
+  N) scale_choice=3 ;;
+  *) scale_choice=1 ;;
+esac
+scales=(H0 TT N)
+number 'Model scale (1. H0 1:87, 2. TT 1:120, 3. N 1:160)' "$scale_choice" 1 3
+model_scale=${scales[answer-1]}
+case "$model" in
+  yd7010) protocol=loconet ;;
+  yd7010-serial) protocol=loconet-serial ;;
+  z21-white) protocol=z21 ;;
+  *) protocol=$model ;;
+esac
 case "$protocol" in
   tcp) network tcp TCP ;;
   serial) serial_device serial ;;

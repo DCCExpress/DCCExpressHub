@@ -297,7 +297,7 @@ configure() {
 }
 
 clear_backend_env() {
-    unset CommandCenter__Protocol || true
+    unset CommandCenter__Protocol CommandCenter__Profile || true
 
     unset Z21__Host || true
     unset Z21__Port || true
@@ -354,8 +354,25 @@ show_config() {
             echo "Binary feedback: ${LocoNet__BinaryFeedback:-false}"
             echo "LocoNet offset:  ${LocoNet__SensorOffset:-0}"
             ;;
+        loconet|loconet-serial)
+            local station="LocoNet"
+            case "${CommandCenter__Profile:-}:${CommandCenter__Protocol}" in
+                yd7010:loconet) station="YaMoRC YD7010 (LocoNet TCP + Z21 telemetry)" ;;
+                yd7010-serial:loconet-serial) station="YaMoRC YD7010 (LocoNet USB)" ;;
+            esac
+            echo "Command center:  $station"
+            if [[ "$CommandCenter__Protocol" == loconet ]]; then
+                echo "LocoNet:         ${LocoNet__Host:-?}:${LocoNet__LbServerPort:-1234}"
+            else
+                echo "Serial device:   ${LocoNet__SerialPort:-?}"
+            fi
+            ;;
         z21)
-            echo "Command center:  Roco Z21"
+            if [[ "${CommandCenter__Profile:-}" == z21-white ]]; then
+                echo "Command center:  Roco z21 White"
+            else
+                echo "Command center:  Roco Z21"
+            fi
             echo "Z21:             ${Z21__Host:-?}:${Z21__Port:-21105}"
             echo "R-BUS offset:    ${Z21__RBusOffset:-0}"
             ;;

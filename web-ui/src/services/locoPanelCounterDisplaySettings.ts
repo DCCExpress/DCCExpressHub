@@ -2,6 +2,7 @@ export type LocoSpeedUnit = "kmh" | "dcc";
 
 export type LocoPanelCounterDisplaySettings = {
   speedUnit: LocoSpeedUnit;
+  showRailCom: boolean;
   showKm: boolean;
   showWorktime: boolean;
   daily: boolean;
@@ -21,6 +22,7 @@ const LEGACY_STORAGE_KEY =
 export const DEFAULT_LOCO_PANEL_COUNTER_DISPLAY_SETTINGS:
   LocoPanelCounterDisplaySettings = {
     speedUnit: "kmh",
+    showRailCom: false,
     showKm: true,
     showWorktime: true,
     daily: false,
@@ -78,6 +80,7 @@ function normalize(
 ): LocoPanelCounterDisplaySettings {
   return {
     speedUnit: value?.speedUnit === "dcc" ? "dcc" : DEFAULT_LOCO_PANEL_COUNTER_DISPLAY_SETTINGS.speedUnit,
+    showRailCom: value?.showRailCom === true,
     showKm:
       value?.showKm ??
       DEFAULT_LOCO_PANEL_COUNTER_DISPLAY_SETTINGS.showKm,

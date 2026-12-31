@@ -15,6 +15,7 @@ type CommandCenterLockState =
   CommandCenterLockChangedPayload;
 
 type CommandCenterInfoState = {
+  modelScale?: CommandCenterInfoPayload["modelScale"];
   alive: boolean;
   type?: string | null;
   name?: string | null;
@@ -25,6 +26,7 @@ type CommandCenterInfoState = {
 };
 
 type CommandCenterContextValue = {
+  modelScale?: CommandCenterInfoPayload["modelScale"];
   locked: boolean;
   lockOwner: string | null;
   reason: string | null;
@@ -61,6 +63,7 @@ function toCommandCenterInfoState(
   data: CommandCenterInfoPayload
 ): CommandCenterInfoState {
   return {
+    modelScale: data.modelScale,
     alive: data.alive,
     type: data.type ?? null,
     name: data.name ?? null,
@@ -200,6 +203,7 @@ export function CommandCenterProvider({
         lockOwner: lockState.lockOwner ?? null,
         reason: lockState.reason ?? null,
 
+        modelScale: commandCenterInfo.modelScale,
         alive: commandCenterInfo.alive,
         type: commandCenterInfo.type ?? null,
         name: commandCenterInfo.name ?? null,

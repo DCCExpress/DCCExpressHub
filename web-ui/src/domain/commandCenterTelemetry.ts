@@ -42,6 +42,7 @@ export type Z21SystemStatePayload = {
 };
 
 export type CommandCenterInfoPayload = {
+  modelScale?: "H0" | "TT" | "N";
   alive: boolean;
   power?: boolean;
   type?: string;
@@ -55,6 +56,7 @@ export type CommandCenterInfoPayload = {
 };
 
 export type DccExStatusPayload = {
+  yd7010?: { trackMv: number; supplyMv: number; currentMa: number; temperatureC: number } | null;
   commandCenterType?: string;
   commandCenterName?: string;
   commandCenterProfile?: string | null;
@@ -201,3 +203,9 @@ export type Z21AccessoryInfoPayload = {
   address: number;
   active: boolean;
 };
+
+export function stationVolts(mv: number, language: string) {
+  return (mv / 1000).toLocaleString(language, {
+    minimumFractionDigits: 1, maximumFractionDigits: 2,
+  }) + " V";
+}
