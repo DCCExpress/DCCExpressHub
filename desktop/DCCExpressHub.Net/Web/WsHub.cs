@@ -2688,6 +2688,33 @@ public sealed class WsHub
                     return;
                 }
 
+            case "previewMap":
+            case "startMap":
+            case "saveMap":
+                try
+                {
+                    var address = I(data, "locoAddress");
+                    var start = I(data, "sourceBlockId");
+                    var token = S(data, "mapToken");
+                    if (action == "previewMap")
+                        await Reply(true, extra: new { map = Movement.PreviewMap(address, start, TrainTracking) });
+                    else if (action == "startMap")
+                    {
+                        var result = Movement.StartMap(address, start, TrainTracking, token);
+                        await Reply(result.Ok, result.Error);
+                    }
+                    else
+                    {
+                        Movement.SaveMap(address, token);
+                        await Reply(true);
+                    }
+                }
+                catch (InvalidOperationException ex) { await Reply(false, ex.Message); }
+                catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException)
+                {
+                    await Reply(false, "map_failed");
+                }
+                return;
             case "surveyProfiles":
                 try
                 {

@@ -91,7 +91,7 @@ public sealed class TrackSurvey(SurveyReference reference, int speedStep)
 
     // One electrical section can span several adjacent track nodes and turnouts.
     // A second visit after another detector is ambiguous, so exclude that address.
-    static List<int> Sections(MovementPlanModel plan)
+    internal static List<int> Sections(MovementPlanModel plan)
     {
         List<int> order = [];
         void Add(int address)

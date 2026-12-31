@@ -1,5 +1,5 @@
 import i18next from "i18next";
-import type { SurveySample } from "../domain/wsTypes";
+import type { SurveySample, SurveyMapReport } from "../domain/wsTypes";
 import { quickRouteError } from "./locoTaskStatus";
 import type {
   MovementPage,
@@ -29,6 +29,7 @@ export type MovementEngineStatus =
   | "error";
 
 export type MovementEngineState = {
+  map?: SurveyMapReport | null | undefined;
   survey?: {
     reference: SurveyReference; speedStep: number; seconds: number | null; mmPerSecond: number | null;
     inbound: number[]; outbound: number[]; inboundMean: number | null; outboundMean: number | null;
@@ -171,6 +172,7 @@ function applyBackendState(
 
   const next:
     MovementEngineState = {
+    map: state.map,
     survey: state.survey,
     movementName: state.movementName,
     routeDescription: state.routeDescription,
@@ -512,9 +514,27 @@ export function surveyError(message?: string | null): string {
     case "survey_markers": return i18next.t("ui.surveyMarkers");
     case "survey_reverse": return i18next.t("ui.surveyReverse");
     case "survey_position": return i18next.t("ui.surveyPosition");
+    case "map_profiles": return i18next.t("ui.mapProfiles");
+    case "map_empty": return i18next.t("ui.mapEmpty");
+    case "map_limit": return i18next.t("ui.mapLimit");
+    case "map_changed": return i18next.t("ui.mapChanged");
+    case "map_edges": return i18next.t("ui.mapEdges");
+    case "map_incomplete": return i18next.t("ui.mapIncomplete");
+    case "map_failed": return i18next.t("ui.mapFailed");
     case "survey_pair": return i18next.t("ui.surveyInvalid");
     default: return message ? quickRouteError(message, i18next.t) : i18next.t("ui.surveyLoad");
   }
+}
+
+export async function surveyMapCommand(action: "previewMap" | "startMap" | "saveMap",
+  locoAddress: number, sourceBlockId: number, mapToken = "") {
+  installTracking();
+  const id = requestId(action);
+  const response = await wsApi.request("movementCommand",
+    { requestId: id, action, locoAddress, sourceBlockId, mapToken },
+    "movementResponse", data => data.requestId === id, 15000);
+  if (!response.ok) throw new Error(surveyError(response.message));
+  return response.extra?.map;
 }
 
 export async function surveyProfiles(locoAddress: number) {

@@ -141,6 +141,9 @@ internal static class ArrivalTests
     {
         foreach (var reed in new[] { false, true })
             await Scenario(false, true, false, reed, false, "survey");
+        await Scenario(false, true, false, false, false, "map");
+        await Scenario(false, true, false, false, false, "mapStop");
+        await Scenario(false, true, false, false, false, "mapMissing");
         await Scenario(false, true, false, false, false, "surveySeries");
         await Scenario(false, true, false, false, false, "surveyRetry");
         await Scenario(false, true, false, false, false, "surveyStop");
@@ -154,7 +157,8 @@ internal static class ArrivalTests
         var env = new AppPaths(temp.Root);
         var direction = forward ? "forward" : "reverse";
         var arrival = flip ? (forward ? "reverse" : "forward") : direction;
-        var series = stop is "surveySeries" or "surveyRetry" or "surveyStop" or "surveyMissing";
+        var mapping = stop is "map" or "mapStop" or "mapMissing";
+        var series = mapping || stop is "surveySeries" or "surveyRetry" or "surveyStop" or "surveyMissing";
         var doubleFlip = stop == "doubleFlip";
         var precision = stop is "precision" or "lostSensor" or "precisionThrottle" or "precisionAbort";
         var complete = stop is "" or "resume" or "entry" or "survey" || doubleFlip || precision;
@@ -331,7 +335,7 @@ internal static class ArrivalTests
         }
         var stopped = false;
         int passes = 0;
-        var pageId = series || stop == "survey" ? "quick-route-loco-7-survey" : "test";
+        var pageId = mapping ? "quick-route-loco-7-map" : series || stop == "survey" ? "quick-route-loco-7-survey" : "test";
         void Stop() => stopped = movement.Stop(pageId);
         events.Changed += e =>
         {
@@ -350,7 +354,7 @@ internal static class ArrivalTests
                 var outwards = ++passes % 2 == 1;
                 Check(state.Locos[7].Forward == outwards, "survey direction");
                 layout.SetSensor((ushort)(outwards ? 11 : 12), false);
-                if (stop != "surveyMissing") layout.SetSensor(31, true);
+                if (stop is not ("surveyMissing" or "mapMissing")) layout.SetSensor(31, true);
                 Thread.Sleep(stop == "surveyRetry" ? passes == 6 ? 1050 : 700 : 150);
                 layout.SetSensor(31, false);
                 layout.SetSensor((ushort)(outwards ? 12 : 11), true);
@@ -405,6 +409,7 @@ internal static class ArrivalTests
         bool sent = false;
         movement.Changed += s =>
         {
+            if (stop == "mapStop" && !stopped && s.Map?.Turning == true && s.Status == "running") { stopped = true; movement.Stop(pageId); }
             if (!stopped && stop == "surveyStop" && s.Survey?.Turning == true && s.Status == "running")
             {
                 stopped = true;
@@ -456,6 +461,19 @@ internal static class ArrivalTests
             var start = driver.Start("semi-auto", run);
             result = (start.Ok, start.Error);
         }
+        else if (mapping)
+        {
+            tracking.SetEnabled(true);
+            File.WriteAllText(Path.Combine(env.ConfigRootPath,"survey-speeds.json"),
+                JsonSerializer.Serialize(new[]{true,false}.Select(dir => new SurveySpeedProfile(
+                    "survey-test",24,dir,dir ? 50 : 60,[new SurveySample(50,null,"single")],50,DateTimeOffset.UtcNow))));
+
+            var preview = movement.PreviewMap(7,1,tracking);
+            Check(preview.Paths.Length == 2 && preview.Paths[0].Spans[0].First == 31 &&
+                preview.Paths[0].Spans[0].Second == 12 && !preview.Paths[1].Forward, "bad map preview");
+            Check(!movement.StartMap(7,1,tracking,"stale").Ok, "stale preview accepted");
+            result = movement.StartMap(7,1,tracking,preview.Token);
+        }
         else if (series)
         {
             run.ExpectedLocoAddress = 7;
@@ -499,6 +517,32 @@ internal static class ArrivalTests
         if (stop == "survey") Check(final.Survey is { SpeedStep: 24, MmPerSecond: > 0 } &&
             state.Locos[7].Speed == 0, "survey completion " + final);
         if (movement.IsLocoManaged(7)) { Stop(); throw new Exception(description + " timeout " + final); }
+        if (mapping)
+        {
+            if (stop == "mapMissing")
+            {
+                Check(passes == 1 && final.Error == "survey_missed:X" && final.Map is { Finished:false, Done:0 } &&
+                    state.Locos[7].Speed == 0, "missing feedback failed " + final);
+                return;
+            }
+            if (stop == "mapStop")
+            {
+                Check(passes == 1 && stopped && final.Map?.Finished == false && state.Locos[7].Speed == 0,
+                    "map stop failed " + final);
+                return;
+            }
+            Check(passes == 2 && final.Map is { Finished:true, Done:2 } && state.Locos[7].Speed == 0 &&
+                final.CurrentBlockId == 1 && !File.Exists(Path.Combine(env.ConfigRootPath,"survey-map.json")), "map failed " + final);
+            try { movement.SaveMap(7, "stale"); throw new Exception("stale map saved"); }
+            catch (InvalidOperationException ex) when (ex.Message == "map_incomplete") { }
+            movement.SaveMap(7, final.Map!.Token);
+            Check(SpinWait.SpinUntil(() => layout.TryGetSensorState(31, out var on) && !on &&
+                layout.TryGetSensorState(12, out var fromOn) && !fromOn, 2000), "map feedback never cleared");
+            var again = movement.PreviewMap(7,1,tracking);
+            Check(again.Paths.All(p=>p.Spans[0].PreviousMm > 0) && movement.SurveyProfiles(7).Length == 2,
+                "saved map or calibration missing");
+            return;
+        }
         if (series)
         {
             var saved = movement.SurveyProfiles(7);

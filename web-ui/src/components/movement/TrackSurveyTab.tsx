@@ -1,4 +1,5 @@
-import { Accordion, Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import SurveyMapPanel from "./SurveyMapPanel";
+import { Tabs, Accordion, Alert, Badge, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconRulerMeasure } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import type { SurveySample, SurveySpeedProfile } from "@/domain/wsTypes";
@@ -69,7 +70,20 @@ async function routesFrom(block: number) {
     .map(r => ({ ...r, issue: check(r), names }));
 }
 
-export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks: LiveMovementTask[] }) {
+export default function TrackSurveyTab(props: { locos: Loco[]; tasks: LiveMovementTask[] }) {
+  const t = useMovementTranslation();
+  const mapping = props.tasks.some(({ state }) => state.map && ["running", "stopping"].includes(state.status));
+  return <Tabs defaultValue={mapping ? "map" : "reference"} keepMounted={false}>
+    <Tabs.List>
+      <Tabs.Tab value="reference" leftSection={<IconRulerMeasure size={17} />}>{t("surveyReference")}</Tabs.Tab>
+      <Tabs.Tab value="map">{t("mapTab")}</Tabs.Tab>
+    </Tabs.List>
+    <Tabs.Panel value="reference" pt="sm"><ReferenceSurvey {...props} /></Tabs.Panel>
+    <Tabs.Panel value="map" pt="sm"><SurveyMapPanel {...props} /></Tabs.Panel>
+  </Tabs>;
+}
+
+function ReferenceSurvey({ locos, tasks }: { locos: Loco[]; tasks: LiveMovementTask[] }) {
   const t = useMovementTranslation();
   const [tracking, setTracking] = useState(getTrainTrackingState);
   useEffect(() => subscribeTrainTrackingState(setTracking), []);
@@ -151,7 +165,6 @@ export default function TrackSurveyTab({ locos, tasks }: { locos: Loco[]; tasks:
     finally { setBusy(false); }
   }
   return <Stack gap="sm" pr="xs">
-    <Group gap="xs"><IconRulerMeasure size={20} /><Text fw={700}>{t("surveyReference")}</Text></Group>
     <Text size="sm" c="dimmed">{t("surveyHint")}</Text>
     <Select label={t("surveyLoco")} value={address} disabled={busy}
       data={locos.map(l => ({ value: String(l.address), label: l.name + " #" + l.address }))}

@@ -31,6 +31,7 @@ public sealed record MovementRuntimeState(
     internal bool StationSectionBlocked { get; init; }
     internal int? StationSectionTarget { get; init; }
     public MovementDisplayLeg[] PlannedLegs { get; init; } = [];
+    public SurveyMap? Map { get; init; }
     public SurveyReading? Survey { get; init; }
 }
 
@@ -312,6 +313,8 @@ public sealed partial class MovementRuntime
         public readonly SemaphoreSlim ThrottleGate = new(1,1);
         public string? SafetyError { get; set; }
         public bool MotionStartedPublished { get; set; }
+        public SurveyClock? MapClock { get; set; }
+        public MapTour? Tour { get; init; }
         public TrackSurvey? Survey { get; init; }
         public SurveyReturn? ReturnSurvey { get; init; }
         public string? SurveyLocoId { get; init; }
@@ -1483,6 +1486,7 @@ public sealed partial class MovementRuntime
                 : 0;
 
         execution.Survey?.Throttle(speed);
+        execution.MapClock?.Throttle(speed);
         var live = _hubState.Locos.GetValueOrDefault(
             execution.LocoAddress,
             new(execution.LocoAddress, 0, execution.Forward, 0));
@@ -2313,7 +2317,7 @@ public sealed partial class MovementRuntime
             execution.Cancellation.Token.ThrowIfCancellationRequested();
             // A missing upstream contact must never keep the survey locomotive
             // moving past an occupied destination. TraverseLeg stops before release.
-            if (execution.Survey != null && leg.To.SensorAddress is > 0 and <= 65535 &&
+            if ((execution.Survey != null || execution.Tour != null) && leg.To.SensorAddress is > 0 and <= 65535 &&
                 _layout.TryGetSensorState((ushort)leg.To.SensorAddress.Value, out var arrived) && arrived)
                 throw new InvalidOperationException("survey_missed:" + resource.Name);
 
@@ -4641,7 +4645,7 @@ public sealed partial class MovementRuntime
         bool calibrationBypass,
         MovementPageModel[]? stationAlternatives = null,
         CancellationToken startCancellation = default,
-        SurveyReference? survey = null)
+        SurveyReference? survey = null, MapTour? tour = null)
     {
         if (!calibrationBypass &&
             _exclusiveGate.CalibrationActive)
@@ -4905,6 +4909,7 @@ public sealed partial class MovementRuntime
             {
                 Page = page,
                 Plan = plan,
+                Tour = tour,
                 SurveyLocoId = surveyLocoId,
                 Survey = survey == null ? null : new TrackSurvey(survey, page.Speed),
                 ReturnSurvey = surveyReturn == null ? null : surveyReturn with { Page = surveyReturn.Page.AtCruise(cruise) },
@@ -4940,7 +4945,7 @@ public sealed partial class MovementRuntime
                         "Starting from " + source.Name,
                         null,
                         plan.DescribeRoute())
-                    { PlannedLegs = MovementDisplayLeg.FromPlan(plan),
+                    { PlannedLegs = MovementDisplayLeg.FromPlan(plan), Map = tour?.Report,
                       Survey = survey == null ? null : new SurveyReading(survey, page.Speed, null, null) { Pass = 1,
                           OutboundForward = _hubState.ToDecoderForward(sourceBlock.LocoAddress, plan.Direction == "forward") } }
             };
@@ -4965,7 +4970,7 @@ public sealed partial class MovementRuntime
                 execution.Cancellation.Dispose();
                 return (false, "locomotive_reserved_by_sequence");
             }
-            if (_executions.ContainsKey(page.Id))
+            if (_executions.ContainsKey(page.Id) || (tour != null && _executions.Values.Any(e => e.Tour != null)))
             {
                 execution.Cancellation.Dispose();
                 return (false, "movement_already_running");

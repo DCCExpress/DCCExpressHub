@@ -62,6 +62,11 @@ public sealed partial class MovementRuntime
     // Each pass goes through normal Dispatcher acquisition and final stopping.
     async Task<SurveyReading?> RunPasses(Execution execution)
     {
+        if (execution.Tour is { } tour)
+        {
+            await RunMap(execution, tour);
+            return null;
+        }
         var survey = execution.Survey;
         var outbound = execution.Page;
         var outboundForward = execution.Forward;

@@ -345,6 +345,9 @@ export type MovementCommandAction =
   | "start"
   | "startTransient"
   | "surveySensors"
+  | "previewMap"
+  | "startMap"
+  | "saveMap"
   | "surveyProfiles"
   | "startSurvey"
   | "sequenceSnapshot"
@@ -368,6 +371,8 @@ export type MovementCommandPayload = {
   locoAddress?: number;
   startStepIndex?: number;
   page?: MovementPage;
+  sourceBlockId?: number;
+  mapToken?: string;
   reference?: { first: number; second: number; distanceMm: number; roundTrips: number; autoRetry: boolean };
   emergencyStop?: boolean;
 };

@@ -377,6 +377,7 @@ export type SafetyEmergencyStopPayload = {
 };
 
 export type MovementRuntimeStatePayload = {
+  map?: SurveyMapReport | null;
   plannedLegs?: Array<{
     fromBlockId: number;
     toBlockId: number;
@@ -446,6 +447,16 @@ export type SequentialMovementStatePayload = {
   error: string | null;
 };
 
+export type SurveyMapPath = {
+  from: number; to: number; name: string; nodes: string[]; variant: string; forward: boolean;
+  spans: { first: number; second: number; mm: number | null; previousMm: number | null }[];
+};
+export type SurveyMapReport = {
+  token: string; layout: string; address: number; locoId: string; speedStep: number;
+  forwardSpeed: number; reverseSpeed: number; paths: SurveyMapPath[]; excluded: number;
+  done: number; turning: boolean; finished: boolean;
+};
+
 export type SurveySample = {
   speed: number;
   deviation: number | null;
@@ -466,6 +477,7 @@ export type MovementResponsePayload = WsCommandResponseMeta & {
   extra?: {
     sensors?: Record<string, number>;
     markers?: Record<string, number>;
+    map?: SurveyMapReport;
     profiles?: SurveySpeedProfile[];
     state?: MovementRuntimeStatePayload;
     states?: MovementRuntimeStatePayload[];

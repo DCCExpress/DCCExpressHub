@@ -23,6 +23,7 @@ type Props = {
   selected: number;
   choices: Map<number, Route[]>;
   routes: Route[];
+  surveyColors?: Map<Route, string>;
   warnings: TurnoutAddressWarning[];
   preview: Route | undefined;
   reversePreview: boolean;
@@ -60,7 +61,7 @@ function makeMap(layout: LayoutView) {
 }
 
 export default function SequenceMap({ layout, blockName, visits, current, selected,
-  choices, routes, warnings, preview, reversePreview, invalid, pick, inspect, hover }: Props) {
+  choices, routes, warnings, preview, reversePreview, invalid, pick, inspect, hover, surveyColors }: Props) {
   const mt = useMovementTranslation();
   const revision = useContext(RouteRevision);
   const map = useMemo(() => makeMap(layout), [layout, revision]);
@@ -142,15 +143,15 @@ export default function SequenceMap({ layout, blockName, visits, current, select
         ctx.restore();
       }
     }
-    for (const route of routes) paint(route, "#399aff");
+    for (const route of routes) paint(route, surveyColors?.get(route) ?? "#399aff");
     if (preview) paint(preview, "#69f7a2", reversePreview);
-  }, [map, view, routes, preview, reversePreview]);
+  }, [map, view, routes, preview, reversePreview, surveyColors]);
 
   const tool = (label: string, factor: number, icon: React.ReactNode) =>
     <Tooltip label={mt(label)}><ActionIcon aria-label={mt(label)} color="dark" variant="filled"
       onClick={() => control.current(factor)}>{icon}</ActionIcon></Tooltip>;
   return <div style={{ position: "relative", height: "100%", overflow: "hidden", borderRadius: 8,
-    background: "#1c2026", isolation: "isolate" }} role="group" aria-label={mt("sequenceMapTitle")}>
+    background: "#1c2026", isolation: "isolate" }} role="group" aria-label={mt(surveyColors ? "mapTab" : "sequenceMapTitle")}>
     <canvas ref={canvas} style={{ display: "block", width: "100%", height: "100%", touchAction: "none", cursor: "grab" }}
       onPointerDown={e => {
         if (e.button !== 0 || !e.isPrimary) return;
